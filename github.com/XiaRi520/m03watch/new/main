@@ -1,0 +1,138 @@
+name: Build M03 Watch IPA
+
+# 只需要在 GitHub 网页手动点一下运行，不需要任何命令行
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # GitHub 公开仓库的 macOS runner 完全免费
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      # 所有源码内联在这里，你不用自己建工程、不用管目录结构
+      - name: Create source files
+        run: |
+          mkdir -p iPhoneApp WatchApp
+          cat > project.yml <<'PROJECT_EOF'
+          name: M03Watch
+          options:
+            bundleIdPrefix: com.test
+            deploymentTarget:
+              iOS: "17.0"
+              watchOS: "11.0"
+          settings:
+            base:
+              SWIFT_VERSION: "5.0"
+              CODE_SIGN_STYLE: Manual
+              DEVELOPMENT_TEAM: ""
+              GENERATE_INFOPLIST_FILE: YES
+          targets:
+            M03Watch:
+              type: application
+              platform: iOS
+              sources:
+                - iPhoneApp
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+              dependencies:
+                - target: M03WatchWatch
+                  embed: true
+                  codeSign: true
+                  copy:
+                    destination: productsDirectory
+                    subpath: "$(CONTENTS_FOLDER_PATH)/Watch"
+            M03WatchWatch:
+              type: application
+              platform: watchOS
+              sources:
+                - WatchApp
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch.watch
+                  INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.test.M03Watch
+                  INFOPLIST_KEY_WKWatchKitApp: YES
+          PROJECT_EOF
+          cat > iPhoneApp/M03WatchApp.swift <<'IOSAPP_EOF'
+          import SwiftUI
+          @main
+          struct M03WatchApp: App {
+              var body: some Scene {
+                  WindowGroup {
+                      Text("M03Watch 宿主 App\n不用打开，仅用于把手表 App 同步到手表")
+                          .multilineTextAlignment(.center)
+                          .padding()
+                  }
+              }
+          }
+          IOSAPP_EOF
+          cat > WatchApp/M03WatchApp.swift <<'WATCHAPP_EOF'
+          import SwiftUI
+          @main
+          struct M03WatchApp: App {
+              var body: some Scene {
+                  WindowGroup {
+                      ContentView()
+                  }
+              }
+          }
+          WATCHAPP_EOF
+          cat > WatchApp/ContentView.swift <<'WATCHVIEW_EOF'
+          import SwiftUI
+          struct ContentView: View {
+              var body: some View {
+                  VStack(spacing: 10) {
+                      Text("M03 测试包").font(.headline)
+                      Text("96%").font(.system(size: 44, weight: .bold)).foregroundColor(.green)
+                      Text("484 km").font(.title3)
+                      Text("能显示这行 = 装成功了").font(.caption2).foregroundColor(.secondary)
+                  }
+                  .padding()
+              }
+          }
+          WATCHVIEW_EOF
+          echo "=== 生成的文件 ==="
+          find . -type f -not -path './.git/*' | sort
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # 导出未签名 IPA —— 签名留给你在自己 Win11 上用 WatchBridge 做
+      - name: Archive iOS app with embedded Watch app
+        run: |
+          xcodebuild archive \
+            -project M03Watch.xcodeproj \
+            -scheme M03Watch \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/M03Watch.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SKIP_INSTALL=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R "$PWD/build/M03Watch.xcarchive/Products/Applications/M03Watch.app" Payload/
+          echo "=== 诊断：App 内目录结构（确认 Watch 子目录存在）==="
+          find Payload/M03Watch.app -maxdepth 3 -type d
+          if [ -d "Payload/M03Watch.app/Watch" ]; then
+            echo "WATCH_APP_EMBEDDED_OK"
+          else
+            echo "WATCH_APP_MISSING"
+          fi
+          zip -q -r M03Watch.ipa Payload
+          ls -lh M03Watch.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: M03Watch-IPA
+          path: M03Watch.ipa
+          retention-days: 30
