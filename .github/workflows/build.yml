@@ -914,7 +914,7 @@ jobs:
                       if !feedback.ok && !feedback.hint.isEmpty {
                           Text(feedback.hint)
                               .font(.system(size: 10))
-                              .foregroundColor(.amber)
+                              .foregroundColor(Theme.amber)
                               .frame(maxWidth: .infinity, alignment: .leading)
                               .lineLimit(3)
                       }
@@ -1032,7 +1032,7 @@ jobs:
 
               private var color: Color {
                   guard let ok = ok else { return Theme.dim }
-                  return ok ? Theme.mint : .amber
+                  return ok ? Theme.mint : Theme.amber
               }
 
               var body: some View {
@@ -1202,9 +1202,10 @@ jobs:
                   switch self {
                   case .lock, .unlock: return Theme.accent
                   case .acOn, .acOff: return Theme.mint
-                  case .honk, .flash: return .amber
+                  case .honk, .flash: return Theme.amber
                   case .chargePort: return .green
                   case .trunk: return .purple
+                  case .sentry: return Theme.amber
                   case .refresh: return Theme.dim
                   }
               }
@@ -1502,7 +1503,7 @@ jobs:
               private var socColor: Color {
                   let v = s.soc ?? 0
                   if v > 30 { return Theme.mint }
-                  if v > 15 { return .amber }
+                  if v > 15 { return Theme.amber }
                   return .red
               }
 
@@ -1551,7 +1552,7 @@ jobs:
                           }
                       }
                       if let e = model.errorText {
-                          Text(e).font(.system(size: 10)).foregroundColor(.amber).lineLimit(1)
+                          Text(e).font(.system(size: 10)).foregroundColor(Theme.amber).lineLimit(1)
                       }
                   }
               }
@@ -1716,7 +1717,7 @@ jobs:
 
                           VStack(alignment: .leading, spacing: 8) {
                               RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
-                                      color: model.errorText == nil ? Theme.mint : .amber)
+                                      color: model.errorText == nil ? Theme.mint : Theme.amber)
                               RowView(title: "车型", value: model.carTitle)
                               RowView(title: "皮肤", value: skinName(model.skinId), color: Theme.accent)
                               RowView(title: "哨兵", value: model.status?.sentryText ?? "--",
@@ -1769,8 +1770,8 @@ jobs:
               private func runSentry() {
                   if WCSession.default.isReachable {
                       link.sendControl("sentry", label: "哨兵模式")
-                  } else if let name = link.shortcutName(for: "sentry"), !name.isEmpty,
-                            let u = URL(string: "shortcuts://run-shortcut?name=\(name.queryEscaped)") {
+                  } else if !link.shortcutName(for: "sentry").isEmpty,
+                            let u = URL(string: "shortcuts://run-shortcut?name=\(link.shortcutName(for: "sentry").queryEscaped)") {
                       openURL(u)
                       link.controlFeedback = "已触发哨兵快捷指令"
                   } else {
@@ -2110,10 +2111,6 @@ jobs:
               /// label 用于反馈提示；真实结果等快捷指令回调（control_result）
               func sendControl(_ key: String, label: String) {
                   let session = WCSession.default
-                  guard session.isPaired else {
-                      showFeedback(label: label, ok: false, msg: "未与 iPhone 配对", key: key)
-                      return
-                  }
                   guard session.isReachable else {
                       showFeedback(label: label, ok: false, msg: "iPhone 不在附近", key: key)
                       return
