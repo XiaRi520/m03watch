@@ -35,7 +35,6 @@ jobs:
             echo "::error::缺少 assets.zip，请把 assets.zip 上传到仓库根目录"
             exit 1
           fi
-          mkdir -p Shared WatchWidget
           cat > project.yml <<'PROJECT_EOF'
           # 生成到 M03Watch.xcodeproj 的工程配置（由 xcodegen 读取）
           name: M03Watch
@@ -77,7 +76,6 @@ jobs:
               platform: watchOS
               sources:
                 - WatchApp
-                - Shared
               settings:
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch.watch
@@ -87,22 +85,6 @@ jobs:
                   INFOPLIST_KEY_WKApplication: YES
                   INFOPLIST_KEY_CFBundleDisplayName: M03助手
                   ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-                  CODE_SIGN_ENTITLEMENTS: M03Watch.entitlements
-              dependencies:
-                - target: M03WatchWidget
-                  embed: true
-                  codeSign: true
-            M03WatchWidget:
-              type: app-extension
-              platform: watchOS
-              sources:
-                - WatchWidget
-                - Shared
-              settings:
-                base:
-                  PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch.watch.widget
-                  INFOPLIST_FILE: M03Widget-Info.plist
-                  CODE_SIGN_ENTITLEMENTS: M03Watch.entitlements
           PROJECT_EOF
           cat > M03Watch-Info.plist <<'IOS_PLIST_EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -149,35 +131,6 @@ jobs:
           </dict>
           </plist>
           WATCH_PLIST_EOF
-          cat > M03Widget-Info.plist <<'WIDGET_PLIST_EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleShortVersionString</key>
-            <string>3.2.0</string>
-            <key>CFBundleVersion</key>
-            <string>32</string>
-            <key>NSExtension</key>
-            <dict>
-              <key>NSExtensionPointIdentifier</key>
-              <string>com.apple.widgetkit-extension</string>
-            </dict>
-          </dict>
-          </plist>
-          WIDGET_PLIST_EOF
-          cat > M03Watch.entitlements <<'ENTITLEMENTS_EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>com.apple.security.application-groups</key>
-            <array>
-              <string>group.com.test.M03Watch</string>
-            </array>
-          </dict>
-          </plist>
-          ENTITLEMENTS_EOF
           cat > iPhoneApp/ActionLog.swift <<'IOS_ACTIONLOG_EOF'
           import Foundation
 
@@ -1528,7 +1481,6 @@ jobs:
           IOS_PHONESTATSVIEW_EOF
           cat > WatchApp/CarModel.swift <<'WATCH_CARMODEL_EOF'
           import Foundation
-          import WidgetKit
 
           enum SettingsStore {
               private static let key = "base_url_from_phone"
@@ -1628,21 +1580,12 @@ jobs:
                       if parsed.ok {
                           lastSuccess = Date()
                           errorText = nil
-                          // 写入 App Group，供 Complication 读取（失败不影响主 App）
-                          WidgetData.save(soc: parsed.soc ?? 0, range: parsed.rangeKm ?? 0,
-                                          carTitle: carTitle, updated: Date())
-                          reloadComplication()
                       } else {
                           errorText = "NAS 暂时没拿到车况，稍后自动重试"
                       }
                   } catch {
                       errorText = "连不上 NAS，请确认手表连着家里的 Wi-Fi"
                   }
-              }
-
-              /// 通知 Widget 刷新时间线
-              private func reloadComplication() {
-                  WidgetCenter.shared.reloadAllTimelines()
               }
 
               /// 前台运行时每 30 秒拉一次
@@ -3187,148 +3130,6 @@ jobs:
               }
           }
           WATCH_WATCHLINK_EOF
-          cat > Shared/WidgetData.swift <<'SHARED_WIDGETDATA_EOF'
-          import Foundation
-
-          /// App Group 共享数据：主 Watch App 写入车况，Complication Widget 读取显示。
-          /// 免费签名环境下 App Group 可能不可用，届时 Widget 显示占位，不影响主 App。
-          enum WidgetData {
-              static let groupID = "group.com.test.M03Watch"
-              static var defaults: UserDefaults? { UserDefaults(suiteName: groupID) }
-
-              static func save(soc: Int, range: Int, carTitle: String, updated: Date) {
-                  guard let d = defaults else { return }
-                  d.set(soc, forKey: "soc")
-                  d.set(range, forKey: "range")
-                  d.set(carTitle, forKey: "carTitle")
-                  d.set(updated.timeIntervalSince1970, forKey: "updated")
-              }
-
-              static var soc: Int { defaults?.integer(forKey: "soc") ?? 0 }
-              static var range: Int { defaults?.integer(forKey: "range") ?? 0 }
-              static var carTitle: String { defaults?.string(forKey: "carTitle") ?? "M03" }
-              static var updated: Date? {
-                  guard let t = defaults?.double(forKey: "updated"), t > 0 else { return nil }
-                  return Date(timeIntervalSince1970: t)
-              }
-          }
-          SHARED_WIDGETDATA_EOF
-          cat > WatchWidget/M03Widget.swift <<'WIDGET_M03WIDGET_EOF'
-          import WidgetKit
-          import SwiftUI
-
-          // MARK: - Complication：显示剩余续航 + 电量
-          struct M03ComplicationEntry: TimelineEntry {
-              let date: Date
-              let soc: Int
-              let range: Int
-              let title: String
-          }
-
-          struct M03ComplicationProvider: TimelineProvider {
-              func placeholder(in context: Context) -> M03ComplicationEntry {
-                  M03ComplicationEntry(date: Date(), soc: 88, range: 447, title: "M03")
-              }
-
-              func getSnapshot(in context: Context, completion: @escaping (M03ComplicationEntry) -> Void) {
-                  completion(entry())
-              }
-
-              func getTimeline(in context: Context, completion: @escaping (Timeline<M03ComplicationEntry>) -> Void) {
-                  let e = entry()
-                  // 每 15 分钟刷新一次（主 App 前台刷新时也会主动 reload）
-                  let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
-                  completion(Timeline(entries: [e], policy: .after(next)))
-              }
-
-              private func entry() -> M03ComplicationEntry {
-                  M03ComplicationEntry(date: Date(), soc: WidgetData.soc, range: WidgetData.range,
-                                       title: WidgetData.carTitle)
-              }
-          }
-
-          struct M03ComplicationView: View {
-              let entry: M03ComplicationEntry
-              @Environment(\.widgetFamily) private var family
-
-              private var socColor: Color {
-                  if entry.soc > 30 { return Color(red: 0.36, green: 0.82, blue: 0.72) }
-                  if entry.soc > 15 { return Color(red: 0.92, green: 0.76, blue: 0.48) }
-                  return Color(red: 0.96, green: 0.58, blue: 0.48)
-              }
-
-              var body: some View {
-                  switch family {
-                  case .accessoryCircular:
-                      // 圆形：外圈电量环 + 中间续航数字
-                      ZStack {
-                          AccessoryWidgetBackground()
-                          Circle()
-                              .stroke(Color.white.opacity(0.15), lineWidth: 4)
-                          Circle()
-                              .trim(from: 0, to: CGFloat(min(max(Double(entry.soc) / 100, 0), 1)))
-                              .stroke(socColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                              .rotationEffect(.degrees(-90))
-                          VStack(spacing: 0) {
-                              Text("\(entry.range)").font(.system(size: 15, weight: .bold))
-                              Text("km").font(.system(size: 8)).foregroundColor(.secondary)
-                          }
-                      }
-                  case .accessoryRectangular:
-                      // 矩形：续航大字 + 电量小字
-                      HStack(spacing: 6) {
-                          VStack(alignment: .leading, spacing: 0) {
-                              HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                  Text("\(entry.range)").font(.system(size: 22, weight: .bold))
-                                  Text("km").font(.system(size: 10)).foregroundColor(.secondary)
-                              }
-                              Text("续航").font(.system(size: 9)).foregroundColor(.secondary)
-                          }
-                          Spacer(minLength: 2)
-                          VStack(alignment: .trailing, spacing: 0) {
-                              HStack(spacing: 2) {
-                                  Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundColor(socColor)
-                                  Text("\(entry.soc)%").font(.system(size: 14, weight: .semibold))
-                              }
-                              Text("电量").font(.system(size: 9)).foregroundColor(.secondary)
-                          }
-                      }
-                  case .accessoryInline:
-                      // 内联：一行文字
-                      HStack(spacing: 3) {
-                          Image(systemName: "car.fill")
-                          Text("\(entry.range)km")
-                          Text("·")
-                          Text("\(entry.soc)%")
-                      }
-                  default:
-                      VStack {
-                          Text("\(entry.range)km")
-                          Text("\(entry.soc)%")
-                      }
-                  }
-              }
-          }
-
-          @main
-          struct M03WidgetBundle: WidgetBundle {
-              var body: some Widget {
-                  M03Complication()
-              }
-          }
-
-          struct M03Complication: Widget {
-              let kind = "M03Complication"
-              var body: some WidgetConfiguration {
-                  StaticConfiguration(kind: kind, provider: M03ComplicationProvider()) { entry in
-                      M03ComplicationView(entry: entry)
-                  }
-                  .configurationDisplayName("M03 车况")
-                  .description("显示剩余续航和电量")
-                  .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
-              }
-          }
-          WIDGET_M03WIDGET_EOF
           # App 图标：从 assets/app-icon.png 复制，生成两端 AppIcon.appiconset
           mkdir -p iPhoneApp/Assets.xcassets/AppIcon.appiconset
           mkdir -p WatchApp/Assets.xcassets/AppIcon.appiconset
