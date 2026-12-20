@@ -57,6 +57,10 @@ jobs:
               platform: iOS
               sources:
                 - iPhoneApp
+              resources:
+                - path: iPhoneApp/Resources/car3d.html
+                - path: iPhoneApp/Resources/car3d.js
+                - path: iPhoneApp/Resources/m03_car.glb
               settings:
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch
@@ -414,15 +418,34 @@ jobs:
           final class PhoneCarModel: ObservableObject {
               static let shared = PhoneCarModel()
 
+              private init() {
+                  loadCache()
+              }
+
               @Published var status: PhoneStatus?
               @Published var updatedAt: Date?
               @Published var errorText: String?
               @Published var loading = false
 
               private var timer: AnyCancellable?
+              private static let cacheKey = "m03_last_status"
 
               var baseURL: String {
                   UserDefaults.standard.string(forKey: "base_url") ?? ""
+              }
+
+              /// 从本地缓存恢复上次车况，打开 App 立刻有数字，不必等网络
+              private func loadCache() {
+                  guard let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+                        let st = try? JSONDecoder().decode(PhoneStatus.self, from: data) else { return }
+                  self.status = st
+                  self.updatedAt = st.updatedAt
+              }
+
+              private func saveCache(_ st: PhoneStatus) {
+                  if let data = try? JSONEncoder().encode(st) {
+                      UserDefaults.standard.set(data, forKey: Self.cacheKey)
+                  }
               }
 
               func startLoop() {
@@ -456,6 +479,7 @@ jobs:
                           }
                           self.status = st
                           self.updatedAt = st.updatedAt
+                          self.saveCache(st)
                           self.errorText = st.ok ? nil : "NAS 暂时没拿到车况，稍后重试"
                           // 同步采样到统计（iPhone 端独立历史）
                           if st.ok, let soc = st.soc, let odo = st.odoKm {
@@ -468,7 +492,7 @@ jobs:
           }
 
           // MARK: - 车况数据结构（iPhone 端）
-          struct PhoneStatus {
+          struct PhoneStatus: Codable {
               var ok = false
               var updatedAt: Date?
               var soc: Int?
@@ -552,8 +576,7 @@ jobs:
               @ObservedObject var model = PhoneCarModel.shared
 
               var body: some View {
-                  NavigationStack {
-                      List {
+                  List {
                           Section("行驶") {
                               PhoneInfoRow(title: "车速", value: "\(model.status?.speedKmh ?? 0) km/h")
                               PhoneInfoRow(title: "挡位", value: gearText(model.status?.gear))
@@ -578,12 +601,6 @@ jobs:
                       }
                       .navigationTitle("车辆详情")
                       .navigationBarTitleDisplayMode(.inline)
-                      .toolbar {
-                          ToolbarItem(placement: .topBarTrailing) {
-                              Button("完成") { }
-                          }
-                      }
-                  }
               }
 
               private func gearText(_ g: Int?) -> String {
@@ -617,8 +634,7 @@ jobs:
               @ObservedObject var model = PhoneCarModel.shared
 
               var body: some View {
-                  NavigationStack {
-                      List {
+                  List {
                           Section {
                               HStack(alignment: .firstTextBaseline) {
                                   Text("\(model.status?.soc ?? 0)%").font(.system(size: 44, weight: .bold))
@@ -637,12 +653,6 @@ jobs:
                       }
                       .navigationTitle("充电")
                       .navigationBarTitleDisplayMode(.inline)
-                      .toolbar {
-                          ToolbarItem(placement: .topBarTrailing) {
-                              Button("完成") { }
-                          }
-                      }
-                  }
               }
 
               private var leftText: String {
@@ -657,8 +667,9 @@ jobs:
           // iPhone 车况主页：特斯拉风格大车图 + 关键数据 + 二级菜单入口
           struct PhoneHomeView: View {
               @ObservedObject var model = PhoneCarModel.shared
-              @State private var showDetail = false
-              @State private var showCharge = false
+              @State private var appeared = false
+              @State private var chargePhase: CGFloat = 0
+              private let chargeTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
 
               private var accent: Color {
                   let c = SkinStorePhone.accent
@@ -683,6 +694,9 @@ jobs:
                                   }
                               }
                               .frame(height: 210)
+                              .opacity(appeared ? 1 : 0)
+                              .offset(y: appeared ? 0 : 20)
+                              .animation(.easeOut(duration: 0.5), value: appeared)
 
                               // 续航 + 电量主卡
                               HStack(alignment: .firstTextBaseline) {
@@ -708,25 +722,101 @@ jobs:
                               .padding(18)
                               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
 
-                              // 状态卡片网格
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneTile(icon: "lock.fill", title: "车门锁定",
-                                            value: model.status?.doorLocked == true ? "已上锁" : "—",
-                                            ok: model.status?.doorLocked, color: accent)
-                                  PhoneTile(icon: "shield.fill", title: "哨兵模式",
-                                            value: model.status?.sentryOn == nil ? "—" : (model.status?.sentryOn == true ? "已开启" : "已关闭"),
-                                            ok: model.status?.sentryOn, color: accent)
-                                  PhoneTile(icon: "bolt.car.fill", title: "充电状态",
-                                            value: chargeText, ok: model.status?.charging, color: accent)
-                                  PhoneTile(icon: "gauge.fill", title: "总里程",
-                                            value: model.status?.odoKm.map { "\($0) km" } ?? "—", ok: nil, color: accent)
+                              // 智能洞察卡（根据车况动态生成，特斯拉风格"懂你"提示）
+                              if let insight = insight {
+                                  HStack(spacing: 12) {
+                                      Image(systemName: insight.icon)
+                                          .font(.system(size: 22, weight: .semibold))
+                                          .foregroundColor(insightColor(insight.tone))
+                                          .frame(width: 34)
+                                      VStack(alignment: .leading, spacing: 3) {
+                                          Text(insight.title).font(.subheadline.bold())
+                                          Text(insight.detail).font(.caption).foregroundColor(.secondary)
+                                              .fixedSize(horizontal: false, vertical: true)
+                                      }
+                                      Spacer(minLength: 0)
+                                  }
+                                  .padding(14)
+                                  .background(insightColor(insight.tone).opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(insightColor(insight.tone).opacity(0.25), lineWidth: 1))
+                                  .opacity(appeared ? 1 : 0)
+                                  .offset(y: appeared ? 0 : 20)
+                                  .animation(.easeOut(duration: 0.5).delay(0.15), value: appeared)
                               }
 
-                              // 二级菜单入口
+                              // 融合充电卡：主页直接看充电状态，点一下进详情看全部
+                              NavigationLink {
+                                  PhoneChargeView()
+                              } label: {
+                                  VStack(spacing: 10) {
+                                      HStack {
+                                          Label("充电", systemImage: "bolt.car.fill").font(.subheadline.bold()).foregroundColor(accent)
+                                          Spacer()
+                                          Text(chargeText).font(.caption).foregroundColor(.secondary)
+                                          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+                                      }
+                                      // 电量进度条（充电中带流动光）
+                                      GeometryReader { g in
+                                          ZStack(alignment: .leading) {
+                                              Capsule().fill(Color.secondary.opacity(0.15))
+                                              Capsule().fill(accent)
+                                                  .frame(width: g.size.width * CGFloat(min(max((model.status?.soc ?? 0), 0), 100)) / 100)
+                                              if model.status?.charging == true {
+                                                  Capsule().fill(Color.white.opacity(0.35))
+                                                      .frame(width: g.size.width * 0.22)
+                                                      .offset(x: g.size.width * CGFloat(chargePhase))
+                                              }
+                                          }
+                                      }
+                                      .frame(height: 8)
+                                      HStack {
+                                          Text("\(model.status?.soc ?? 0)%").font(.caption.bold()).foregroundColor(accent)
+                                          Spacer()
+                                          if let left = model.status?.chargeLeftMinutes, model.status?.charging == true, left > 0 {
+                                              Text(left >= 60 ? "充满约 \(left/60)小时\(left%60)分" : "充满约 \(left)分钟")
+                                                  .font(.caption).foregroundColor(.secondary)
+                                          } else if let limit = model.status?.chargeLimit {
+                                              Text("上限 \(limit)%").font(.caption).foregroundColor(.secondary)
+                                          }
+                                      }
+                                  }
+                                  .padding(14)
+                                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                              }
+                              .buttonStyle(.plain)
+                              .opacity(appeared ? 1 : 0)
+                              .offset(y: appeared ? 0 : 22)
+                              .animation(.easeOut(duration: 0.5).delay(0.22), value: appeared)
+
+                              // 状态卡片网格（错峰上浮）—— 充电已融合到上方，这里放其余三项 + 总里程
+                              let tiles: [(String, String, String, Bool?, Color)] = [
+                                  ("lock.fill", "车门锁定", model.status?.doorLocked == true ? "已上锁" : "—", model.status?.doorLocked, accent),
+                                  ("shield.fill", "哨兵模式", model.status?.sentryOn == nil ? "—" : (model.status?.sentryOn == true ? "已开启" : "已关闭"), model.status?.sentryOn, accent),
+                                  ("gauge.fill", "总里程", model.status?.odoKm.map { "\($0) km" } ?? "—", nil, accent),
+                                  ("car.fill", "车窗", model.status?.windowsClosed == nil ? "—" : (model.status?.windowsClosed == true ? "已关闭" : "有窗未关"), model.status?.windowsClosed, accent),
+                              ]
+                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                  ForEach(Array(tiles.enumerated()), id: \.offset) { idx, t in
+                                      PhoneTile(icon: t.0, title: t.1, value: t.2, ok: t.3, color: t.4)
+                                          .opacity(appeared ? 1 : 0)
+                                          .offset(y: appeared ? 0 : 24)
+                                          .animation(.easeOut(duration: 0.45).delay(0.10 + Double(idx) * 0.07), value: appeared)
+                                  }
+                              }
+
+                              // 二级菜单入口（NavigationLink 推进，点整行都能进）
                               VStack(spacing: 0) {
-                                  PhoneNavRow(icon: "car.fill", title: "车辆详情", color: accent) { showDetail = true }
+                                  NavigationLink {
+                                      PhoneDetailView()
+                                  } label: {
+                                      PhoneNavRow(icon: "car.fill", title: "车辆详情", color: accent)
+                                  }
                                   Divider().padding(.leading, 44)
-                                  PhoneNavRow(icon: "bolt.car.fill", title: "充电管理", color: accent) { showCharge = true }
+                                  NavigationLink {
+                                      PhoneChargeView()
+                                  } label: {
+                                      PhoneNavRow(icon: "bolt.car.fill", title: "充电管理", color: accent)
+                                  }
                               }
                               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 
@@ -738,6 +828,14 @@ jobs:
                       }
                       .navigationTitle("M03")
                       .navigationBarTitleDisplayMode(.inline)
+                      .onAppear {
+                          withAnimation(.easeOut(duration: 0.5)) { appeared = true }
+                      }
+                      .onReceive(chargeTimer) { _ in
+                          if model.status?.charging == true {
+                              chargePhase = chargePhase >= 0.78 ? -0.22 : chargePhase + 0.02
+                          }
+                      }
                       .toolbar {
                           ToolbarItem(placement: .topBarTrailing) {
                               Button { model.refresh() } label: {
@@ -745,8 +843,6 @@ jobs:
                               }
                           }
                       }
-                      .sheet(isPresented: $showDetail) { PhoneDetailView().presentationDetents([.large]) }
-                      .sheet(isPresented: $showCharge) { PhoneChargeView().presentationDetents([.medium, .large]) }
                   }
               }
 
@@ -755,6 +851,21 @@ jobs:
                   if s.charging == true { return "充电中" }
                   if s.gunConnected == true { return "已插枪" }
                   return "未充电"
+              }
+
+              private var insight: PhoneInsight? {
+                  let car = PhoneLink.shared.carModel
+                  let st = PhoneStatsStore.compute(capacity: car.capacity, nominalRange: Double(car.nominalRange))
+                  return PhoneInsights.current(status: model.status, stats: st)
+              }
+
+              private func insightColor(_ tone: PhoneInsight.InsightTone) -> Color {
+                  switch tone {
+                  case .good:   return .green
+                  case .warn:   return .orange
+                  case .charge: return accent
+                  case .info:   return .blue
+                  }
               }
           }
 
@@ -781,26 +892,98 @@ jobs:
               }
           }
 
-          // 二级菜单行
+          // 二级菜单行（纯展示，点击由外层 NavigationLink 处理）
           struct PhoneNavRow: View {
               let icon: String
               let title: String
               let color: Color
-              let action: () -> Void
               var body: some View {
-                  Button(action: action) {
-                      HStack(spacing: 12) {
-                          Image(systemName: icon).foregroundColor(color).frame(width: 24)
-                          Text(title).foregroundColor(.primary)
-                          Spacer()
-                          Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-                      }
-                      .padding(.horizontal, 14).frame(height: 46)
+                  HStack(spacing: 12) {
+                      Image(systemName: icon).foregroundColor(color).frame(width: 24)
+                      Text(title).foregroundColor(.primary)
+                      Spacer()
+                      Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
                   }
-                  .buttonStyle(.plain)
+                  .padding(.horizontal, 14).frame(height: 46)
+                  .contentShape(Rectangle())
               }
           }
           IOS_PHONEHOMEVIEW_EOF
+          cat > iPhoneApp/PhoneInsights.swift <<'IOS_PHONEINSIGHTS_EOF'
+          import SwiftUI
+
+          // 智能洞察：根据实时车况 + 历史统计，生成一条最相关的建议卡片
+          struct PhoneInsight {
+              let icon: String
+              let title: String
+              let detail: String
+              let tone: InsightTone
+              enum InsightTone { case good, warn, charge, info }
+          }
+
+          enum PhoneInsights {
+              /// 返回当前最该显示的一条洞察（按优先级）
+              static func current(status: PhoneStatus?, stats: PhoneDriveStats) -> PhoneInsight? {
+                  guard let s = status, s.ok else { return nil }
+                  let soc = s.soc ?? 0
+                  let range = s.rangeKm ?? 0
+                  let hour = Calendar.current.component(.hour, from: Date())
+
+                  // 1. 正在充电 —— 结合充电上限给养护建议
+                  if s.charging == true {
+                      let limit = s.chargeLimit ?? 90
+                      let left = s.chargeLeftMinutes ?? 0
+                      if soc >= limit - 2 {
+                          return PhoneInsight(icon: "battery.100.bolt", title: "即将充到设定上限",
+                              detail: "已到 \(limit)% 上限，日常建议停在 90% 更护电池。", tone: .charge)
+                      }
+                      if limit > 90 {
+                          return PhoneInsight(icon: "leaf.fill", title: "电池养护提醒",
+                              detail: "当前上限 \(limit)%，长期满充会加速衰减，建议调到 90%。", tone: .warn)
+                      }
+                      let t = left > 0 ? (left >= 60 ? "约 \(left/60) 小时 \(left%60) 分充满" : "约 \(left) 分钟充满") : "正在充电"
+                      return PhoneInsight(icon: "bolt.fill", title: "充电中 · \(soc)%",
+                          detail: "\(t)，当前续航 \(range) km。", tone: .charge)
+                  }
+
+                  // 2. 低电量 —— 按续航给紧迫程度
+                  if soc <= 15 || range <= 80 {
+                      return PhoneInsight(icon: "battery.25", title: "电量偏低 · 建议充电",
+                          detail: "剩 \(soc)% / 约 \(range) km，够日常通勤但建议尽快补电。", tone: .warn)
+                  }
+
+                  // 3. 插枪但未充 —— 提示
+                  if s.gunConnected == true {
+                      return PhoneInsight(icon: "bolt.slash", title: "充电枪已连接",
+                          detail: "当前未在充电，检查是否设置了预约充电。", tone: .info)
+                  }
+
+                  // 4. 夜间 + 低电 —— 建议睡前充
+                  if (hour >= 21 || hour < 6) && soc <= 45 {
+                      return PhoneInsight(icon: "moon.stars.fill", title: "夜间补电好时机",
+                          detail: "现在 \(soc)%，睡前插枪，明早满电出发。", tone: .info)
+                  }
+
+                  // 5. 哨兵开启 + 停放 —— 耗电提醒
+                  if s.sentryOn == true, let speed = s.speedKmh, speed == 0 {
+                      return PhoneInsight(icon: "shield.fill", title: "哨兵模式守护中",
+                          detail: "车辆静止，哨兵约每小时耗电 1–2%，当前 \(soc)%。", tone: .info)
+                  }
+
+                  // 6. 有足够统计 —— 电耗表现
+                  if stats.sampleCount >= 3, let cons = stats.avgConsumption {
+                      let tag = cons <= 13 ? "很省" : (cons <= 16 ? "正常" : "偏高")
+                      let fr = stats.fullRange.map { String($0) } ?? "505"
+                      return PhoneInsight(icon: "chart.axes.fill", title: "电耗表现 · \(tag)",
+                          detail: "近期平均 \(String(format: "%.1f", cons)) kWh/100km，满电约 \(fr) km。", tone: .good)
+                  }
+
+                  // 7. 兜底 —— 状态良好
+                  return PhoneInsight(icon: "checkmark.circle.fill", title: "车况良好",
+                      detail: "电量 \(soc)%，续航 \(range) km，一切正常。", tone: .good)
+              }
+          }
+          IOS_PHONEINSIGHTS_EOF
           cat > iPhoneApp/PhoneLink.swift <<'IOS_PHONELINK_EOF'
           import Foundation
           import WatchConnectivity
@@ -1037,45 +1220,30 @@ jobs:
                               Text("选车型会自动带出电池容量和标称满电续航，用于统计。")
                           }
 
-                          // 皮肤：显示样式预览
+                          // 皮肤：进入专用页，顶部大 3D 车实时换漆
                           Section {
-                              ScrollView(.horizontal, showsIndicators: false) {
+                              NavigationLink {
+                                  PhoneSkinGalleryView()
+                              } label: {
                                   HStack(spacing: 12) {
-                                      ForEach(CarSkins.all) { s in
-                                          Button {
-                                              skinId = s.id
-                                              link.skinId = s.id
-                                              applyAccent(s)
-                                              link.syncShortcuts()
-                                          } label: {
-                                              VStack(spacing: 5) {
-                                                  if let ui = PhoneCarAssets.image(for: s.id) {
-                                                      Image(uiImage: ui).resizable().scaledToFit().frame(height: 46)
-                                                  } else {
-                                                      Image(systemName: "car.fill").font(.system(size: 34))
-                                                  }
-                                                  Text(s.name).font(.caption2)
-                                              }
-                                              .frame(width: 84)
-                                              .padding(6)
-                                              .background(
-                                                  RoundedRectangle(cornerRadius: 10)
-                                                      .fill(Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2).opacity(skinId == s.id ? 0.22 : 0.06))
-                                              )
-                                              .overlay(
-                                                  RoundedRectangle(cornerRadius: 10)
-                                                      .stroke(skinId == s.id ? Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2) : Color.clear, lineWidth: 2)
-                                              )
-                                          }
-                                          .buttonStyle(.plain)
+                                      if let ui = PhoneCarAssets.image(for: skinId) {
+                                          Image(uiImage: ui).resizable().scaledToFit().frame(width: 70, height: 40)
+                                      } else {
+                                          Image(systemName: "car.fill").font(.system(size: 32)).foregroundColor(.accentColor)
                                       }
+                                      VStack(alignment: .leading, spacing: 2) {
+                                          Text("车机皮肤").foregroundColor(.primary)
+                                          Text(CarSkins.find(skinId).name).font(.caption).foregroundColor(.secondary)
+                                      }
+                                      Spacer()
+                                      Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
                                   }
                                   .padding(.vertical, 4)
                               }
                           } header: {
-                              Text("车机皮肤（点选预览）")
+                              Text("车机皮肤")
                           } footer: {
-                              Text("换车身颜色和界面主题色，手表和这个 App 立即生效，不用重新编译。")
+                              Text("进页面看 3D 大车模，点选皮肤实时换车漆。手表和这个 App 立即生效，不用重新编译。")
                           }
 
                           // 快捷指令库（内置公开链接）
@@ -1135,10 +1303,6 @@ jobs:
                           skinId = link.skinId
                       }
                   }
-              }
-
-              private func applyAccent(_ s: CarSkin) {
-                  SkinStorePhone.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
               }
 
               private func fillRecommendedNames() {
@@ -1270,6 +1434,174 @@ jobs:
               }
           }
           IOS_PHONESKIN_EOF
+          cat > iPhoneApp/PhoneSkinGalleryView.swift <<'IOS_PHONESKINGALLERYVIEW_EOF'
+          import SwiftUI
+          import WebKit
+
+          // 皮肤专用页：顶部大 3D 车（可旋转、跟随皮肤换漆色）+ 42 套皮肤网格
+          struct PhoneSkinGalleryView: View {
+              @State private var selectedId = SkinStorePhone.skinId
+              @Environment(\.dismiss) private var dismiss
+
+              private let groups: [(String, [CarSkin])] = {
+                  let all = CarSkins.all
+                  return [
+                      ("原车车漆", Array(all[0..<6])),
+                      ("莫兰迪改色膜", Array(all[6..<20])),
+                      ("英文拉花", Array(all[20..<28])),
+                      ("明亮渐变", Array(all[28..<42])),
+                  ]
+              }()
+
+              var body: some View {
+                  ScrollView {
+                      VStack(spacing: 16) {
+                          // 顶部 3D 大车（占主视觉，可拖拽旋转）
+                          Car3DView(carColor: carColor(for: selectedId))
+                              .frame(height: 260)
+                              .background(
+                                  LinearGradient(
+                                      colors: [Color(red: 0.13, green: 0.15, blue: 0.18),
+                                               Color(red: 0.06, green: 0.07, blue: 0.09)],
+                                      startPoint: .top, endPoint: .bottom
+                                  )
+                              )
+                              .clipShape(RoundedRectangle(cornerRadius: 20))
+                              .padding(.horizontal, 16)
+
+                          VStack(spacing: 4) {
+                              Text(CarSkins.find(selectedId).name)
+                                  .font(.title2.bold())
+                              Text("拖动上方车模旋转 · 点下方皮肤实时换漆")
+                                  .font(.caption).foregroundColor(.secondary)
+                          }
+
+                          // 皮肤网格（每套显示车图 + 名称 + 选中态）
+                          ForEach(groups, id: \.0) { title, skins in
+                              VStack(alignment: .leading, spacing: 10) {
+                                  Text(title).font(.headline).padding(.horizontal, 20)
+                                  LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                      ForEach(skins) { s in
+                                          skinCard(s)
+                                      }
+                                  }
+                                  .padding(.horizontal, 16)
+                              }
+                          }
+                      }
+                      .padding(.vertical)
+                  }
+                  .navigationTitle("车机皮肤")
+                  .navigationBarTitleDisplayMode(.inline)
+                  .toolbar {
+                      ToolbarItem(placement: .topBarTrailing) {
+                          Button("完成") { dismiss() }
+                      }
+                  }
+                  .onAppear { selectedId = SkinStorePhone.skinId }
+              }
+
+              // 皮肤卡片：车图 + 名称，选中高亮
+              private func skinCard(_ s: CarSkin) -> some View {
+                  let tint = Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2)
+                  return Button {
+                      selectedId = s.id
+                      apply(s)
+                  } label: {
+                      VStack(spacing: 6) {
+                          ZStack {
+                              if let ui = PhoneCarAssets.image(for: s.id) {
+                                  Image(uiImage: ui).resizable().scaledToFit().frame(height: 62)
+                              } else {
+                                  Image(systemName: "car.fill").font(.system(size: 40)).foregroundColor(tint)
+                              }
+                          }
+                          .frame(maxWidth: .infinity)
+                          .frame(height: 74)
+                          .background(tint.opacity(selectedId == s.id ? 0.20 : 0.07))
+                          .clipShape(RoundedRectangle(cornerRadius: 12))
+                          Text(s.name).font(.caption.weight(selectedId == s.id ? .bold : .regular))
+                              .foregroundColor(selectedId == s.id ? tint : .primary)
+                      }
+                      .padding(8)
+                      .background(Color(.secondarySystemBackground))
+                      .clipShape(RoundedRectangle(cornerRadius: 14))
+                      .overlay(
+                          RoundedRectangle(cornerRadius: 14)
+                              .stroke(selectedId == s.id ? tint : Color.clear, lineWidth: 2)
+                      )
+                  }
+                  .buttonStyle(.plain)
+              }
+
+              private func apply(_ s: CarSkin) {
+                  SkinStorePhone.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
+                  PhoneLink.shared.skinId = s.id
+                  PhoneLink.shared.syncShortcuts()
+              }
+
+              // 车漆色：从皮肤 id 推导，接近各皮肤真实车色
+              private func carColor(for id: String) -> (Double, Double, Double) {
+                  switch id {
+                  case "white": return (0.88, 0.90, 0.92)
+                  case "black": return (0.10, 0.11, 0.13)
+                  case "blue": return (0.16, 0.36, 0.72)
+                  case "red": return (0.72, 0.14, 0.14)
+                  case "green": return (0.16, 0.42, 0.30)
+                  case "gold": return (0.78, 0.66, 0.38)
+                  case "blackknight": return (0.08, 0.09, 0.11)
+                  case "chrome", "alexsilver", "txt_m03_silver": return (0.72, 0.75, 0.80)
+                  case "nadogray", "asagray", "volcanogray", "txt_xpeng_gray": return (0.42, 0.44, 0.47)
+                  case "khakigreen", "txt_awd_green": return (0.42, 0.46, 0.32)
+                  case "glacierblue", "porcelainblue", "txt_m03_porce": return (0.46, 0.60, 0.72)
+                  case "mirroskpink", "iceberry": return (0.76, 0.60, 0.64)
+                  case "pepperwhite", "txt_620_white": return (0.82, 0.80, 0.76)
+                  case "sandyellow": return (0.70, 0.62, 0.40)
+                  case "lavendergray": return (0.56, 0.53, 0.64)
+                  case "txt_m03_black", "txt_max_vol": return (0.18, 0.20, 0.25)
+                  case "txt_elec_blue": return (0.38, 0.58, 0.72)
+                  // 渐变类：取主色
+                  case "grad_sky", "grad_iceblue", "grad_turquoise": return (0.38, 0.68, 0.86)
+                  case "grad_sakura", "grad_rosegold", "grad_peach": return (0.84, 0.58, 0.62)
+                  case "grad_mint", "grad_lime": return (0.48, 0.78, 0.60)
+                  case "grad_champagne", "grad_lemon": return (0.84, 0.76, 0.42)
+                  case "grad_aurora", "grad_violet", "grad_lavender": return (0.52, 0.54, 0.80)
+                  case "grad_coral": return (0.86, 0.48, 0.36)
+                  default:
+                      let a = CarSkins.find(id).accent
+                      return (a.0, a.1, a.2)
+                  }
+              }
+          }
+
+          // WKWebView 包装：加载本地 3D 页面，暴露换色接口
+          struct Car3DView: UIViewRepresentable {
+              let carColor: (Double, Double, Double)
+
+              func makeUIView(context: Context) -> WKWebView {
+                  let config = WKWebViewConfiguration()
+                  config.allowsInlineMediaPlayback = false
+                  let web = WKWebView(frame: .zero, configuration: config)
+                  web.isOpaque = false
+                  web.backgroundColor = .clear
+                  web.scrollView.isScrollEnabled = false
+                  web.scrollView.bounces = false
+                  // 加载 bundle 根里的 car3d.html（js/glb 同目录，相对路径可互引）
+                  if let url = Bundle.main.url(forResource: "car3d", withExtension: "html") {
+                      web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                  }
+                  return web
+              }
+
+              func updateUIView(_ web: WKWebView, context: Context) {
+                  // 换色：等页面加载完成后调用 JS
+                  let js = "window.setCarColor && window.setCarColor(\(carColor.0),\(carColor.1),\(carColor.2));"
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                      web.evaluateJavaScript(js, completionHandler: nil)
+                  }
+              }
+          }
+          IOS_PHONESKINGALLERYVIEW_EOF
           cat > iPhoneApp/PhoneStatsStore.swift <<'IOS_PHONESTATSSTORE_EOF'
           import Foundation
 
@@ -3148,6 +3480,12 @@ jobs:
           cp assets/skins/skin_*.png iPhoneApp/Resources/
           if [ -f car.png ]; then cp car.png WatchApp/Resources/car.png; cp car.png iPhoneApp/Resources/car.png; fi
           echo "=== 皮肤车图已生成：$(ls WatchApp/Resources/skin_*.png | wc -l | tr -d ' ') 套（双端） ==="
+          # 3D 车模网页资源：复制到 iPhoneApp/Resources（拍平到 bundle 根，相对路径可互引）
+          if [ -d assets/web3d ]; then
+            mkdir -p iPhoneApp/Resources
+            cp assets/web3d/car3d.html assets/web3d/car3d.js assets/web3d/m03_car.glb iPhoneApp/Resources/
+            echo "=== 3D 车模资源已就位 ==="
+          fi
           # 把运行 workflow 时填写的 NAS 地址写进手表 App（默认留空，交给使用者在 iPhone 里填）
           u="$(printf '%s' "$NAS_URL" | tr -d '[:space:]\"\\' | sed 's:/*$::')"
           case "$u" in
