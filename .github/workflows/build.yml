@@ -1884,7 +1884,6 @@ jobs:
                   }
 
                   // 近 7 天里程：每天用零点前最后一条作基线，避免跨天漏算
-                  let cal = Calendar.current
                   let todayStart = cal.startOfDay(for: now)
                   for offset in (0..<7).reversed() {
                       guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
