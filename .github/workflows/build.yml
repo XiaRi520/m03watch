@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.2.1"
-              CURRENT_PROJECT_VERSION: "33"
+              MARKETING_VERSION: "3.3.0"
+              CURRENT_PROJECT_VERSION: "36"
           targets:
             M03Watch:
               type: application
@@ -60,6 +60,7 @@ jobs:
               resources:
                 - path: iPhoneApp/Resources/car3d.html
                 - path: iPhoneApp/Resources/car3d.js
+                - path: iPhoneApp/Resources/car3d-data.js
                 - path: iPhoneApp/Resources/m03_car.glb
               settings:
                 base:
@@ -96,9 +97,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.2.1</string>
+            <string>3.3.0</string>
             <key>CFBundleVersion</key>
-            <string>33</string>
+            <string>36</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -124,9 +125,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.2.1</string>
+            <string>3.3.0</string>
             <key>CFBundleVersion</key>
-            <string>33</string>
+            <string>36</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -259,18 +260,10 @@ jobs:
               static let all: [CarModelOption] = [
                   CarModelOption(id: "m03_24_515", name: "24款 MONA M03 515长续航版",
                                  watchTitle: "24款 M03 长续航", capacity: 51.8, nominalRange: 505),
-                  CarModelOption(id: "m03_24_620", name: "24款 MONA M03 620超长续航版",
-                                 watchTitle: "24款 M03 超长续航", capacity: 62.2, nominalRange: 605),
-                  CarModelOption(id: "m03_24_580max", name: "24款 MONA M03 580超长续航Max版",
-                                 watchTitle: "24款 M03 超长续航Max", capacity: 62.2, nominalRange: 565),
                   CarModelOption(id: "m03_26_540", name: "26款 MONA M03 540长续航Plus",
                                  watchTitle: "26款 M03 长续航Plus", capacity: 51.8, nominalRange: 530),
-                  CarModelOption(id: "m03_26_640", name: "26款 MONA M03 640超长续航Plus",
-                                 watchTitle: "26款 M03 超长续航Plus", capacity: 62.2, nominalRange: 630),
                   CarModelOption(id: "m03_26_510max", name: "26款 MONA M03 510长续航Max",
                                  watchTitle: "26款 M03 长续航Max", capacity: 51.8, nominalRange: 500),
-                  CarModelOption(id: "m03_26_610max", name: "26款 MONA M03 610超长续航Max",
-                                 watchTitle: "26款 M03 超长续航Max", capacity: 61.6, nominalRange: 600),
               ]
 
               static let `default` = all[0]
@@ -392,10 +385,6 @@ jobs:
 
           // iPhone 根视图：车况 / 统计 / 设置 三个 Tab
           struct PhoneRootView: View {
-              private var accent: Color {
-                  let c = SkinStorePhone.accent
-                  return Color(red: c.0, green: c.1, blue: c.2)
-              }
               var body: some View {
                   TabView {
                       PhoneHomeView()
@@ -405,7 +394,8 @@ jobs:
                       PhoneSettingsView()
                           .tabItem { Label("设置", systemImage: "gearshape.fill") }
                   }
-                  .tint(accent)
+                  .tint(PhoneTheme.green)
+                  .background(PhoneTheme.bg)
               }
           }
           IOS_M03WATCHAPP_EOF
@@ -720,7 +710,8 @@ jobs:
                                   }
                               }
                               .padding(18)
-                              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 18))
+                              .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
 
                               // 智能洞察卡（根据车况动态生成，特斯拉风格"懂你"提示）
                               if let insight = insight {
@@ -781,7 +772,8 @@ jobs:
                                       }
                                   }
                                   .padding(14)
-                                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                              .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
                               }
                               .buttonStyle(.plain)
                               .opacity(appeared ? 1 : 0)
@@ -818,7 +810,8 @@ jobs:
                                       PhoneNavRow(icon: "bolt.car.fill", title: "充电管理", color: accent)
                                   }
                               }
-                              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                              .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
 
                               if let err = model.errorText {
                                   Text(err).font(.footnote).foregroundColor(.secondary)
@@ -826,6 +819,7 @@ jobs:
                           }
                           .padding()
                       }
+                      .background(PhoneTheme.bg)
                       .navigationTitle("M03")
                       .navigationBarTitleDisplayMode(.inline)
                       .onAppear {
@@ -888,7 +882,8 @@ jobs:
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .padding(14)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                              .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
               }
           }
 
@@ -988,9 +983,10 @@ jobs:
           import Foundation
           import WatchConnectivity
           import UIKit
+          import UserNotifications
 
           /// 与手表通信：下发 NAS 地址 / 快捷指令名称，接收车控命令并执行快捷指令
-          final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
+          final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificationCenterDelegate {
               static let shared = PhoneLink()
               private static let key = "base_url"
               private static let shortcutKey = "shortcut_names"
@@ -1037,6 +1033,8 @@ jobs:
                   guard WCSession.isSupported() else { return }
                   WCSession.default.delegate = self
                   WCSession.default.activate()
+                  UNUserNotificationCenter.current().delegate = self
+                  UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
               }
 
               /// 把 NAS 地址和快捷指令名称一起下发到手表
@@ -1060,6 +1058,7 @@ jobs:
                       var ctx: [String: Any] = [
                           "base_url": url,
                           PhoneLink.shortcutKey: shortcutNames,
+                          "control_token": UserDefaults.standard.string(forKey: "control_token") ?? "m03watch",
                           "battery_capacity_kwh": model.capacity,
                           "nominal_range_km": Double(model.nominalRange),
                           "car_model_title": model.watchTitle,
@@ -1106,16 +1105,44 @@ jobs:
                       return
                   }
 
-                  // 记「已发送」日志；真实结果等快捷指令回调（见 handleShortcutResult）
-                  ActionLogStore.add(ActionLog(action: key, label: label, ok: true, detail: "已发送指令，等待设备确认"))
-                  UIApplication.shared.open(u, options: [:]) { success in
-                      if success {
-                          replyHandler(["ok": true, "msg": "已发送，等待车辆确认"])
+                  // WCSession 回调在后台线程，所有 UI / open 操作必须切回主线程
+                  DispatchQueue.main.async {
+                      // iOS 不允许后台 App 打开其他 App。前台直开，后台改走本地通知兜底。
+                      if UIApplication.shared.applicationState == .active {
+                          UIApplication.shared.open(u, options: [:]) { success in
+                              if success {
+                                  ActionLogStore.add(ActionLog(action: key, label: label, ok: true, detail: "已发送指令，等待设备确认"))
+                                  replyHandler(["ok": true, "msg": "已发送，等待车辆确认"])
+                              } else {
+                                  // 前台也打不开：多是名称对不上或系统限制，转通知让用户手动点
+                                  self.fallbackNotification(key: key, label: label, url: u, name: name)
+                                  ActionLogStore.add(ActionLog(action: key, label: label, ok: false, detail: "打开失败，已弹通知兜底"))
+                                  replyHandler(["ok": false, "msg": "请点手机上的通知执行\(label)"])
+                              }
+                          }
                       } else {
-                          ActionLogStore.add(ActionLog(action: key, label: label, ok: false, detail: "无法打开快捷指令，请确认已安装"))
-                          replyHandler(["ok": false, "msg": "无法打开快捷指令，请确认已安装"])
+                          // 后台：直接 open 必定失败，发本地通知把 App 拉到前台后再执行
+                          self.fallbackNotification(key: key, label: label, url: u, name: name)
+                          ActionLogStore.add(ActionLog(action: key, label: label, ok: false, detail: "手机在后台，已弹通知"))
+                          replyHandler(["ok": false, "msg": "手机在后台，请点通知执行\(label)"])
                       }
                   }
+              }
+
+              /// 本地通知兜底：记住待执行的快捷指令，用户点通知后 App 回前台再打开
+              private func fallbackNotification(key: String, label: String, url: URL, name: String) {
+                  UserDefaults.standard.set([
+                      "url": url.absoluteString, "key": key, "label": label, "name": name
+                  ], forKey: "m03_pending_shortcut")
+                  let content = UNMutableNotificationContent()
+                  content.title = "M03 · \(label)"
+                  content.body = "点此运行快捷指令「\(name)」"
+                  content.sound = .default
+                  content.userInfo = ["m03_shortcut": key]
+                  let req = UNNotificationRequest(
+                      identifier: "m03_shortcut_\(key)_\(Int(Date().timeIntervalSince1970))",
+                      content: content, trigger: nil)
+                  UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
               }
 
               /// 接收快捷指令回调：m03watch://result?action=lock&ok=1&msg=已上锁
@@ -1148,6 +1175,54 @@ jobs:
                   statusText = "已收到快捷指令反馈：\(label) \(ok ? "成功" : "失败")"
               }
 
+              /// 设置页「测试运行」用：仅前台调用，验证快捷指令名称是否配对正确
+              func testShortcut(key: String) {
+                  guard let name = shortcutNames[key], !name.isEmpty else {
+                      statusText = "未设置「\(CarModels.label(for: key))」的快捷指令名称"
+                      return
+                  }
+                  let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+                  guard let u = URL(string: "shortcuts://run-shortcut?name=\(encoded)") else { return }
+                  DispatchQueue.main.async {
+                      UIApplication.shared.open(u, options: [:]) { success in
+                          DispatchQueue.main.async {
+                              self.statusText = success
+                                  ? "已打开快捷指令「\(name)」，请确认它开始运行"
+                                  : "打不开快捷指令，请确认「快捷指令」App 已安装且名称完全一致"
+                          }
+                      }
+                  }
+              }
+
+              // MARK: - UNUserNotificationCenterDelegate（点通知后回前台执行）
+              func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                          didReceive response: UNNotificationResponse,
+                                          withCompletionHandler completionHandler: @escaping () -> Void) {
+                  if let pending = UserDefaults.standard.dictionary(forKey: "m03_pending_shortcut"),
+                     let urlStr = pending["url"] as? String,
+                     let u = URL(string: urlStr) {
+                      let key = pending["key"] as? String ?? ""
+                      let label = pending["label"] as? String ?? "车控"
+                      UserDefaults.standard.removeObject(forKey: "m03_pending_shortcut")
+                      DispatchQueue.main.async {
+                          UIApplication.shared.open(u, options: [:]) { success in
+                              if success {
+                                  ActionLogStore.add(ActionLog(action: key, label: label, ok: true, detail: "点通知后已运行快捷指令"))
+                              } else {
+                                  ActionLogStore.add(ActionLog(action: key, label: label, ok: false, detail: "点通知后仍打不开，请检查快捷指令名称"))
+                              }
+                          }
+                      }
+                  }
+                  completionHandler()
+              }
+
+              func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                          willPresent notification: UNNotification,
+                                          withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+                  completionHandler([.banner, .sound])
+              }
+
               func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
 
               func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -1169,6 +1244,7 @@ jobs:
               @State private var carModelId = CarModels.default.id
               @State private var skinId = CarSkins.defaultId
               @State private var showLogs = false
+              @State private var controlToken = "m03watch"
 
               private let controlItems: [(key: String, label: String)] = [
                   ("lock", "锁车"), ("unlock", "解锁"), ("flash", "闪灯"),
@@ -1203,6 +1279,22 @@ jobs:
                               Text("车况地址")
                           } footer: {
                               Text("手表和这个 App 都从这里读车况。地址只存在本机，不显示、不外传。给别人用时各自填自己的地址。")
+                          }
+
+                          // 车控令牌（与 NAS daemon 的 control_token 对应）
+                          Section {
+                              TextField("车控令牌", text: $controlToken)
+                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
+                              Button("保存令牌并发送到手表") {
+                                  let t = controlToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                                  UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
+                                  controlToken = t.isEmpty ? "m03watch" : t
+                                  link.syncShortcuts()
+                              }
+                          } header: {
+                              Text("车控令牌")
+                          } footer: {
+                              Text("手表直连 NAS 控车用的令牌，需与 NAS 上 config.json 的 control_token 一致（默认都是 m03watch）。车控不走手机、不用快捷指令。")
                           }
 
                           // 车型
@@ -1281,10 +1373,18 @@ jobs:
                                   link.shortcutNames = shortcutDraft
                                   link.syncShortcuts()
                               }
+                              // 先保存草稿，再在前台测试，避免测的是旧名称
+                              Button("测试运行「锁车」快捷指令") {
+                                  link.shortcutNames = shortcutDraft
+                                  link.testShortcut(key: "lock")
+                              }
+                              if !link.statusText.isEmpty {
+                                  Text(link.statusText).font(.footnote).foregroundColor(.secondary)
+                              }
                           } header: {
                               Text("快捷指令名称")
                           } footer: {
-                              Text("手表点按钮时会让 iPhone 运行对应名称的快捷指令。想让手表显示真实成功/失败，在快捷指令最后加一步「打开 URL」：m03watch://result?action=锁车key&ok=1&msg=已执行")
+                              Text("手表点按钮时会让 iPhone 运行对应名称的快捷指令。iOS 不允许后台 App 打开别的应用：若手机屏幕是灭的，会弹一条通知，点一下即可执行。想让手表显示真实成功/失败，在快捷指令最后加一步「打开 URL」：m03watch://result?action=锁车key&ok=1&msg=已执行")
                           }
 
                           // 二级菜单：日志 / 关于
@@ -1299,6 +1399,7 @@ jobs:
                       .onAppear {
                           if urlText.isEmpty { urlText = link.savedURL }
                           if shortcutDraft.isEmpty { shortcutDraft = link.shortcutNames }
+                          controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
                           carModelId = link.carModel.id
                           skinId = link.skinId
                       }
@@ -1378,7 +1479,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 30 秒自动刷新，车控通过 iPhone 快捷指令执行并回传结果。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。给别人用时各自填地址。")
-                          Text("版本 3.2.1").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.3.0").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -1437,6 +1538,10 @@ jobs:
           // 固定状态色：不随车漆皮肤变，只用于电量/充电/正常状态，保持醒目但不红绿乱飞
           enum PhoneTheme {
               static let green = Color(red: 0.10, green: 0.80, blue: 0.46)
+              static let bg = Color(red: 0.965, green: 0.982, blue: 0.972)
+              static let card = Color.white
+              static let border = Color(red: 0.87, green: 0.93, blue: 0.89)
+              static let ink = Color(red: 0.08, green: 0.14, blue: 0.11)
           }
           IOS_PHONESKIN_EOF
           cat > iPhoneApp/PhoneSkinGalleryView.swift <<'IOS_PHONESKINGALLERYVIEW_EOF'
@@ -1446,6 +1551,7 @@ jobs:
           // 皮肤专用页：顶部大 3D 车（可旋转、跟随皮肤换漆色）+ 42 套皮肤网格
           struct PhoneSkinGalleryView: View {
               @State private var selectedId = SkinStorePhone.skinId
+              @State private var carReady = false
               @Environment(\.dismiss) private var dismiss
 
               private let groups: [(String, [CarSkin])] = {
@@ -1462,7 +1568,18 @@ jobs:
                   ScrollView {
                       VStack(spacing: 16) {
                           // 顶部 3D 大车（占主视觉，可拖拽旋转）
-                          Car3DView(carColor: carColor(for: selectedId))
+                          ZStack {
+                              if !carReady {
+                                  Image(systemName: "car.fill")
+                                      .font(.system(size: 90))
+                                      .foregroundColor(.white.opacity(0.35))
+                                  Text("3D 车模加载中…")
+                                      .font(.caption)
+                                      .foregroundColor(.white.opacity(0.5))
+                                      .offset(y: 76)
+                              }
+                              Car3DView(carColor: carColor(for: selectedId), ready: $carReady)
+                          }
                               .frame(height: 260)
                               .background(
                                   LinearGradient(
@@ -1579,19 +1696,24 @@ jobs:
               }
           }
 
-          // WKWebView 包装：加载本地 3D 页面，暴露换色接口
+          // WKWebView 包装：加载内嵌 GLB 的 3D 页面，资源就绪后再换色
           struct Car3DView: UIViewRepresentable {
               let carColor: (Double, Double, Double)
+              @Binding var ready: Bool
+
+              func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
 
               func makeUIView(context: Context) -> WKWebView {
                   let config = WKWebViewConfiguration()
                   config.allowsInlineMediaPlayback = false
+                  config.userContentController.add(context.coordinator, name: "carReady")
                   let web = WKWebView(frame: .zero, configuration: config)
+                  web.navigationDelegate = context.coordinator
                   web.isOpaque = false
                   web.backgroundColor = .clear
                   web.scrollView.isScrollEnabled = false
                   web.scrollView.bounces = false
-                  // 加载 bundle 根里的 car3d.html（js/glb 同目录，相对路径可互引）
+                  web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                   if let url = Bundle.main.url(forResource: "car3d", withExtension: "html") {
                       web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
                   }
@@ -1599,10 +1721,50 @@ jobs:
               }
 
               func updateUIView(_ web: WKWebView, context: Context) {
-                  // 换色：等页面加载完成后调用 JS
-                  let js = "window.setCarColor && window.setCarColor(\(carColor.0),\(carColor.1),\(carColor.2));"
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                  context.coordinator.carColor = carColor
+                  context.coordinator.apply(to: web)
+              }
+
+              final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+                  var carColor: (Double, Double, Double) = (0.88, 0.90, 0.92)
+                  var ready: Binding<Bool>
+
+                  init(ready: Binding<Bool>) { self.ready = ready }
+
+                  func userContentController(_ userContentController: WKUserContentController,
+                                             didReceive message: WKScriptMessage) {
+                      ready.wrappedValue = true
+                      if let web = message.webView { apply(to: web) }
+                  }
+
+                  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+                      apply(to: webView)
+                  }
+
+                  func apply(to web: WKWebView) {
+                      // 页面刚加载或 SwiftUI 布局变化都重试；换色函数存在时才生效，避免时机导致丢色
+                      let r = carColor.0, g = carColor.1, b = carColor.2
+                      let js = """
+                      (function(){
+                        if (window.setCarColor) window.setCarColor(\(r),\(g),\(b));
+                        var c = document.getElementById('gl');
+                        if (c) {
+                          var w = c.clientWidth || window.innerWidth;
+                          var h = c.clientHeight || window.innerHeight;
+                          if (w > 0 && h > 0 && (c.width !== w || c.height !== h)) {
+                            c.width = w; c.height = h;
+                            window.dispatchEvent(new Event('resize'));
+                          }
+                        }
+                        return !!window.setCarColor;
+                      })()
+                      """
                       web.evaluateJavaScript(js, completionHandler: nil)
+                      // GLB 解析是异步的，延迟再补一次，确保首次进入也换到当前皮肤
+                      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak web] in
+                          guard let web = web else { return }
+                          web.evaluateJavaScript(js, completionHandler: nil)
+                      }
                   }
               }
           }
@@ -1655,7 +1817,14 @@ jobs:
               static func clear() { UserDefaults.standard.removeObject(forKey: key) }
           }
 
+          struct PhoneDayKm: Identifiable {
+              let date: Date
+              let km: Int
+              var id: Date { date }
+          }
+
           struct PhoneDriveStats {
+              var dailyKm: [PhoneDayKm] = []
               var todayKm = 0
               var weekKm = 0
               var avgConsumption: Double?
@@ -1713,6 +1882,23 @@ jobs:
                   else if let last = arr.last, last.soc > 5, last.range > 0 {
                       st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
                   }
+
+                  // 近 7 天里程：每天用零点前最后一条作基线，避免跨天漏算
+                  let cal = Calendar.current
+                  let todayStart = cal.startOfDay(for: now)
+                  for offset in (0..<7).reversed() {
+                      guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
+                            let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
+                      let s = day.timeIntervalSince1970
+                      let e = next.timeIntervalSince1970
+                      let pts = arr.filter { $0.t >= s && $0.t < e }
+                      guard let last = pts.last else {
+                          st.dailyKm.append(PhoneDayKm(date: day, km: 0))
+                          continue
+                      }
+                      let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
+                      st.dailyKm.append(PhoneDayKm(date: day, km: max(0, last.odo - base)))
+                  }
                   return st
               }
           }
@@ -1740,38 +1926,56 @@ jobs:
               var body: some View {
                   NavigationStack {
                       ScrollView {
-                          VStack(spacing: 16) {
-                              // 今日 / 本周里程
+                          VStack(spacing: 18) {
+                              sectionTitle("行驶概览", icon: "car.fill")
                               HStack(spacing: 12) {
                                   PhoneStatBig(title: "今日行驶", value: "\(st.todayKm)", unit: "km")
                                   PhoneStatBig(title: "本周行驶", value: "\(st.weekKm)", unit: "km")
                               }
+                              PhoneWeekChart(days: st.dailyKm)
 
+                              sectionTitle("能耗分析", icon: "bolt.fill")
                               LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                                   PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
                                                 value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
                                   PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "满电续航",
                                                 value: st.fullRange.map(String.init) ?? "—", unit: "km")
+                                  PhoneStatCard(icon: "parkingsign.circle.fill", title: "停放耗电",
+                                                value: String(format: "%.1f", st.parkedEnergy), unit: "kWh")
+                                  PhoneStatCard(icon: "gauge.fill", title: "累计采样",
+                                                value: "\(st.sampleCount)", unit: "条")
+                              }
+
+                              sectionTitle("充电与哨兵", icon: "shield.fill")
+                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                                   PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
                                                 value: "\(st.chargeCount)", unit: "次")
                                   PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
                                                 value: String(format: "%.1f", st.sentryHours), unit: "小时")
-                                  PhoneStatCard(icon: "parkingsign.circle.fill", title: "停放耗电",
-                                                value: String(format: "%.1f", st.parkedEnergy), unit: "kWh")
-                                  PhoneStatCard(icon: "waveform.path.ecg", title: "采样点",
-                                                value: "\(st.sampleCount)", unit: "个")
                               }
 
-                              Button("清除统计数据") {
+                              Button {
                                   PhoneStatsStore.clear()
                                   statsVersion += 1
+                              } label: {
+                                  Label("清除统计数据", systemImage: "trash")
+                                      .font(.footnote)
+                                      .foregroundColor(.secondary)
                               }
-                              .font(.footnote).foregroundColor(.secondary)
                           }
                           .padding()
                       }
+                      .background(PhoneTheme.bg)
                       .navigationTitle("统计")
                       .onAppear { statsVersion += 1 }
+                  }
+              }
+
+              private func sectionTitle(_ title: String, icon: String) -> some View {
+                  HStack(spacing: 6) {
+                      Image(systemName: icon).font(.subheadline.bold()).foregroundColor(PhoneTheme.green)
+                      Text(title).font(.headline).foregroundColor(PhoneTheme.ink)
+                      Spacer()
                   }
               }
           }
@@ -1790,7 +1994,49 @@ jobs:
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .padding(16)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 18))
+                  .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+          }
+
+          struct PhoneWeekChart: View {
+              let days: [PhoneDayKm]
+
+              private var total: Int { days.reduce(0) { $0 + $1.km } }
+              private var maxKm: CGFloat { CGFloat(max(1, days.map { $0.km }.max() ?? 1)) }
+
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 10) {
+                      HStack {
+                          Text("近 7 天里程").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                          Spacer()
+                          Text("合计 \(total) km").font(.caption).foregroundColor(.secondary)
+                      }
+                      HStack(alignment: .bottom, spacing: 8) {
+                          ForEach(days) { d in
+                              VStack(spacing: 4) {
+                                  ZStack(alignment: .bottom) {
+                                      Capsule().fill(PhoneTheme.border).frame(height: 56)
+                                      Capsule()
+                                          .fill(PhoneTheme.green.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
+                                          .frame(height: max(4, 56 * CGFloat(d.km) / maxKm))
+                                  }
+                                  Text(weekday(d.date))
+                                      .font(.caption2)
+                                      .foregroundColor(Calendar.current.isDateInToday(d.date) ? PhoneTheme.green : .secondary)
+                              }
+                              .frame(maxWidth: .infinity)
+                          }
+                      }
+                  }
+                  .padding(14)
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+
+              private func weekday(_ date: Date) -> String {
+                  let names = ["日", "一", "二", "三", "四", "五", "六"]
+                  return names[Calendar.current.component(.weekday, from: date) - 1]
               }
           }
 
@@ -1812,7 +2058,8 @@ jobs:
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .padding(14)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
               }
           }
           IOS_PHONESTATSVIEW_EOF
@@ -1953,29 +2200,58 @@ jobs:
               static let danger  = Color(red: 0.96, green: 0.58, blue: 0.48)
               /// 提示文字：柔和暖金
               static let amber   = Color(red: 0.92, green: 0.76, blue: 0.48)
-              static let card    = Color.white.opacity(0.06)
-              static let card2   = Color.white.opacity(0.10)
+              static let bg      = Color(red: 0.045, green: 0.075, blue: 0.065)
+              static let panel   = Color(red: 0.07, green: 0.11, blue: 0.10)
+              static let card    = Color.white.opacity(0.07)
+              static let card2   = Color.white.opacity(0.12)
               static let border  = Color.white.opacity(0.10)
               static let dim     = Color.white.opacity(0.58)
               static let dim2    = Color.white.opacity(0.40)
           }
 
-          // MARK: - 根视图（4 页左右滑动；行程统计只在设置二级菜单里）
+          // MARK: - 根视图（3 页左右滑动；车控下拉呼出，充电/统计走设置二级菜单）
           struct RootView: View {
               @Environment(\.scenePhase) private var scenePhase
               @State private var tab = 0
+              @State private var controlCenter = false
               @ObservedObject private var link = WatchLink.shared
               @ObservedObject private var model = CarModel.shared
 
               var body: some View {
-                  TabView(selection: $tab) {
-                      StatusPage(tab: $tab).tag(0)
-                      DetailPage().tag(1)
-                      ControlPage().tag(2)
-                      SettingsPage(tab: $tab).tag(3)
+                  ZStack {
+                      TabView(selection: $tab) {
+                          StatusPage(tab: $tab).tag(0)
+                          DetailPage().tag(1)
+                          SettingsPage(tab: $tab).tag(2)
+                      }
+                      .tabViewStyle(.page)
+                      .animation(.easeInOut(duration: 0.25), value: tab)
+                      // 苹果式下拉：从屏幕顶部往下拉，呼出车控中心
+                      .gesture(
+                          DragGesture(minimumDistance: 24)
+                              .onEnded { value in
+                                  if value.startLocation.y < 46,
+                                     value.translation.height > 38,
+                                     value.translation.height > abs(value.translation.width) * 1.2 {
+                                      withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { controlCenter = true }
+                                  }
+                              }
+                      )
+
+                      // 顶部小横条：提示可下拉
+                      VStack {
+                          Capsule()
+                              .fill(Theme.mint.opacity(0.75))
+                              .frame(width: 34, height: 3)
+                              .padding(.top, 3)
+                          Spacer(minLength: 0)
+                      }
+                      .allowsHitTesting(false)
+
+                      ControlCenterOverlay(shown: $controlCenter)
+                          .allowsHitTesting(controlCenter)
                   }
-                  .tabViewStyle(.page)
-                  .animation(.easeInOut(duration: 0.25), value: tab)
+                  .background(Theme.bg)
                   .task { await CarModel.shared.runLoop() }
                   .onChange(of: scenePhase) { _, phase in
                       if phase == .active {
@@ -1991,6 +2267,111 @@ jobs:
                   }
                   // 读 skinVersion 触发整树重绘，让 Theme.accent 跟随皮肤即时刷新
                   .background(Color.clear.frame(width: model.skinVersion >= 0 ? 0 : 1))
+              }
+          }
+
+          // MARK: - 苹果式下拉车控中心
+          struct ControlCenterOverlay: View {
+              @Binding var shown: Bool
+              @ObservedObject private var model = CarModel.shared
+              @ObservedObject private var link = WatchLink.shared
+              @Environment(\.openURL) private var openURL
+
+              private let actions = ControlAction.allCases.filter { $0 != .sentry && $0 != .refresh }
+
+              var body: some View {
+                  GeometryReader { geo in
+                      ZStack(alignment: .top) {
+                          Color.black.opacity(0.5)
+                              .opacity(shown ? 1 : 0)
+                              .onTapGesture { withAnimation { shown = false } }
+
+                          VStack(spacing: 7) {
+                              HStack {
+                                  Label("车控", systemImage: "car.fill")
+                                      .font(.system(size: 13, weight: .bold))
+                                      .foregroundColor(Theme.mint)
+                                  Spacer(minLength: 0)
+                                  Button { withAnimation { shown = false } } label: {
+                                      Image(systemName: "chevron.up")
+                                          .font(.system(size: 12, weight: .semibold))
+                                          .foregroundColor(Theme.dim)
+                                  }
+                                  .buttonStyle(.plain)
+                              }
+                              .frame(height: 18)
+
+                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                                  ForEach(actions, id: \.self) { action in
+                                      QuickControlButton(action: action) {
+                                          run(action)
+                                          withAnimation { shown = false }
+                                      }
+                                  }
+                              }
+
+                              HStack(spacing: 5) {
+                                  Image(systemName: "bolt.car.fill")
+                                      .font(.system(size: 11))
+                                      .foregroundColor(Theme.mint)
+                                  Text("电量 \(model.status?.soc ?? 0)%")
+                                      .font(.system(size: 10, weight: .semibold))
+                                      .foregroundColor(.white)
+                                  Spacer(minLength: 0)
+                                  Text(model.status?.charging == true ? "充电中" : "未充电")
+                                      .font(.system(size: 10))
+                                      .foregroundColor(model.status?.charging == true ? Theme.mint : Theme.dim)
+                              }
+                              .padding(.horizontal, 8)
+                              .frame(height: 26)
+                              .background(Theme.card2, in: RoundedRectangle(cornerRadius: 9))
+                          }
+                          .padding(9)
+                          .background(
+                              RoundedRectangle(cornerRadius: 16)
+                                  .fill(Theme.panel)
+                          )
+                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.mint.opacity(0.35), lineWidth: 1))
+                          .offset(y: shown ? 2 : -geo.size.height)
+                          .animation(.spring(response: 0.36, dampingFraction: 0.82), value: shown)
+                          .gesture(
+                              DragGesture(minimumDistance: 20)
+                                  .onEnded { value in
+                                      if value.translation.height < -35 { withAnimation { shown = false } }
+                                  }
+                          )
+                      }
+                      .frame(width: geo.size.width, height: geo.size.height)
+                      .clipped()
+                  }
+              }
+
+              private func run(_ action: ControlAction) {
+                  // 直连 NAS 控车：不依赖 iPhone / 快捷指令 / 通知
+                  link.sendControlDirect(action.rawValue, label: action.label)
+              }
+          }
+
+          struct QuickControlButton: View {
+              let action: ControlAction
+              let tap: () -> Void
+
+              var body: some View {
+                  Button(action: tap) {
+                      VStack(spacing: 2) {
+                          Image(systemName: action.icon)
+                              .font(.system(size: 15, weight: .semibold))
+                          Text(action.label)
+                              .font(.system(size: 9, weight: .semibold))
+                              .lineLimit(1).minimumScaleFactor(0.7)
+                      }
+                      .frame(maxWidth: .infinity)
+                      .frame(height: 42)
+                      .background(Theme.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                      .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.mint.opacity(0.5), lineWidth: 0.8))
+                      .foregroundColor(Theme.mint)
+                  }
+                  .buttonStyle(.plain)
               }
           }
 
@@ -2386,7 +2767,11 @@ jobs:
           enum FeedbackHint {
               /// 失败时的解决小字
               static func forAction(_ key: String, msg: String) -> String {
+                  if msg.contains("未设置车况地址") { return "在 iPhone App 设置里填车况地址并发给手表" }
+                  if msg.contains("连接失败") || msg.contains("响应异常") { return "确认手表能连到 NAS（与读车况同一地址）" }
+                  if msg.contains("token") || msg.contains("令牌") { return "确认手机设置里的车控令牌与 NAS 一致" }
                   if msg.contains("未设置") { return "在 iPhone 的 M03手表助手里填该快捷指令名称" }
+                  if msg.contains("通知") || msg.contains("后台") { return "看一眼 iPhone 通知，点一下即可执行" }
                   if msg.contains("不在附近") || msg.contains("iPhone") { return "让 iPhone 靠近手表并解锁" }
                   if msg.contains("无法打开") { return "确认 iPhone 已安装「快捷指令」App" }
                   switch key {
@@ -2632,7 +3017,7 @@ jobs:
                   PageCanvas {
                       VStack(spacing: 0) {
                           PageHeader(title: model.carTitle, right: ageText(model.status?.updatedAt),
-                                     actionIcon: "gearshape.fill") { tab = 3 }
+                                     actionIcon: "gearshape.fill") { tab = 2 }
                           if model.needsSetup {
                               Spacer(minLength: 0)
                               SetupHint()
@@ -2642,16 +3027,6 @@ jobs:
                           }
                       }
                   }
-                  // 下拉直达车控：与左右翻页互不冲突
-                  .gesture(
-                      DragGesture(minimumDistance: 28)
-                          .onEnded { value in
-                              if value.translation.height > 42,
-                                 abs(value.translation.height) > abs(value.translation.width) * 1.3 {
-                                  withAnimation(.easeInOut(duration: 0.2)) { tab = 2 }
-                              }
-                          }
-                  )
               }
 
               private var s: CarStatus { model.status ?? CarStatus() }
@@ -2715,7 +3090,7 @@ jobs:
                       HStack(spacing: 3) {
                           Image(systemName: "chevron.down")
                               .font(.system(size: 9, weight: .semibold))
-                          Text("下滑车控")
+                          Text("下拉出车控")
                               .font(.system(size: 9, weight: .semibold))
                       }
                       .foregroundColor(Theme.mint)
@@ -2836,17 +3211,8 @@ jobs:
                       link.controlFeedback = "车况已刷新"
                       return
                   }
-                  if WCSession.default.isReachable {
-                      link.sendControl(action.rawValue, label: action.label)
-                  } else {
-                      let name = link.shortcutName(for: action.rawValue)
-                      if name.isEmpty {
-                          link.controlFeedback = "请先在 iPhone 设置快捷指令名称"
-                      } else if let u = URL(string: "shortcuts://run-shortcut?name=\(name.queryEscaped)") {
-                          openURL(u)
-                          link.controlFeedback = "已触发：\(action.label)"
-                      }
-                  }
+                  // 直连 NAS 控车：不依赖 iPhone / 快捷指令 / 通知
+                  link.sendControlDirect(action.rawValue, label: action.label)
               }
           }
 
@@ -2904,6 +3270,9 @@ jobs:
                       ScrollView {
                           VStack(spacing: 8) {
                               // 二级菜单入口
+                              NavigationLink { ControlPage() } label: {
+                                  SettingRow(icon: "car.fill", title: "车控", color: Theme.mint)
+                              }.buttonStyle(.plain)
                               NavigationLink { ChargePage() } label: {
                                   SettingRow(icon: "bolt.car.fill", title: "充电管理", color: Theme.mint)
                               }.buttonStyle(.plain)
@@ -2957,15 +3326,10 @@ jobs:
               }
 
               private func runSentry() {
-                  if WCSession.default.isReachable {
-                      link.sendControl("sentry", label: "哨兵模式")
-                  } else if !link.shortcutName(for: "sentry").isEmpty,
-                            let u = URL(string: "shortcuts://run-shortcut?name=\(link.shortcutName(for: "sentry").queryEscaped)") {
-                      openURL(u)
-                      link.controlFeedback = "已触发哨兵快捷指令"
-                  } else {
-                      link.controlFeedback = "请先在 iPhone 设置哨兵快捷指令"
-                  }
+                  // 根据当前哨兵状态选开/关，直连 NAS
+                  let willTurnOn = !(model.status?.sentryOn == true)
+                  let cmd = willTurnOn ? "sentryOn" : "sentryOff"
+                  link.sendControlDirect(cmd, label: willTurnOn ? "开哨兵" : "关哨兵")
               }
           }
 
@@ -2998,7 +3362,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.2.1").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.3.0").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -3097,7 +3461,7 @@ jobs:
                   PageCanvas {
                       VStack(spacing: 0) {
                           PageHeader(title: "行程统计", right: "累计采样",
-                                     actionIcon: "gearshape.fill") { tab = 3 }
+                                     actionIcon: "gearshape.fill") { tab = 2 }
                           StatsContent()
                       }
                   }
@@ -3115,37 +3479,68 @@ jobs:
               }
           }
 
-          /// 统计内容（tab 页 / 二级页共用）
+          /// 统计内容：分区 + 近 7 天趋势，信息更完整但保持有条理
           struct StatsContent: View {
               @ObservedObject var model = CarModel.shared
 
               private var st: DriveStats { DriveStats.compute(capacity: model.capacity) }
 
               var body: some View {
-                  VStack(spacing: 6) {
-                      // 今日里程（为 0 时改为停放耗电）
+                  VStack(spacing: 8) {
+                      // 今日主值
                       VStack(alignment: .leading, spacing: 1) {
                           HStack(alignment: .firstTextBaseline, spacing: 3) {
                               Text(mainValue)
-                                  .font(.system(size: 36, weight: .bold)).foregroundColor(.white)
-                              Text(mainUnit).font(.system(size: 13)).foregroundColor(Theme.dim)
+                                  .font(.system(size: 34, weight: .bold)).foregroundColor(.white)
+                              Text(mainUnit).font(.system(size: 12)).foregroundColor(Theme.dim)
                           }
-                          Text(mainLabel).font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text(mainLabel).font(.system(size: 10)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
-                      .frame(height: 44)
+                      .frame(height: 42)
 
+                      // 近 7 天里程趋势
+                      VStack(alignment: .leading, spacing: 4) {
+                          HStack {
+                              Text("近 7 天里程").font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
+                              Spacer(minLength: 0)
+                              Text("合计 \(st.dailyKm.reduce(0) { $0 + $1.km }) km")
+                                  .font(.system(size: 9)).foregroundColor(Theme.dim2)
+                          }
+                          HStack(alignment: .bottom, spacing: 3) {
+                              ForEach(st.dailyKm) { d in
+                                  VStack(spacing: 2) {
+                                      ZStack(alignment: .bottom) {
+                                          Capsule().fill(Theme.card2).frame(height: 28)
+                                          Capsule()
+                                              .fill(Theme.mint.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
+                                              .frame(height: max(3, 28 * CGFloat(d.km) / maxKm))
+                                      }
+                                      Text(weekday(d.date))
+                                          .font(.system(size: 8))
+                                          .foregroundColor(Calendar.current.isDateInToday(d.date) ? Theme.mint : Theme.dim2)
+                                  }
+                                  .frame(maxWidth: .infinity)
+                              }
+                          }
+                      }
+                      .padding(7)
+                      .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+
+                      sectionLabel("能耗分析")
                       Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                           GridRow {
                               StatTile(title: "百公里电耗", value: consumption, unit: "kWh")
                               StatTile(title: "满电续航", value: fullRangeText, unit: "km")
                           }
+                      }
+
+                      sectionLabel("充电与哨兵")
+                      Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                           GridRow {
                               StatTile(title: "今日充电", value: "\(st.chargeCountToday)", unit: "次")
                               StatTile(title: "哨兵时长", value: sentryHours, unit: "小时")
                           }
-                      }
-                      Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                           GridRow {
                               StatTile(title: "累计里程", value: "\(st.recordedKm)", unit: "km")
                               StatTile(title: "采样点", value: "\(st.sampleCount)", unit: "个")
@@ -3160,6 +3555,23 @@ jobs:
                       }
                       .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
                   }
+              }
+
+              private func sectionLabel(_ title: String) -> some View {
+                  HStack(spacing: 4) {
+                      Rectangle().fill(Theme.mint).frame(width: 2, height: 11)
+                      Text(title).font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
+                      Spacer(minLength: 0)
+                  }
+              }
+
+              private func weekday(_ date: Date) -> String {
+                  let names = ["日", "一", "二", "三", "四", "五", "六"]
+                  return names[Calendar.current.component(.weekday, from: date) - 1]
+              }
+
+              private var maxKm: CGFloat {
+                  CGFloat(max(1, st.dailyKm.map { $0.km }.max() ?? 1))
               }
 
               // 里程为 0 时，主区显示停放耗电
@@ -3237,8 +3649,15 @@ jobs:
               static func clear() { UserDefaults.standard.removeObject(forKey: key) }
           }
 
+          struct DriveDay: Identifiable {
+              let date: Date
+              let km: Int
+              var id: Date { date }
+          }
+
           /// 由采样历史算出的统计数据
           struct DriveStats {
+              var dailyKm: [DriveDay] = []
               var todayKm: Int = 0
               var avgConsumption: Double?       // 行驶百公里电耗 kWh/100km
               var todayEnergy: Double = 0       // 今日行驶耗电 kWh
@@ -3307,6 +3726,22 @@ jobs:
                   if let first = arr.first, let last = arr.last {
                       st.recordedKm = max(0, last.odo - first.odo)
                   }
+
+                  let cal = Calendar.current
+                  let todayStart = cal.startOfDay(for: Date())
+                  for offset in (0..<7).reversed() {
+                      guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
+                            let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
+                      let s = day.timeIntervalSince1970
+                      let e = next.timeIntervalSince1970
+                      let pts = arr.filter { $0.t >= s && $0.t < e }
+                      guard let last = pts.last else {
+                          st.dailyKm.append(DriveDay(date: day, km: 0))
+                          continue
+                      }
+                      let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
+                      st.dailyKm.append(DriveDay(date: day, km: max(0, last.odo - base)))
+                  }
                   return st
               }
           }
@@ -3345,6 +3780,9 @@ jobs:
                   if let names = ctx[Self.shortcutKey] as? [String: String] {
                       UserDefaults.standard.set(names, forKey: Self.shortcutKey)
                   }
+                  if let token = ctx["control_token"] as? String, !token.isEmpty {
+                      UserDefaults.standard.set(token, forKey: Self.tokenKey)
+                  }
                   if let cap = ctx["battery_capacity_kwh"] as? Double, cap > 0 {
                       SettingsStore.setCapacity(cap)
                       Task { @MainActor in CarModel.shared.reloadSettings() }
@@ -3378,6 +3816,52 @@ jobs:
               func shortcutName(for key: String) -> String {
                   let map = UserDefaults.standard.dictionary(forKey: Self.shortcutKey) as? [String: String] ?? [:]
                   return map[key] ?? ""
+              }
+
+              /// 车控令牌（iPhone 下发；没下发用默认值，与 daemon config.json 的 control_token 对应）
+              private static let tokenKey = "control_token"
+              var controlToken: String {
+                  let v = UserDefaults.standard.string(forKey: Self.tokenKey) ?? ""
+                  return v.isEmpty ? "m03watch" : v
+              }
+
+              /// 直连 NAS 控车：手表 -> NAS /control -> daemon 发 MQTT 命令到车。
+              /// 不再依赖 iPhone 前台 / 快捷指令 / 通知。
+              func sendControlDirect(_ key: String, label: String) {
+                  let base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                  guard !base.isEmpty,
+                        var comps = URLComponents(string: base + "/control") else {
+                      showFeedback(label: label, ok: false, msg: "未设置车况地址", key: key)
+                      return
+                  }
+                  comps.queryItems = [
+                      URLQueryItem(name: "cmd", value: key),
+                      URLQueryItem(name: "token", value: controlToken)
+                  ]
+                  guard let url = comps.url else {
+                      showFeedback(label: label, ok: false, msg: "车控地址无效", key: key)
+                      return
+                  }
+                  showFeedback(label: label, ok: true, msg: "正在执行\(label)…", key: key, autoDismiss: false)
+                  var req = URLRequest(url: url)
+                  req.timeoutInterval = 12
+                  URLSession.shared.dataTask(with: req) { data, resp, error in
+                      DispatchQueue.main.async {
+                          if let error = error {
+                              self.showFeedback(label: label, ok: false, msg: "连接失败：\(error.localizedDescription)", key: key)
+                              return
+                          }
+                          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                          guard let data = data,
+                                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                              self.showFeedback(label: label, ok: false, msg: "响应异常(\(code))", key: key)
+                              return
+                          }
+                          let ok = obj["ok"] as? Bool ?? false
+                          let msg = obj["msg"] as? String ?? ""
+                          self.showFeedback(label: label, ok: ok, msg: msg, key: key)
+                      }
+                  }.resume()
               }
 
               /// 发送车控命令给 iPhone，由 iPhone 执行快捷指令
@@ -3488,7 +3972,7 @@ jobs:
           # 3D 车模网页资源：复制到 iPhoneApp/Resources（拍平到 bundle 根，相对路径可互引）
           if [ -d assets/web3d ]; then
             mkdir -p iPhoneApp/Resources
-            cp assets/web3d/car3d.html assets/web3d/car3d.js assets/web3d/m03_car.glb iPhoneApp/Resources/
+            cp assets/web3d/car3d.html assets/web3d/car3d.js assets/web3d/car3d-data.js assets/web3d/m03_car.glb iPhoneApp/Resources/
             echo "=== 3D 车模资源已就位 ==="
           fi
           # 把运行 workflow 时填写的 NAS 地址写进手表 App（默认留空，交给使用者在 iPhone 里填）
@@ -3544,12 +4028,12 @@ jobs:
             echo "WATCH_APP_MISSING"
           fi
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.2.1.ipa Payload
-          ls -lh M03Watch-v3.2.1.ipa
+          zip -q -r M03Watch-v3.3.0.ipa Payload
+          ls -lh M03Watch-v3.3.0.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.2.1-IPA
-          path: M03Watch-v3.2.1.ipa
+          name: M03Watch-v3.3.0-IPA
+          path: M03Watch-v3.3.0.ipa
           retention-days: 30
