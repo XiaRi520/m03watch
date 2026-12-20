@@ -1,20 +1,32 @@
 name: Build M03 Watch IPA
 
-# 只需要在 GitHub 网页手动点一下运行，不需要任何命令行
+# 在 GitHub 网页上手动点 Run workflow 运行，不需要本地装任何工具
 on:
   workflow_dispatch:
+    inputs:
+      nas_url:
+        description: "NAS 地址，例：http://192.168.1.10:8890。留空的话，装好后在本机 M03Watch 里填写"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build:
-    # GitHub 公开仓库的 macOS runner 完全免费
+    # 公开仓库的 macOS runner 免费
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      # 所有源码内联在这里，你不用自己建工程、不用管目录结构
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 所有源码都写在这个脚本里；仓库根目录可选放一张 car.png 作为车图
       - name: Create source files
+        env:
+          NAS_URL: ${{ inputs.nas_url }}
         run: |
           mkdir -p iPhoneApp WatchApp
           cat > project.yml <<'PROJECT_EOF'
+          # 生成到 M03Watch.xcodeproj 的工程配置（由 xcodegen 读取）
           name: M03Watch
           options:
             bundleIdPrefix: com.test
@@ -27,6 +39,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
+              MARKETING_VERSION: "1.0"
+              CURRENT_PROJECT_VERSION: "1"
           targets:
             M03Watch:
               type: application
@@ -36,7 +50,9 @@ jobs:
               settings:
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch
+                  INFOPLIST_FILE: M03Watch-Info.plist
                   INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: M03Watch
               dependencies:
                 - target: M03WatchWatch
                   embed: true
@@ -52,49 +68,874 @@ jobs:
               settings:
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.test.M03Watch.watch
+                  INFOPLIST_FILE: M03WatchWatch-Info.plist
                   INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.test.M03Watch
                   INFOPLIST_KEY_WKWatchKitApp: YES
+                  INFOPLIST_KEY_WKApplication: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: M03车况
           PROJECT_EOF
-          cat > iPhoneApp/M03WatchApp.swift <<'IOSAPP_EOF'
+          cat > M03Watch-Info.plist <<'IOS_PLIST_EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>NSAppTransportSecurity</key>
+            <dict>
+              <key>NSAllowsArbitraryLoads</key>
+              <true/>
+            </dict>
+          </dict>
+          </plist>
+          IOS_PLIST_EOF
+          cat > M03WatchWatch-Info.plist <<'WATCH_PLIST_EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>NSAppTransportSecurity</key>
+            <dict>
+              <key>NSAllowsArbitraryLoads</key>
+              <true/>
+            </dict>
+          </dict>
+          </plist>
+          WATCH_PLIST_EOF
+          cat > iPhoneApp/M03WatchApp.swift <<'IOS_M03WATCHAPP_EOF'
           import SwiftUI
+
           @main
           struct M03WatchApp: App {
+              init() {
+                  PhoneLink.shared.activate()
+              }
+
               var body: some Scene {
                   WindowGroup {
-                      Text("M03Watch 宿主 App\n不用打开，仅用于把手表 App 同步到手表")
-                          .multilineTextAlignment(.center)
-                          .padding()
+                      PhoneSettingsView()
                   }
               }
           }
-          IOSAPP_EOF
-          cat > WatchApp/M03WatchApp.swift <<'WATCHAPP_EOF'
-          import SwiftUI
-          @main
-          struct M03WatchApp: App {
-              var body: some Scene {
-                  WindowGroup {
-                      ContentView()
+          IOS_M03WATCHAPP_EOF
+          cat > iPhoneApp/PhoneLink.swift <<'IOS_PHONELINK_EOF'
+          import Foundation
+          import WatchConnectivity
+
+          /// 把 NAS 地址发送给手表上的 M03Watch
+          final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
+              static let shared = PhoneLink()
+              private static let key = "base_url"
+
+              @Published var statusText = "填好地址后点保存，会自动发送到手表。"
+
+              var savedURL: String { UserDefaults.standard.string(forKey: PhoneLink.key) ?? "" }
+
+              func save(_ url: String) {
+                  UserDefaults.standard.set(url, forKey: PhoneLink.key)
+              }
+
+              func activate() {
+                  guard WCSession.isSupported() else { return }
+                  WCSession.default.delegate = self
+                  WCSession.default.activate()
+              }
+
+              func sendToWatch(url: String) {
+                  guard WCSession.isSupported() else {
+                      statusText = "这台 iPhone 无法与手表通信。"
+                      return
+                  }
+                  do {
+                      try WCSession.default.updateApplicationContext(["base_url": url])
+                      if WCSession.default.isPaired && WCSession.default.isWatchAppInstalled {
+                          statusText = "已发送到手表。打开手表上的 M03Watch 即可看到车况。"
+                      } else {
+                          statusText = "已保存。手表上的 M03Watch 打开后会自动同步，请确认手表上已经装了 M03Watch。"
+                      }
+                  } catch {
+                      statusText = "发送失败：\(error.localizedDescription)"
                   }
               }
+
+              func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+
+              func sessionDidBecomeInactive(_ session: WCSession) {}
+
+              func sessionDidDeactivate(_ session: WCSession) {
+                  WCSession.default.activate()
+              }
           }
-          WATCHAPP_EOF
-          cat > WatchApp/ContentView.swift <<'WATCHVIEW_EOF'
+          IOS_PHONELINK_EOF
+          cat > iPhoneApp/PhoneSettingsView.swift <<'IOS_PHONESETTINGSVIEW_EOF'
           import SwiftUI
-          struct ContentView: View {
+          import UIKit
+
+          struct PhoneSettingsView: View {
+              @StateObject private var link = PhoneLink.shared
+              @State private var urlText = ""
+              @State private var testResult = ""
+
               var body: some View {
-                  VStack(spacing: 10) {
-                      Text("M03 测试包").font(.headline)
-                      Text("96%").font(.system(size: 44, weight: .bold)).foregroundColor(.green)
-                      Text("484 km").font(.title3)
-                      Text("能显示这行 = 装成功了").font(.caption2).foregroundColor(.secondary)
+                  Form {
+                      Section {
+                          TextField("http://192.168.1.10:8890", text: $urlText)
+                              .keyboardType(.URL)
+                              .textInputAutocapitalization(.never)
+                              .autocorrectionDisabled()
+                              .accessibilityIdentifier("nas_url")
+                          Text("格式：http://NAS 的局域网 IP:8890。手表、手机和 NAS 要连同一个 Wi-Fi。")
+                              .font(.footnote)
+                              .foregroundColor(.secondary)
+                          Button("保存并发送到手表") {
+                              let clean = cleaned
+                              urlText = clean
+                              link.save(clean)
+                              link.sendToWatch(url: clean)
+                          }
+                          .disabled(cleaned.isEmpty)
+                          Button("测试连接") {
+                              Task { await testConnection() }
+                          }
+                          .disabled(cleaned.isEmpty)
+                          Text(link.statusText).font(.footnote)
+                          if !testResult.isEmpty {
+                              Text(testResult).font(.footnote).foregroundColor(.secondary)
+                          }
+                      } header: {
+                          Text("NAS 地址")
+                      }
+                      Section {
+                          Text("手表 App 会在手表上每 30 秒从 NAS 读取一次车况，左右滑动切换页面。")
+                              .font(.footnote)
+                              .foregroundColor(.secondary)
+                          Text("M03Watch 1.0").font(.footnote).foregroundColor(.secondary)
+                      } header: {
+                          Text("说明")
+                      }
                   }
-                  .padding()
+                  .navigationTitle("M03Watch")
+                  .navigationBarTitleDisplayMode(.inline)
+                  .onAppear {
+                      if urlText.isEmpty { urlText = link.savedURL }
+                  }
+              }
+
+              private var cleaned: String {
+                  var t = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+                  while t.hasSuffix("/") { t.removeLast() }
+                  return t
+              }
+
+              private func testConnection() async {
+                  guard let u = URL(string: cleaned + "/health") else {
+                      testResult = "地址格式不对。"
+                      return
+                  }
+                  var req = URLRequest(url: u)
+                  req.timeoutInterval = 8
+                  do {
+                      let (data, resp) = try await URLSession.shared.data(for: req)
+                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                      if code == 200, let s = String(data: data, encoding: .utf8) {
+                          testResult = "连接成功：\(s)"
+                      } else {
+                          testResult = "NAS 有响应，但状态码是 \(code)。"
+                      }
+                  } catch {
+                      testResult = "连不上：\(error.localizedDescription)"
+                  }
               }
           }
-          WATCHVIEW_EOF
+          IOS_PHONESETTINGSVIEW_EOF
+          cat > WatchApp/CarModel.swift <<'WATCH_CARMODEL_EOF'
+          import Foundation
+
+          enum SettingsStore {
+              private static let key = "base_url_from_phone"
+
+              /// 优先用 iPhone 下发的地址；没有就用编译时填的地址
+              static var baseURL: String {
+                  let v = UserDefaults.standard.string(forKey: key) ?? ""
+                  let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                  return t.isEmpty ? kDefaultBaseURL : t
+              }
+
+              static func setBaseURL(_ v: String) {
+                  UserDefaults.standard.set(v, forKey: key)
+              }
+          }
+
+          @MainActor
+          final class CarModel: ObservableObject {
+              static let shared = CarModel()
+
+              @Published var status: CarStatus?
+              @Published var lastSuccess: Date?
+              @Published var errorText: String?
+              @Published var baseURL: String = SettingsStore.baseURL
+
+              var needsSetup: Bool { baseURL.isEmpty }
+
+              func reloadSettings() {
+                  baseURL = SettingsStore.baseURL
+              }
+
+              func refresh() async {
+                  guard !needsSetup else { return }
+                  let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                  guard let url = URL(string: base + "/status") else {
+                      errorText = "NAS 地址格式不对"
+                      return
+                  }
+                  var req = URLRequest(url: url)
+                  req.timeoutInterval = 8
+                  do {
+                      let (data, _) = try await URLSession.shared.data(for: req)
+                      let obj = try JSONSerialization.jsonObject(with: data)
+                      guard let parsed = CarStatus.parse(obj) else {
+                          throw URLError(.badServerResponse)
+                      }
+                      status = parsed
+                      if parsed.ok {
+                          lastSuccess = Date()
+                          errorText = nil
+                      } else {
+                          errorText = "NAS 暂时没拿到车况，稍后自动重试"
+                      }
+                  } catch {
+                      errorText = "连不上 NAS，请确认手表连着家里的 Wi-Fi"
+                  }
+              }
+
+              /// 前台运行时每 30 秒拉一次
+              func runLoop() async {
+                  await refresh()
+                  while !Task.isCancelled {
+                      try? await Task.sleep(nanoseconds: 30_000_000_000)
+                      if Task.isCancelled { break }
+                      await refresh()
+                  }
+              }
+          }
+          WATCH_CARMODEL_EOF
+          cat > WatchApp/Components.swift <<'WATCH_COMPONENTS_EOF'
+          import SwiftUI
+          import UIKit
+
+          struct RootView: View {
+              @Environment(\.scenePhase) private var scenePhase
+
+              var body: some View {
+                  TabView {
+                      StatusPage().tag(0)
+                      DetailPage().tag(1)
+                      ChargePage().tag(2)
+                      SettingsPage().tag(3)
+                  }
+                  .tabViewStyle(.page)
+                  .task { await CarModel.shared.runLoop() }
+                  .onChange(of: scenePhase) { _, phase in
+                      if phase == .active {
+                          Task { await CarModel.shared.refresh() }
+                      }
+                  }
+              }
+          }
+
+          struct SectionLabel: View {
+              let text: String
+              init(_ text: String) { self.text = text }
+
+              var body: some View {
+                  Text(text)
+                      .font(.system(size: 11, weight: .semibold))
+                      .foregroundColor(.white.opacity(0.5))
+              }
+          }
+
+          /// 电量圆环
+          struct Ring: View {
+              let value: Double
+              let color: Color
+              let label: String
+              let unit: String
+
+              var body: some View {
+                  ZStack {
+                      Circle().stroke(Color.white.opacity(0.15), lineWidth: 8)
+                      Circle()
+                          .trim(from: 0, to: CGFloat(min(max(value, 0), 1)))
+                          .stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                          .rotationEffect(.degrees(-90))
+                      HStack(alignment: .firstTextBaseline, spacing: 0) {
+                          Text(label).font(.system(size: 24, weight: .bold)).foregroundColor(.white)
+                          Text(unit).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                      }
+                  }
+                  .frame(width: 84, height: 84)
+                  .animation(.easeOut(duration: 0.4), value: value)
+              }
+          }
+
+          /// 状态小标签；ok 为 nil 表示还没有数据，显示灰色
+          struct StatusChip: View {
+              let title: String
+              let value: String
+              var ok: Bool? = nil
+
+              private var color: Color {
+                  guard let ok = ok else { return Color.white.opacity(0.6) }
+                  return ok ? .green : .orange
+              }
+
+              var body: some View {
+                  HStack(spacing: 4) {
+                      Text(title).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                      Spacer(minLength: 2)
+                      Text(value).font(.system(size: 11, weight: .semibold)).foregroundColor(color)
+                  }
+                  .padding(.horizontal, 8)
+                  .padding(.vertical, 6)
+                  .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+              }
+          }
+
+          /// 数值卡片
+          struct StatTile: View {
+              let title: String
+              let value: String
+              var unit: String = ""
+
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 3) {
+                      Text(title).font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
+                      HStack(alignment: .firstTextBaseline, spacing: 2) {
+                          Text(value)
+                              .font(.system(size: 19, weight: .bold))
+                              .foregroundColor(.white)
+                              .lineLimit(1)
+                              .minimumScaleFactor(0.6)
+                          if !unit.isEmpty {
+                              Text(unit).font(.system(size: 10)).foregroundColor(.white.opacity(0.55))
+                          }
+                      }
+                  }
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(.horizontal, 9)
+                  .padding(.vertical, 8)
+                  .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+              }
+          }
+
+          /// 设置页用的"名称 + 值"行
+          struct RowView: View {
+              let title: String
+              let value: String
+              var color: Color = .white
+
+              var body: some View {
+                  HStack {
+                      Text(title).font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
+                      Spacer(minLength: 4)
+                      Text(value).font(.system(size: 12, weight: .semibold)).foregroundColor(color)
+                          .lineLimit(2).multilineTextAlignment(.trailing)
+                  }
+              }
+          }
+
+          /// 车图：仓库里有 car.png 就显示车图，没有就显示系统小车图标
+          struct CarArt: View {
+              var body: some View {
+                  Group {
+                      if let ui = CarAssets.carImage {
+                          Image(uiImage: ui).resizable().scaledToFit()
+                      } else {
+                          Image(systemName: "car.fill")
+                              .font(.system(size: 34))
+                              .foregroundColor(.white.opacity(0.85))
+                              .padding(.vertical, 4)
+                      }
+                  }
+                  .frame(height: 46)
+              }
+          }
+
+          enum CarAssets {
+              static let carImage: UIImage? = {
+                  guard let path = Bundle.main.path(forResource: "car", ofType: "png") else { return nil }
+                  return UIImage(contentsOfFile: path)
+              }()
+          }
+
+          func ageText(_ date: Date?) -> String {
+              guard let d = date else { return "等待数据" }
+              let s = Int(Date().timeIntervalSince(d))
+              if s < 60 { return "刚刚更新" }
+              if s < 3600 { return "\(s / 60) 分钟前更新" }
+              return "\(s / 3600) 小时前更新"
+          }
+
+          func timeText(_ date: Date?) -> String {
+              guard let d = date else { return "--:--" }
+              let f = DateFormatter()
+              f.dateFormat = "HH:mm"
+              return f.string(from: d)
+          }
+
+          struct SetupHint: View {
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      Text("还没设置 NAS 地址").font(.headline).foregroundColor(.white)
+                      Text("1. 在 iPhone 上打开 M03Watch\n2. 填写 NAS 地址，点保存\n3. 回到手表，会自动同步")
+                          .font(.system(size: 13))
+                          .foregroundColor(.white.opacity(0.75))
+                  }
+                  .padding(.top, 8)
+              }
+          }
+          WATCH_COMPONENTS_EOF
+          cat > WatchApp/M03WatchApp.swift <<'WATCH_M03WATCHAPP_EOF'
+          import SwiftUI
+
+          @main
+          struct M03WatchApp: App {
+              init() {
+                  WatchLink.shared.activate()
+              }
+
+              var body: some Scene {
+                  WindowGroup {
+                      RootView()
+                  }
+              }
+          }
+          WATCH_M03WATCHAPP_EOF
+          cat > WatchApp/Models.swift <<'WATCH_MODELS_EOF'
+          import Foundation
+
+          typealias JSON = [String: Any]
+
+          func dict(_ v: Any?) -> JSON? { v as? [String: Any] }
+
+          /// 车况接口里数字有时是数字、有时是字符串（"484"），统一按数字读
+          func num(_ v: Any?) -> Double? {
+              if let n = v as? NSNumber { return n.doubleValue }
+              if let s = v as? String { return Double(s.trimmingCharacters(in: .whitespaces)) }
+              return nil
+          }
+
+          func intVal(_ v: Any?) -> Int? { num(v).map { Int($0) } }
+
+          func groupNum(_ n: Int) -> String {
+              NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)
+          }
+
+          // 与 NAS 车况页使用同一套映射
+          let gearNames: [Int: String] = [1: "P", 2: "R", 3: "N", 4: "D"]
+
+          struct CarStatus {
+              var ok = false
+              var updatedAt: Date?
+              var soc: Int?
+              var rangeKm: Int?
+              var odoKm: Int?
+              var speedKmh: Int?
+              var gear: Int?
+              var doorsClosed: Bool?
+              var windowsClosed: Bool?
+              var doorLocked: Bool?
+              var insideTemp: Double?
+              var outsideTemp: Double?
+              var setTemp: Double?
+              var tires: [Int?] = [nil, nil, nil, nil]
+              var gunConnected: Bool?
+              var charging: Bool?
+              var chargeLimit: Int?
+              var chargeLeftMinutes: Int?
+              var chargeScheduled: Bool?
+              var chargeStart: String?
+              var lastChargeText: String?
+              var osVersion: String?
+
+              /// 从 NAS 的 /status 返回内容解析；字段缺失时保持 nil，界面上显示 "--"
+              static func parse(_ any: Any) -> CarStatus? {
+                  guard let d = dict(any) else { return nil }
+                  let raw = dict(d["raw"]) ?? JSON()
+                  let summary = dict(d["summary"]) ?? JSON()
+
+                  var s = CarStatus()
+                  s.ok = (d["ok"] as? NSNumber)?.boolValue ?? false
+                  if let t = num(d["updated_at"]), t > 0 {
+                      s.updatedAt = Date(timeIntervalSince1970: t)
+                  }
+
+                  let odo = dict(raw["odo"]) ?? dict(summary["odo"]) ?? JSON()
+                  let chargeData = dict(raw["chargeData"]) ?? JSON()
+                  s.soc = intVal(odo["soc"]) ?? intVal(chargeData["displaySoc"])
+                  s.rangeKm = intVal(odo["remainingMileage"])
+                  s.odoKm = intVal(odo["odo"])
+
+                  let drive = dict(raw["drive"]) ?? JSON()
+                  s.speedKmh = intVal(drive["speed"])
+                  s.gear = intVal(drive["gear"])
+
+                  let door = dict(raw["door"]) ?? dict(summary["door"]) ?? JSON()
+                  let doorKeys = ["frontLeftDoorStatus", "frontRightDoorStatus", "rearLeftDoorStatus", "rearRightDoorStatus"]
+                  let doorVals = doorKeys.compactMap { intVal(door[$0]) }
+                  if !doorVals.isEmpty { s.doorsClosed = !doorVals.contains { $0 != 0 } }
+
+                  let window = dict(raw["window"]) ?? dict(summary["window"]) ?? JSON()
+                  let windowKeys = ["frontLeftWindowStatus", "frontRightWindowStatus", "rearLeftWindowStatus", "rearRightWindowStatus"]
+                  let windowPosKeys = ["frontLeftWindowPosition", "frontRightWindowPosition", "rearLeftWindowPosition", "rearRightWindowPosition"]
+                  let windowVals = windowKeys.compactMap { intVal(window[$0]) }
+                  let windowPos = windowPosKeys.compactMap { intVal(window[$0]) }
+                  if !windowVals.isEmpty {
+                      let open = windowVals.contains { $0 != 0 } || windowPos.contains { $0 > 0 }
+                      s.windowsClosed = !open
+                  }
+
+                  let lock = dict(raw["lock"]) ?? dict(summary["lock"]) ?? JSON()
+                  if let v = intVal(lock["doorLockStatus"]) {
+                      // 实测：0 = 已上锁，1 = 已解锁
+                      s.doorLocked = (v == 0)
+                  }
+
+                  let ac = dict(raw["acStatus"]) ?? JSON()
+                  s.insideTemp = num(ac["insideTemperature"])
+                  s.outsideTemp = num(ac["outsideTemperature"])
+                  s.setTemp = num(ac["setTemperature"])
+
+                  let tire = dict(raw["tire"]) ?? dict(summary["tire"]) ?? JSON()
+                  let tireKeys = ["itpmsFl", "itpmsFr", "itpmsRl", "itpmsRr"]
+                  let tireVals = tireKeys.map { intVal(tire[$0]) }
+                  if tireVals.contains(where: { $0 != nil }) { s.tires = tireVals }
+
+                  let gun = intVal(chargeData["chargeConnectStatus"])
+                  if let v = gun { s.gunConnected = (v == 1) }
+                  let cs = intVal(chargeData["chargeStatus"])
+                  let power = num(chargeData["chargePower"]) ?? 0
+                  // 实测：chargeStatus = 0 未充电，4 充电中；状态非 0 或功率大于 0 都算在充
+                  s.charging = cs.map { $0 != 0 } ?? (power > 0)
+                  s.chargeLimit = intVal(chargeData["chargeLimitPercent"])
+                  let leftH = intVal(chargeData["chargeLeftHours"]) ?? 0
+                  let leftM = intVal(chargeData["chargeLeftMinutes"]) ?? 0
+                  s.chargeLeftMinutes = leftH * 60 + leftM
+                  if let v = intVal(chargeData["chargeScheduled"]) { s.chargeScheduled = (v != 0) }
+                  if let h = intVal(chargeData["chargeScheduleBeginHour"]),
+                     let m = intVal(chargeData["chargeScheduleBeginMinute"]) {
+                      s.chargeStart = String(format: "%02d:%02d", h, m)
+                  }
+                  let usedH = intVal(chargeData["chargeUseTotalTimeHours"]) ?? 0
+                  let usedM = intVal(chargeData["chargeUseTotalTimeMinutes"]) ?? 0
+                  if usedH > 0 || usedM > 0 {
+                      s.lastChargeText = usedH > 0 ? "\(usedH) 小时 \(usedM) 分" : "\(usedM) 分钟"
+                  }
+                  s.osVersion = dict(raw["ota"])?["osVersion"] as? String
+                  return s
+              }
+          }
+
+          extension CarStatus {
+              var lockText: String {
+                  if let v = doorLocked { return v ? "已上锁" : "已解锁" }
+                  return "--"
+              }
+              var doorText: String {
+                  if let v = doorsClosed { return v ? "已关闭" : "有门未关" }
+                  return "--"
+              }
+              var windowText: String {
+                  if let v = windowsClosed { return v ? "已关闭" : "有窗未关" }
+                  return "--"
+              }
+              var chargingText: String {
+                  if charging == true { return "充电中" }
+                  if gunConnected == true { return "已插枪" }
+                  if gunConnected == nil && charging == nil { return "--" }
+                  return "未充电"
+              }
+              var gunText: String {
+                  if let v = gunConnected { return v ? "已连接" : "未连接" }
+                  return "--"
+              }
+              var chargeStateText: String {
+                  if charging == nil { return "--" }
+                  return charging == true ? "充电中" : "未充电"
+              }
+              var gearText: String {
+                  guard let g = gear else { return "--" }
+                  return gearNames[g] ?? "值 \(g)"
+              }
+              var tireTexts: [String] {
+                  tires.map { v in
+                      if let v = v { return String(v) }
+                      return "--"
+                  }
+              }
+              var scheduleText: String {
+                  guard let on = chargeScheduled else { return "--" }
+                  if !on { return "已关闭" }
+                  if let t = chargeStart { return "已开启 · \(t) 开始" }
+                  return "已开启"
+              }
+              var leftText: String {
+                  guard charging == true, let m = chargeLeftMinutes, m > 0 else { return "--" }
+                  if m >= 60 { return "\(m / 60) 小时 \(m % 60) 分" }
+                  return "\(m) 分钟"
+              }
+              var tempText: String {
+                  if let v = insideTemp { return String(Int(v)) }
+                  return "--"
+              }
+          }
+          WATCH_MODELS_EOF
+          cat > WatchApp/Pages.swift <<'WATCH_PAGES_EOF'
+          import SwiftUI
+
+          // 第 1 页：车况
+          struct StatusPage: View {
+              @ObservedObject var model = CarModel.shared
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          SectionLabel("XPENG MONA M03")
+                          if model.needsSetup {
+                              SetupHint()
+                          } else {
+                              statusBody
+                          }
+                      }
+                      .padding(.top, 6)
+                      .padding(.horizontal, 4)
+                  }
+              }
+
+              private var s: CarStatus { model.status ?? CarStatus() }
+
+              private var socColor: Color {
+                  let v = s.soc ?? 0
+                  if v > 30 { return .green }
+                  if v > 15 { return .orange }
+                  return .red
+              }
+
+              private var statusBody: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      HStack(spacing: 10) {
+                          Ring(value: Double(s.soc ?? 0) / 100, color: socColor, label: "\(s.soc ?? 0)", unit: "%")
+                          VStack(alignment: .leading, spacing: 3) {
+                              Text("\(s.rangeKm ?? 0)")
+                                  .font(.system(size: 30, weight: .bold))
+                                  .foregroundColor(.white)
+                              Text("km 剩余续航").font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
+                              Text(ageText(s.updatedAt)).font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
+                          }
+                      }
+                      CarArt().frame(maxWidth: .infinity)
+                      VStack(spacing: 5) {
+                          HStack(spacing: 5) {
+                              StatusChip(title: "门锁", value: s.lockText, ok: s.doorLocked)
+                              StatusChip(title: "车门", value: s.doorText, ok: s.doorsClosed)
+                          }
+                          HStack(spacing: 5) {
+                              StatusChip(title: "车窗", value: s.windowText, ok: s.windowsClosed)
+                              StatusChip(title: "充电", value: s.chargingText, ok: s.charging)
+                          }
+                      }
+                      if let e = model.errorText {
+                          Text(e).font(.system(size: 11)).foregroundColor(.orange)
+                      }
+                  }
+              }
+          }
+
+          // 第 2 页：详情
+          struct DetailPage: View {
+              @ObservedObject var model = CarModel.shared
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          SectionLabel("XPENG MONA M03 · 详情")
+                          let s = model.status ?? CarStatus()
+                          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                              GridRow {
+                                  StatTile(title: "总里程", value: s.odoKm.map(groupNum) ?? "--", unit: "km")
+                                  StatTile(title: "车速", value: "\(s.speedKmh ?? 0)", unit: "km/h")
+                              }
+                              GridRow {
+                                  StatTile(title: "挡位", value: s.gearText, unit: "")
+                                  StatTile(title: "空调设定", value: tempString(s.setTemp), unit: "°C")
+                              }
+                              GridRow {
+                                  StatTile(title: "车内温度", value: tempString(s.insideTemp), unit: "°C")
+                                  StatTile(title: "车外温度", value: tempString(s.outsideTemp), unit: "°C")
+                              }
+                          }
+                          SectionLabel("胎压（左前 / 右前 / 左后 / 右后）")
+                          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                              GridRow {
+                                  StatTile(title: "左前", value: s.tireTexts[0], unit: "kPa")
+                                  StatTile(title: "右前", value: s.tireTexts[1], unit: "kPa")
+                              }
+                              GridRow {
+                                  StatTile(title: "左后", value: s.tireTexts[2], unit: "kPa")
+                                  StatTile(title: "右后", value: s.tireTexts[3], unit: "kPa")
+                              }
+                          }
+                      }
+                      .padding(.top, 6)
+                      .padding(.horizontal, 4)
+                  }
+              }
+
+              private func tempString(_ v: Double?) -> String {
+                  if let v = v { return "\(Int(v))" }
+                  return "--"
+              }
+          }
+
+          // 第 3 页：充电
+          struct ChargePage: View {
+              @ObservedObject var model = CarModel.shared
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          SectionLabel("XPENG MONA M03 · 充电")
+                          let s = model.status ?? CarStatus()
+                          HStack(spacing: 10) {
+                              Ring(
+                                  value: Double(s.soc ?? 0) / 100,
+                                  color: s.charging == true ? .green : .blue,
+                                  label: "\(s.soc ?? 0)",
+                                  unit: "%"
+                              )
+                              VStack(alignment: .leading, spacing: 3) {
+                                  Text("\(s.rangeKm ?? 0)")
+                                      .font(.system(size: 30, weight: .bold))
+                                      .foregroundColor(.white)
+                                  Text("km 剩余续航").font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
+                              }
+                          }
+                          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                              GridRow {
+                                  StatTile(title: "充电枪", value: s.gunText, unit: "")
+                                  StatTile(title: "充电状态", value: s.chargeStateText, unit: "")
+                              }
+                              GridRow {
+                                  StatTile(title: "充电上限", value: s.chargeLimit.map { "\($0)" } ?? "--", unit: "%")
+                                  StatTile(title: "剩余时间", value: s.leftText, unit: "")
+                              }
+                          }
+                          VStack(alignment: .leading, spacing: 6) {
+                              StatTile(title: "预约充电", value: s.scheduleText, unit: "")
+                              StatTile(title: "上次充电用时", value: s.lastChargeText ?? "--", unit: "")
+                          }
+                      }
+                      .padding(.top, 6)
+                      .padding(.horizontal, 4)
+                  }
+              }
+          }
+
+          // 第 4 页：设置
+          struct SettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          SectionLabel("XPENG MONA M03 · 设置")
+                          VStack(alignment: .leading, spacing: 8) {
+                              RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
+                                      color: model.errorText == nil ? .green : .orange)
+                              RowView(title: "车况数据", value: "\(timeText(model.status?.updatedAt)) · \(ageText(model.status?.updatedAt))")
+                              RowView(title: "自动刷新", value: "每 30 秒")
+                              if let e = model.errorText {
+                                  Text(e).font(.system(size: 11)).foregroundColor(.orange)
+                              }
+                          }
+                          .padding(10)
+                          .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+
+                          SectionLabel("NAS 地址")
+                          Text(model.baseURL.isEmpty ? "未设置" : model.baseURL)
+                              .font(.system(size: 12))
+                              .foregroundColor(.white.opacity(0.85))
+                              .lineLimit(3)
+                              .minimumScaleFactor(0.7)
+
+                          Button {
+                              Task { await model.refresh() }
+                          } label: {
+                              Text("立即刷新").frame(maxWidth: .infinity)
+                          }
+
+                          Text("修改地址：在 iPhone 上打开 M03Watch，填好地址后点保存，手表会自动同步。")
+                              .font(.system(size: 11))
+                              .foregroundColor(.white.opacity(0.5))
+                          Text("M03 车况 1.0").font(.system(size: 10)).foregroundColor(.white.opacity(0.35))
+                      }
+                      .padding(.top, 6)
+                      .padding(.horizontal, 4)
+                  }
+                  .onAppear { model.reloadSettings() }
+              }
+          }
+          WATCH_PAGES_EOF
+          cat > WatchApp/WatchLink.swift <<'WATCH_WATCHLINK_EOF'
+          import Foundation
+          import WatchConnectivity
+
+          /// 接收 iPhone 端 M03Watch 下发的 NAS 地址
+          final class WatchLink: NSObject, WCSessionDelegate {
+              static let shared = WatchLink()
+
+              func activate() {
+                  guard WCSession.isSupported() else { return }
+                  WCSession.default.delegate = self
+                  WCSession.default.activate()
+                  apply(WCSession.default.receivedApplicationContext)
+              }
+
+              private func apply(_ ctx: [String: Any]) {
+                  guard let url = ctx["base_url"] as? String else { return }
+                  let t = url.trimmingCharacters(in: .whitespacesAndNewlines)
+                  SettingsStore.setBaseURL(t)
+                  Task { @MainActor in
+                      CarModel.shared.reloadSettings()
+                      await CarModel.shared.refresh()
+                  }
+              }
+
+              func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+
+              func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+                  apply(applicationContext)
+              }
+          }
+          WATCH_WATCHLINK_EOF
+          # 把运行 workflow 时填写的 NAS 地址写进手表 App
+          u="$(printf '%s' "$NAS_URL" | tr -d '[:space:]\"\\' | sed 's:/*$::')"
+          case "$u" in
+            http://*|https://*) ;;
+            *) u="" ;;
+          esac
+          printf 'let kDefaultBaseURL = "%s"\n' "$u" > WatchApp/AppConfig.swift
+          echo "=== NAS 地址：${u:-（留空，稍后在 iPhone 里填写）} ==="
+
+          # 仓库根目录有 car.png 就带上车图，没有就用系统小车图标
+          if [ -f car.png ]; then
+            mkdir -p WatchApp/Resources
+            cp car.png WatchApp/Resources/car.png
+            echo "CAR_IMAGE_FOUND"
+          else
+            echo "CAR_IMAGE_NONE"
+          fi
+
           echo "=== 生成的文件 ==="
-          find . -type f -not -path './.git/*' | sort
+          find . -type f -not -path './.git/*' -not -path './.github/*' | sort
 
       - name: Install xcodegen
         run: brew install xcodegen
@@ -102,7 +943,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      # 导出未签名 IPA —— 签名留给你在自己 Win11 上用 WatchBridge 做
+      # 导出未签名 IPA，签名交给电脑上的 WatchBridge
       - name: Archive iOS app with embedded Watch app
         run: |
           xcodebuild archive \
@@ -120,13 +961,14 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R "$PWD/build/M03Watch.xcarchive/Products/Applications/M03Watch.app" Payload/
-          echo "=== 诊断：App 内目录结构（确认 Watch 子目录存在）==="
+          echo "=== 诊断：确认 Watch 子目录和版本号 ==="
           find Payload/M03Watch.app -maxdepth 3 -type d
           if [ -d "Payload/M03Watch.app/Watch" ]; then
             echo "WATCH_APP_EMBEDDED_OK"
           else
             echo "WATCH_APP_MISSING"
           fi
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
           zip -q -r M03Watch.ipa Payload
           ls -lh M03Watch.ipa
 
