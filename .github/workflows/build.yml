@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.2.0"
-              CURRENT_PROJECT_VERSION: "32"
+              MARKETING_VERSION: "3.2.1"
+              CURRENT_PROJECT_VERSION: "33"
           targets:
             M03Watch:
               type: application
@@ -96,9 +96,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.2.0</string>
+            <string>3.2.1</string>
             <key>CFBundleVersion</key>
-            <string>32</string>
+            <string>33</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -124,9 +124,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.2.0</string>
+            <string>3.2.1</string>
             <key>CFBundleVersion</key>
-            <string>32</string>
+            <string>33</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -702,7 +702,7 @@ jobs:
                               HStack(alignment: .firstTextBaseline) {
                                   VStack(alignment: .leading, spacing: 2) {
                                       HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                          Text("\(model.status?.rangeKm ?? 0)")
+                                          Text(model.status?.rangeKm.map(String.init) ?? "—")
                                               .font(.system(size: 52, weight: .bold, design: .rounded))
                                           Text("km").font(.title3).foregroundColor(.secondary)
                                       }
@@ -711,10 +711,10 @@ jobs:
                                   Spacer()
                                   VStack(alignment: .trailing, spacing: 2) {
                                       HStack(spacing: 4) {
-                                          Image(systemName: "bolt.fill").foregroundColor(accent)
-                                          Text("\(model.status?.soc ?? 0)%")
+                                          Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
+                                          Text(model.status?.soc.map { "\($0)%" } ?? "—")
                                               .font(.system(size: 30, weight: .bold, design: .rounded))
-                                              .foregroundColor(accent)
+                                              .foregroundColor(PhoneTheme.green)
                                       }
                                       Text("电量").font(.subheadline).foregroundColor(.secondary)
                                   }
@@ -750,7 +750,7 @@ jobs:
                               } label: {
                                   VStack(spacing: 10) {
                                       HStack {
-                                          Label("充电", systemImage: "bolt.car.fill").font(.subheadline.bold()).foregroundColor(accent)
+                                          Label("充电", systemImage: "bolt.car.fill").font(.subheadline.bold()).foregroundColor(PhoneTheme.green)
                                           Spacer()
                                           Text(chargeText).font(.caption).foregroundColor(.secondary)
                                           Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
@@ -759,7 +759,7 @@ jobs:
                                       GeometryReader { g in
                                           ZStack(alignment: .leading) {
                                               Capsule().fill(Color.secondary.opacity(0.15))
-                                              Capsule().fill(accent)
+                                              Capsule().fill(PhoneTheme.green)
                                                   .frame(width: g.size.width * CGFloat(min(max((model.status?.soc ?? 0), 0), 100)) / 100)
                                               if model.status?.charging == true {
                                                   Capsule().fill(Color.white.opacity(0.35))
@@ -770,7 +770,7 @@ jobs:
                                       }
                                       .frame(height: 8)
                                       HStack {
-                                          Text("\(model.status?.soc ?? 0)%").font(.caption.bold()).foregroundColor(accent)
+                                          Text(model.status?.soc.map { "\($0)%" } ?? "—").font(.caption.bold()).foregroundColor(PhoneTheme.green)
                                           Spacer()
                                           if let left = model.status?.chargeLeftMinutes, model.status?.charging == true, left > 0 {
                                               Text(left >= 60 ? "充满约 \(left/60)小时\(left%60)分" : "充满约 \(left)分钟")
@@ -861,9 +861,9 @@ jobs:
 
               private func insightColor(_ tone: PhoneInsight.InsightTone) -> Color {
                   switch tone {
-                  case .good:   return .green
+                  case .good:   return PhoneTheme.green
                   case .warn:   return .orange
-                  case .charge: return accent
+                  case .charge: return PhoneTheme.green
                   case .info:   return .blue
                   }
               }
@@ -883,7 +883,7 @@ jobs:
                           Text(title).font(.caption).foregroundColor(.secondary)
                       }
                       Text(value).font(.system(size: 18, weight: .semibold))
-                          .foregroundColor(ok == nil ? .primary : (ok == true ? color : .primary))
+                          .foregroundColor(ok == nil ? .primary : (ok == true ? PhoneTheme.green : .primary))
                           .lineLimit(1).minimumScaleFactor(0.7)
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
@@ -1378,7 +1378,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 30 秒自动刷新，车控通过 iPhone 快捷指令执行并回传结果。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。给别人用时各自填地址。")
-                          Text("版本 3.2.0").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.2.1").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -1432,6 +1432,11 @@ jobs:
                   if let img = UIImage(named: name) { return img }
                   return UIImage(named: "car")
               }
+          }
+
+          // 固定状态色：不随车漆皮肤变，只用于电量/充电/正常状态，保持醒目但不红绿乱飞
+          enum PhoneTheme {
+              static let green = Color(red: 0.10, green: 0.80, blue: 0.46)
           }
           IOS_PHONESKIN_EOF
           cat > iPhoneApp/PhoneSkinGalleryView.swift <<'IOS_PHONESKINGALLERYVIEW_EOF'
@@ -1718,7 +1723,7 @@ jobs:
           // iPhone 统计页：行程 / 电耗 / 充电 / 哨兵
           struct PhoneStatsView: View {
               @ObservedObject var model = PhoneCarModel.shared
-              @State private var refreshTick = 0
+              @State private var statsVersion = 0
 
               private var capacity: Double {
                   CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.capacity ?? 51.8
@@ -1728,7 +1733,8 @@ jobs:
               }
 
               private var st: PhoneDriveStats {
-                  PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange)
+                  _ = statsVersion // 触发清除数据后的重算；不要配合 .id()，否则会无限重建
+                  return PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange)
               }
 
               var body: some View {
@@ -1758,15 +1764,14 @@ jobs:
 
                               Button("清除统计数据") {
                                   PhoneStatsStore.clear()
-                                  refreshTick += 1
+                                  statsVersion += 1
                               }
                               .font(.footnote).foregroundColor(.secondary)
                           }
                           .padding()
                       }
                       .navigationTitle("统计")
-                      .onAppear { refreshTick += 1 }
-                      .id(refreshTick)
+                      .onAppear { statsVersion += 1 }
                   }
               }
           }
@@ -1797,7 +1802,7 @@ jobs:
               var body: some View {
                   VStack(alignment: .leading, spacing: 10) {
                       HStack(spacing: 6) {
-                          Image(systemName: icon).foregroundColor(.accentColor)
+                          Image(systemName: icon).foregroundColor(PhoneTheme.green)
                           Text(title).font(.caption).foregroundColor(.secondary)
                       }
                       HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1942,8 +1947,8 @@ jobs:
                   let c = SkinStore.accent
                   return Color(red: c.0, green: c.1, blue: c.2)
               }
-              /// 正常 / 电量充足：低饱和青绿，偏冷不刺眼
-              static let mint    = Color(red: 0.36, green: 0.82, blue: 0.72)
+              /// 正常 / 电量充足：更醒目的青绿，仍是单一绿色，不堆红绿
+              static let mint    = Color(red: 0.18, green: 0.90, blue: 0.56)
               /// 警示：柔和珊瑚（不是大红），低电量 / 异常
               static let danger  = Color(red: 0.96, green: 0.58, blue: 0.48)
               /// 提示文字：柔和暖金
@@ -1955,7 +1960,7 @@ jobs:
               static let dim2    = Color.white.opacity(0.40)
           }
 
-          // MARK: - 根视图（5 页左右滑动）
+          // MARK: - 根视图（4 页左右滑动；行程统计只在设置二级菜单里）
           struct RootView: View {
               @Environment(\.scenePhase) private var scenePhase
               @State private var tab = 0
@@ -1967,8 +1972,7 @@ jobs:
                       StatusPage(tab: $tab).tag(0)
                       DetailPage().tag(1)
                       ControlPage().tag(2)
-                      StatsPage(tab: $tab).tag(3)
-                      SettingsPage(tab: $tab).tag(4)
+                      SettingsPage(tab: $tab).tag(3)
                   }
                   .tabViewStyle(.page)
                   .animation(.easeInOut(duration: 0.25), value: tab)
@@ -2210,8 +2214,8 @@ jobs:
                       }
                       .padding(.horizontal, 10)
                       .frame(height: 38)
-                      .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                      .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.25), lineWidth: 0.6))
+                      .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                      .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.45), lineWidth: 0.8))
                   }
                   .buttonStyle(.plain)
               }
@@ -2340,11 +2344,10 @@ jobs:
                   }
               }
 
-              /// 克制用色：主色 accent、正常 mint、警示 danger，其余中性灰
+              /// 车控统一用醒目青绿；只有哨兵异常用珊瑚、刷新用中性灰
               var tint: Color {
                   switch self {
-                  case .lock, .unlock, .flash, .honk: return Theme.accent
-                  case .acOn, .acOff, .chargePort, .trunk: return Theme.mint
+                  case .lock, .unlock, .flash, .honk, .acOn, .acOff, .chargePort, .trunk: return Theme.mint
                   case .sentry: return Theme.danger
                   case .refresh: return Theme.dim
                   }
@@ -2629,7 +2632,7 @@ jobs:
                   PageCanvas {
                       VStack(spacing: 0) {
                           PageHeader(title: model.carTitle, right: ageText(model.status?.updatedAt),
-                                     actionIcon: "gearshape.fill") { tab = 4 }
+                                     actionIcon: "gearshape.fill") { tab = 3 }
                           if model.needsSetup {
                               Spacer(minLength: 0)
                               SetupHint()
@@ -2639,6 +2642,16 @@ jobs:
                           }
                       }
                   }
+                  // 下拉直达车控：与左右翻页互不冲突
+                  .gesture(
+                      DragGesture(minimumDistance: 28)
+                          .onEnded { value in
+                              if value.translation.height > 42,
+                                 abs(value.translation.height) > abs(value.translation.width) * 1.3 {
+                                  withAnimation(.easeInOut(duration: 0.2)) { tab = 2 }
+                              }
+                          }
+                  )
               }
 
               private var s: CarStatus { model.status ?? CarStatus() }
@@ -2698,6 +2711,15 @@ jobs:
                           StatusChip(title: "充", value: s.chargingText, ok: s.charging)
                       }
                       .padding(.top, 2)
+
+                      HStack(spacing: 3) {
+                          Image(systemName: "chevron.down")
+                              .font(.system(size: 9, weight: .semibold))
+                          Text("下滑车控")
+                              .font(.system(size: 9, weight: .semibold))
+                      }
+                      .foregroundColor(Theme.mint)
+                      .frame(height: 12)
 
                       if let e = model.errorText {
                           Text(e).font(.system(size: 9)).foregroundColor(Theme.amber).lineLimit(1)
@@ -2773,7 +2795,7 @@ jobs:
               }
           }
 
-          // 第 3 页：车控（纵向滚动长方形按钮 + 充电二级菜单）
+          // 第 3 页：车控（纵向滚动长方形按钮；充电在设置二级菜单）
           struct ControlPage: View {
               var body: some View {
                   NavigationStack {
@@ -2791,24 +2813,7 @@ jobs:
               var body: some View {
                   ScrollView {
                       VStack(spacing: 6) {
-                          // 二级菜单入口：充电管理
-                          NavigationLink {
-                              ChargePage()
-                          } label: {
-                              HStack(spacing: 8) {
-                                  Image(systemName: "bolt.car.fill")
-                                      .font(.system(size: 17, weight: .semibold))
-                                      .foregroundColor(Theme.mint)
-                                  Text("充电管理").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
-                                  Spacer(minLength: 0)
-                                  Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(Theme.dim2)
-                              }
-                              .padding(.horizontal, 10)
-                              .frame(height: 38)
-                              .background(Theme.card2, in: RoundedRectangle(cornerRadius: 10))
-                          }
-                          .buttonStyle(.plain)
-
+                          // 充电管理已移到「设置」二级菜单，不在车控里
                           // 车控动作：纵向长方形按钮
                           ForEach(ControlAction.allCases.filter { $0 != .sentry && $0 != .refresh }, id: \.self) { action in
                               ControlBar(icon: action.icon, title: action.label, tint: action.tint) {
@@ -2993,7 +2998,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.2.0").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.2.1").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -3092,7 +3097,7 @@ jobs:
                   PageCanvas {
                       VStack(spacing: 0) {
                           PageHeader(title: "行程统计", right: "累计采样",
-                                     actionIcon: "gearshape.fill") { tab = 4 }
+                                     actionIcon: "gearshape.fill") { tab = 3 }
                           StatsContent()
                       }
                   }
@@ -3539,12 +3544,12 @@ jobs:
             echo "WATCH_APP_MISSING"
           fi
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch.ipa Payload
-          ls -lh M03Watch.ipa
+          zip -q -r M03Watch-v3.2.1.ipa Payload
+          ls -lh M03Watch-v3.2.1.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-IPA
-          path: M03Watch.ipa
+          name: M03Watch-v3.2.1-IPA
+          path: M03Watch-v3.2.1.ipa
           retention-days: 30
