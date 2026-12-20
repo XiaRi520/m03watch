@@ -855,7 +855,7 @@ jobs:
 
               private var insight: PhoneInsight? {
                   let car = PhoneLink.shared.carModel
-                  let st = PhoneStatsStore.compute(capacity: car.capacity, nominalRange: Double(car.nominalRange))
+                  let st = PhoneDriveStats.compute(capacity: car.capacity, nominalRange: Double(car.nominalRange))
                   return PhoneInsights.current(status: model.status, stats: st)
               }
 
