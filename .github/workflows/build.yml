@@ -296,6 +296,11 @@ jobs:
               let name: String
               /// 界面强调色 RGB（0-1），用于手表主题色
               let accent: (Double, Double, Double)
+
+              /// 元组 (Double,Double,Double) 无法自动合成 Equatable，按 id 手动实现
+              static func == (lhs: CarSkin, rhs: CarSkin) -> Bool {
+                  lhs.id == rhs.id
+              }
           }
 
           enum CarSkins {
