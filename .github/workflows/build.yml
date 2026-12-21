@@ -848,10 +848,12 @@ jobs:
                                   TextField("金额（元）", text: $amountText).keyboardType(.decimalPad)
                                   DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
                               }
-                              Section("充电信息") {
+                              Section {
                                   TextField("充电桩度数（kWh）", text: $kWhText).keyboardType(.decimalPad)
                                   TextField("充电站名称（建议填写）", text: $stationText)
                                   TextField("备注", text: $noteText)
+                              } header: {
+                                  Text("充电信息")
                               } footer: {
                                   Text("度数填充电桩显示值，App 会结合车辆实际补能估算损耗率；填充电站名称后可按站点统计。")
                               }
