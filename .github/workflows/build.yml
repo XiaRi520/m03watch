@@ -359,6 +359,38 @@ jobs:
               static func find(_ id: String) -> CarSkin {
                   all.first { $0.id == id } ?? all[0]
               }
+
+              /// 车漆色（0-1 RGB）：首页真 3D 与换肤页共用，保证同一皮肤两处颜色一致
+              static func paintColor(for id: String) -> (Double, Double, Double) {
+                  switch id {
+                  case "white": return (0.88, 0.90, 0.92)
+                  case "black": return (0.10, 0.11, 0.13)
+                  case "blue": return (0.16, 0.36, 0.72)
+                  case "red": return (0.72, 0.14, 0.14)
+                  case "green": return (0.16, 0.42, 0.30)
+                  case "gold": return (0.78, 0.66, 0.38)
+                  case "blackknight": return (0.08, 0.09, 0.11)
+                  case "chrome", "alexsilver", "txt_m03_silver": return (0.72, 0.75, 0.80)
+                  case "nadogray", "asagray", "volcanogray", "txt_xpeng_gray": return (0.42, 0.44, 0.47)
+                  case "khakigreen", "txt_awd_green": return (0.42, 0.46, 0.32)
+                  case "glacierblue", "porcelainblue", "txt_m03_porce": return (0.46, 0.60, 0.72)
+                  case "mirroskpink", "iceberry": return (0.76, 0.60, 0.64)
+                  case "pepperwhite", "txt_620_white": return (0.82, 0.80, 0.76)
+                  case "sandyellow": return (0.70, 0.62, 0.40)
+                  case "lavendergray": return (0.56, 0.53, 0.64)
+                  case "txt_m03_black", "txt_max_vol": return (0.18, 0.20, 0.25)
+                  case "txt_elec_blue": return (0.38, 0.58, 0.72)
+                  case "grad_sky", "grad_iceblue", "grad_turquoise": return (0.38, 0.68, 0.86)
+                  case "grad_sakura", "grad_rosegold", "grad_peach": return (0.84, 0.58, 0.62)
+                  case "grad_mint", "grad_lime": return (0.48, 0.78, 0.60)
+                  case "grad_champagne", "grad_lemon": return (0.84, 0.76, 0.42)
+                  case "grad_aurora", "grad_violet", "grad_lavender": return (0.52, 0.54, 0.80)
+                  case "grad_coral": return (0.86, 0.48, 0.36)
+                  default:
+                      let a = find(id).accent
+                      return (a.0, a.1, a.2)
+                  }
+              }
           }
           IOS_CARSKINS_EOF
           cat > iPhoneApp/M03WatchApp.swift <<'IOS_M03WATCHAPP_EOF'
@@ -953,6 +985,7 @@ jobs:
           // 只用车况真实下发的字段：SOC / 续航 / 剩余时间 / 充电上限；不虚构功率电压电流。
           struct PhoneChargeView: View {
               @ObservedObject var model = PhoneCarModel.shared
+              @ObservedObject private var skin = SkinStorePhone.shared
               @State private var flow: CGFloat = 0
               private let timer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
 
@@ -1048,7 +1081,7 @@ jobs:
                                   .offset(y: -28)
                                   .minimumScaleFactor(0.6)
 
-                              if let ui = PhoneCarAssets.image(for: SkinStorePhone.skinId) {
+                              if let ui = PhoneCarAssets.image(for: skin.skinId) {
                                   Image(uiImage: ui)
                                       .resizable().scaledToFit()
                                       .frame(maxWidth: .infinity, maxHeight: 170)
@@ -1136,60 +1169,76 @@ jobs:
           struct PhoneHomeView: View {
               @ObservedObject var model = PhoneCarModel.shared
               @ObservedObject private var reminders = PhoneReminderStore.shared
+              @ObservedObject private var skin = SkinStorePhone.shared
               @State private var appeared = false
               @State private var chargePhase: CGFloat = 0
+              @State private var home3DReady = false
               private let chargeTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
 
               private var accent: Color {
-                  let c = SkinStorePhone.accent
+                  let c = skin.accent
                   return Color(red: c.0, green: c.1, blue: c.2)
               }
 
               var body: some View {
                   NavigationStack {
                       VStack(spacing: 10) {
-                          // 车图：一屏优先保证信息完整，不把字体缩小
-                          ZStack {
-                              RadialGradient(
-                                  gradient: Gradient(colors: [accent.opacity(0.26), accent.opacity(0)]),
-                                  center: .center, startRadius: 12, endRadius: 120
+                          // 深色车展台：巨大续航数字叠在车上方 + 真 3D 车 + 锁/门/窗/充
+                          ZStack(alignment: .top) {
+                              LinearGradient(
+                                  colors: [Color(red: 0.07, green: 0.12, blue: 0.13),
+                                           Color(red: 0.03, green: 0.05, blue: 0.06)],
+                                  startPoint: .top, endPoint: .bottom
                               )
-                              .frame(height: 120)
-                              if let ui = PhoneCarAssets.image(for: SkinStorePhone.skinId) {
-                                  Image(uiImage: ui).resizable().scaledToFit().frame(height: 112)
-                              } else {
-                                  Image(systemName: "car.fill").font(.system(size: 64)).foregroundColor(accent)
+                              RadialGradient(
+                                  gradient: Gradient(colors: [accent.opacity(0.14), Color.clear]),
+                                  center: .center, startRadius: 10, endRadius: 150
+                              )
+                              .frame(height: 160)
+
+                              VStack(spacing: 0) {
+                                  // 巨大续航数字（半透明白字，叠在车上方），省略小标题
+                                  HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                      Text(model.status?.rangeKm.map(String.init) ?? "—")
+                                          .font(.system(size: 54, weight: .bold, design: .rounded))
+                                          .foregroundColor(.white.opacity(0.94))
+                                      Text("km").font(.title3.weight(.semibold)).foregroundColor(.white.opacity(0.45))
+                                      Spacer(minLength: 0)
+                                      HStack(spacing: 3) {
+                                          Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
+                                          Text(model.status?.soc.map { "\($0)%" } ?? "—")
+                                              .font(.system(size: 22, weight: .bold, design: .rounded))
+                                              .foregroundColor(.white)
+                                      }
+                                  }
+                                  .padding(.horizontal, 16).padding(.top, 10)
+
+                                  // 真 3D 车：加载前用静态车图占位，加载后透明底 GLB 车模
+                                  ZStack {
+                                      if !home3DReady {
+                                          if let ui = PhoneCarAssets.image(for: skin.skinId) {
+                                              Image(uiImage: ui).resizable().scaledToFit().frame(height: 118)
+                                          }
+                                      }
+                                      Car3DView(carColor: CarSkins.paintColor(for: skin.skinId), ready: $home3DReady)
+                                  }
+                                  .frame(height: 130)
+
+                                  // 锁 / 门 / 窗 / 充
+                                  HStack(spacing: 8) {
+                                      homeStateButton("锁", lockValue, lockOK)
+                                      homeStateButton("门", doorValue, doorOK)
+                                      homeStateButton("窗", windowValue, windowOK)
+                                      homeStateButton("充", chargeValue, chargeOK)
+                                  }
+                                  .padding(.horizontal, 12).padding(.bottom, 12)
                               }
                           }
-                          .frame(height: 118)
+                          .frame(height: 262)
+                          .clipShape(RoundedRectangle(cornerRadius: 18))
                           .opacity(appeared ? 1 : 0)
                           .offset(y: appeared ? 0 : 12)
                           .animation(.easeOut(duration: 0.45), value: appeared)
-
-                          // 续航 + 电量
-                          HStack(alignment: .firstTextBaseline) {
-                              VStack(alignment: .leading, spacing: 0) {
-                                  HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                      Text(model.status?.rangeKm.map(String.init) ?? "—")
-                                          .font(.system(size: 40, weight: .bold, design: .rounded))
-                                      Text("km").font(.subheadline).foregroundColor(.secondary)
-                                  }
-                                  Text("剩余续航").font(.caption).foregroundColor(.secondary)
-                              }
-                              Spacer()
-                              VStack(alignment: .trailing, spacing: 0) {
-                                  HStack(spacing: 3) {
-                                      Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
-                                      Text(model.status?.soc.map { "\($0)%" } ?? "—")
-                                          .font(.system(size: 26, weight: .bold, design: .rounded))
-                                          .foregroundColor(PhoneTheme.green)
-                                  }
-                                  Text("电量").font(.caption).foregroundColor(.secondary)
-                              }
-                          }
-                          .padding(.horizontal, 16).padding(.vertical, 10)
-                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
 
                           // 智能洞察（一行标题 + 一行说明）
                           if let insight = insight {
@@ -1260,21 +1309,6 @@ jobs:
                           }
                           .buttonStyle(.plain)
 
-                          // 关键状态 2x2
-                          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                              PhoneTile(icon: "lock.fill", title: "车门锁定",
-                                        value: model.status?.doorLocked == true ? "已上锁" : "—",
-                                        ok: model.status?.doorLocked, color: accent)
-                              PhoneTile(icon: "shield.fill", title: "哨兵模式",
-                                        value: model.status?.sentryOn == nil ? "—" : (model.status?.sentryOn == true ? "已开启" : "已关闭"),
-                                        ok: model.status?.sentryOn, color: accent)
-                              PhoneTile(icon: "gauge.fill", title: "总里程",
-                                        value: model.status?.odoKm.map { "\($0) km" } ?? "—", ok: nil, color: accent)
-                              PhoneTile(icon: "car.fill", title: "车窗",
-                                        value: model.status?.windowsClosed == nil ? "—" : (model.status?.windowsClosed == true ? "已关闭" : "有窗未关"),
-                                        ok: model.status?.windowsClosed, color: accent)
-                          }
-
                           // 二级入口：详情 / 充电 / 皮肤
                           HStack(spacing: 8) {
                               NavigationLink { PhoneDetailView() } label: { quickLink("car.fill", "详情") }
@@ -1320,6 +1354,52 @@ jobs:
                   .frame(height: 34)
                   .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
                   .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+
+              // 车展台底部状态按钮：白字为主，正常用绿、异常用橙，克制不花哨
+              private func homeStateButton(_ title: String, _ value: String, _ ok: Bool?) -> some View {
+                  VStack(spacing: 3) {
+                      Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
+                      Text(value).font(.system(size: 10)).foregroundColor(stateColor(ok)).lineLimit(1)
+                          .minimumScaleFactor(0.8)
+                  }
+                  .frame(maxWidth: .infinity)
+                  .frame(height: 46)
+                  .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+              }
+
+              private func stateColor(_ ok: Bool?) -> Color {
+                  guard let ok = ok else { return .white.opacity(0.55) }
+                  return ok ? PhoneTheme.green : .orange
+              }
+
+              private var lockValue: String {
+                  guard let v = model.status?.doorLocked else { return "—" }
+                  return v ? "已上锁" : "未上锁"
+              }
+              private var lockOK: Bool? { model.status?.doorLocked }
+
+              private var doorValue: String {
+                  guard let v = model.status?.doorsClosed else { return "—" }
+                  return v ? "已关闭" : "有门未关"
+              }
+              private var doorOK: Bool? { model.status?.doorsClosed }
+
+              private var windowValue: String {
+                  guard let v = model.status?.windowsClosed else { return "—" }
+                  return v ? "已关闭" : "有窗未关"
+              }
+              private var windowOK: Bool? { model.status?.windowsClosed }
+
+              private var chargeValue: String {
+                  if model.status?.charging == true { return "充电中" }
+                  if model.status?.gunConnected == true { return "已插枪" }
+                  return "未充电"
+              }
+              private var chargeOK: Bool? {
+                  guard let s = model.status else { return nil }
+                  if s.charging == true { return true }
+                  return nil
               }
 
               private var chargeText: String {
@@ -2018,12 +2098,13 @@ jobs:
           /// 朋友圈分享海报：深色渐变 + 3D 车图 + 关键数据，原创版式
           struct PhoneSharePosterView: View {
               @ObservedObject private var model = PhoneCarModel.shared
+              @ObservedObject private var skin = SkinStorePhone.shared
               @State private var posterImage: UIImage?
               @State private var showingShare = false
               @State private var savedMessage = ""
 
               private var accent: Color {
-                  let c = SkinStorePhone.accent
+                  let c = skin.accent
                   return Color(red: c.0, green: c.1, blue: c.2)
               }
 
@@ -2149,7 +2230,7 @@ jobs:
                           .padding(.top, 26)
 
                           ZStack {
-                              if let ui = PhoneCarAssets.image(for: SkinStorePhone.skinId) {
+                              if let ui = PhoneCarAssets.image(for: skin.skinId) {
                                   Image(uiImage: ui).resizable().scaledToFit()
                                       .frame(height: 150)
                                       .shadow(color: accent.opacity(0.35), radius: 24, y: 10)
@@ -2234,35 +2315,41 @@ jobs:
           import SwiftUI
 
           // iPhone 端皮肤状态（与手表共用同一套 id / 强调色，由本机 UserDefaults 保存）
-          enum SkinStorePhone {
-              private static let idKey = "car_skin_id"
-              private static let rKey = "car_skin_r"
-              private static let gKey = "car_skin_g"
-              private static let bKey = "car_skin_b"
+          // 改为 ObservableObject：换肤后首页/详情/海报会实时刷新车图，不必切后台再切回来
+          final class SkinStorePhone: ObservableObject {
+              static let shared = SkinStorePhone()
 
-              static var skinId: String {
-                  get {
-                      let v = UserDefaults.standard.string(forKey: idKey) ?? ""
-                      return v.isEmpty ? "white" : v
-                  }
-                  set { UserDefaults.standard.set(newValue, forKey: idKey) }
+              private let idKey = "car_skin_id"
+              private let rKey = "car_skin_r"
+              private let gKey = "car_skin_g"
+              private let bKey = "car_skin_b"
+
+              @Published var skinId: String {
+                  didSet { UserDefaults.standard.set(skinId, forKey: idKey) }
               }
-
-              static var accent: (Double, Double, Double) {
-                  get {
+              @Published var accent: (Double, Double, Double) {
+                  didSet {
                       let d = UserDefaults.standard
-                      guard d.object(forKey: rKey) != nil else { return (0.20, 0.78, 1.00) }
-                      return (d.double(forKey: rKey), d.double(forKey: gKey), d.double(forKey: bKey))
-                  }
-                  set {
-                      let d = UserDefaults.standard
-                      d.set(newValue.0, forKey: rKey)
-                      d.set(newValue.1, forKey: gKey)
-                      d.set(newValue.2, forKey: bKey)
+                      d.set(accent.0, forKey: rKey)
+                      d.set(accent.1, forKey: gKey)
+                      d.set(accent.2, forKey: bKey)
                   }
               }
 
-              static func apply(id: String, r: Double, g: Double, b: Double) {
+              private init() {
+                  let d = UserDefaults.standard
+                  let v = d.string(forKey: "car_skin_id") ?? ""
+                  self.skinId = v.isEmpty ? "white" : v
+                  if d.object(forKey: "car_skin_r") != nil {
+                      self.accent = (d.double(forKey: "car_skin_r"),
+                                     d.double(forKey: "car_skin_g"),
+                                     d.double(forKey: "car_skin_b"))
+                  } else {
+                      self.accent = (0.20, 0.78, 1.00)
+                  }
+              }
+
+              func apply(id: String, r: Double, g: Double, b: Double) {
                   skinId = id
                   accent = (r, g, b)
               }
@@ -2292,7 +2379,8 @@ jobs:
 
           // 皮肤专用页：顶部大 3D 车（可旋转、跟随皮肤换漆色）+ 42 套皮肤网格
           struct PhoneSkinGalleryView: View {
-              @State private var selectedId = SkinStorePhone.skinId
+              @ObservedObject private var skin = SkinStorePhone.shared
+              @State private var selectedId = SkinStorePhone.shared.skinId
               @State private var carReady = false
               @Environment(\.dismiss) private var dismiss
 
@@ -2362,7 +2450,7 @@ jobs:
                           Button("完成") { dismiss() }
                       }
                   }
-                  .onAppear { selectedId = SkinStorePhone.skinId }
+                  .onAppear { selectedId = skin.skinId }
               }
 
               // 皮肤卡片：车图 + 名称，选中高亮
@@ -2399,7 +2487,7 @@ jobs:
               }
 
               private func apply(_ s: CarSkin) {
-                  SkinStorePhone.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
+                  skin.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
                   PhoneLink.shared.skinId = s.id
                   PhoneLink.shared.syncToWatch()
               }
@@ -4071,9 +4159,19 @@ jobs:
               }
           }
 
-          /// 主界面大车图：透明底车图等比放大，占满主视觉区
+          /// 主界面大车图：透明底车图 + 旋转伪 3D
+          /// watchOS 没有 WKWebView，跑不了 three.js 真模型，
+          /// 用 rotation3DEffect 绕 Y 轴缓慢摆动 + 透视，模拟车在 3D 转台上轻微转动的观感。
           struct CarArtLarge: View {
               @ObservedObject var model = CarModel.shared
+              @State private var phase: CGFloat = 0
+              private let timer = Timer.publish(every: 0.06, on: .main, in: .common).autoconnect()
+
+              /// 在 -14° ~ +14° 之间来回正弦摆动
+              private var yaw: Double {
+                  Double(sin(phase) * 14)
+              }
+
               var body: some View {
                   Group {
                       if let ui = CarAssets.image(for: model.skinId) {
@@ -4085,6 +4183,11 @@ jobs:
                       }
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  // 伪 3D：绕 Y 轴摆动 + 轻微俯仰 + 透视，让平面车图有立体转动感
+                  .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.55)
+                  .rotation3DEffect(.degrees(3 + sin(phase) * 1.5), axis: (x: 1, y: 0, z: 0), anchor: .center, perspective: 0.6)
+                  .scaleEffect(0.97)
+                  .onReceive(timer) { _ in phase += 0.035 }
                   .animation(.easeInOut(duration: 0.3), value: model.skinId)
               }
           }
@@ -4961,12 +5064,15 @@ jobs:
           mkdir -p Payload
           cp -R "$PWD/build/M03Watch.xcarchive/Products/Applications/M03Watch.app" Payload/
           echo "=== 诊断：确认 Watch 子目录和版本号 ==="
-          find Payload/M03Watch.app -maxdepth 3 -type d
-          if [ -d "Payload/M03Watch.app/Watch" ]; then
-            echo "WATCH_APP_EMBEDDED_OK"
+          find Payload/M03Watch.app -maxdepth 4 -type d
+          # Watch App 必须真实存在二进制，光有目录不够（目录空会装不上）
+          WATCH_BIN=$(find Payload/M03Watch.app/Watch -name M03WatchWatch -type f 2>/dev/null | head -1)
+          if [ -n "$WATCH_BIN" ]; then
+            echo "WATCH_APP_EMBEDDED_OK: $WATCH_BIN ($(stat -f%z "$WATCH_BIN") bytes)"
           else
-            echo "WATCH_APP_MISSING"
+            echo "::warning::WATCH_APP_BINARY_MISSING - 包内没有 Watch 可执行文件，装到手表会失败"
           fi
+          ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
           zip -q -r M03Watch-v3.3.2.ipa Payload
           ls -lh M03Watch-v3.3.2.ipa
