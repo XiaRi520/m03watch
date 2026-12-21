@@ -12,8 +12,8 @@ on:
 
 jobs:
   build:
-    # 公开仓库的 macOS runner 免费
-    runs-on: macos-26
+    # 公开仓库的 macOS runner 免费；用 Intel 池避免 arm64 排队
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.9"
-              CURRENT_PROJECT_VERSION: "49"
+              MARKETING_VERSION: "3.4.10"
+              CURRENT_PROJECT_VERSION: "50"
           targets:
             M03Watch:
               type: application
@@ -5500,6 +5500,14 @@ jobs:
           echo "=== App 图标已生成 ==="
           # 车机皮肤车图：从 assets/skins/ 复制到手表和 iPhone 双端
           mkdir -p WatchApp/Resources iPhoneApp/Resources
+          # Xcode 26 的 copypng 对 PNG 元数据敏感，用 sips 重新编码一遍去掉不可见块
+          mkdir -p _pngnorm
+          for f in assets/skins/skin_*.png; do
+            sips -s format png "$f" --out "_pngnorm/$(basename "$f")" >/dev/null 2>&1 && cp "_pngnorm/$(basename "$f")" "$f" || true
+          done
+          if [ -f car.png ]; then
+            sips -s format png car.png --out _pngnorm/car.png >/dev/null 2>&1 && cp _pngnorm/car.png car.png || true
+          fi
           cp assets/skins/skin_*.png WatchApp/Resources/
           cp assets/skins/skin_*.png iPhoneApp/Resources/
           if [ -f car.png ]; then cp car.png WatchApp/Resources/car.png; cp car.png iPhoneApp/Resources/car.png; fi
@@ -5542,6 +5550,7 @@ jobs:
       # 导出未签名 IPA，签名交给电脑上的 WatchBridge
       - name: Archive iOS app with embedded Watch app
         run: |
+          set -o pipefail
           xcodebuild archive \
             -project M03Watch.xcodeproj \
             -scheme M03Watch \
@@ -5551,7 +5560,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            SKIP_INSTALL=NO
+            COMPRESS_PNG_FILES=NO \
+            SKIP_INSTALL=NO 2>&1 | tee build-archive.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::group::Archive 失败诊断（真正的 error 行）"
+            grep -nEi "error|ARCHIVE FAILED|copypng|no space|denied|invalid|cannot|unable" build-archive.log | tail -80 || true
+            echo "::endgroup::"
+            exit "$rc"
+          fi
 
       - name: Package IPA
         run: |
@@ -5568,12 +5585,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.9.ipa Payload
-          ls -lh M03Watch-v3.4.9.ipa
+          zip -q -r M03Watch-v3.4.10.ipa Payload
+          ls -lh M03Watch-v3.4.10.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.9-IPA
-          path: M03Watch-v3.4.9.ipa
+          name: M03Watch-v3.4.10-IPA
+          path: M03Watch-v3.4.10.ipa
           retention-days: 30
