@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.8"
-              CURRENT_PROJECT_VERSION: "48"
+              MARKETING_VERSION: "3.4.9"
+              CURRENT_PROJECT_VERSION: "49"
           targets:
             M03Watch:
               type: application
@@ -3586,9 +3586,10 @@ jobs:
                           line2TextProvider: CLKSimpleTextProvider(text: "电量 \(s)")
                       )
                   case .graphicCorner:
+                      // Swift 要求 innerTextProvider 参数在前
                       return CLKComplicationTemplateGraphicCornerStackText(
-                          outerTextProvider: CLKSimpleTextProvider(text: "\(r)km"),
-                          innerTextProvider: CLKSimpleTextProvider(text: s)
+                          innerTextProvider: CLKSimpleTextProvider(text: s),
+                          outerTextProvider: CLKSimpleTextProvider(text: "\(r)km")
                       )
                   default:
                       return nil
@@ -5567,12 +5568,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.8.ipa Payload
-          ls -lh M03Watch-v3.4.8.ipa
+          zip -q -r M03Watch-v3.4.9.ipa Payload
+          ls -lh M03Watch-v3.4.9.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.8-IPA
-          path: M03Watch-v3.4.8.ipa
+          name: M03Watch-v3.4.9-IPA
+          path: M03Watch-v3.4.9.ipa
           retention-days: 30
