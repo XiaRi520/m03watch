@@ -3237,11 +3237,11 @@ jobs:
                               }
                       )
 
-                      // 顶部小横条：提示可下拉
+                      // 顶部小横条：提示可下拉（白色克制，不用绿色）
                       VStack {
                           Capsule()
-                              .fill(Theme.mint.opacity(0.75))
-                              .frame(width: 34, height: 3)
+                              .fill(Color.white.opacity(0.35))
+                              .frame(width: 30, height: 2)
                               .padding(.top, 3)
                           Spacer(minLength: 0)
                       }
@@ -3282,67 +3282,58 @@ jobs:
                   GeometryReader { geo in
                       ZStack {
                           if shown {
-                              Color.black.opacity(0.55)
-                                  .transition(.opacity)
-                                  .onTapGesture { withAnimation { shown = false } }
-
+                              // 全屏覆盖：苹果控制中心式，整屏深色，不再是一个小浮层卡片
                               VStack(spacing: 0) {
-                                  VStack(spacing: 4) {
-                                      HStack(spacing: 4) {
-                                          Text("车控")
-                                              .font(.system(size: 11, weight: .semibold))
-                                              .foregroundColor(.white.opacity(0.78))
-                                          Spacer(minLength: 0)
-                                          Image(systemName: "chevron.down")
-                                              .font(.system(size: 10, weight: .semibold))
-                                              .foregroundColor(.white.opacity(0.42))
+                                  HStack {
+                                      Text("车控").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                                      Spacer(minLength: 0)
+                                      Button { withAnimation { shown = false } } label: {
+                                          Image(systemName: "xmark.circle.fill")
+                                              .font(.system(size: 15))
+                                              .foregroundColor(.white.opacity(0.45))
                                       }
-                                      .frame(height: 13)
-
-                                      HStack(spacing: 5) {
-                                          ForEach(primary, id: \.self) { action in
-                                              PrimaryControlButton(action: action) { run(action) }
-                                          }
-                                      }
-                                      .frame(height: 38)
-
-                                      LazyVGrid(
-                                          columns: [GridItem(.flexible()), GridItem(.flexible())],
-                                          spacing: 3
-                                      ) {
-                                          ForEach(secondary, id: \.self) { action in
-                                              PremiumControlButton(action: action) { run(action) }
-                                          }
-                                      }
-
-                                      HStack(spacing: 4) {
-                                          Image(systemName: "bolt.fill")
-                                              .font(.system(size: 8))
-                                              .foregroundColor(Theme.mint.opacity(0.85))
-                                          Text("\(model.status?.soc ?? 0)%")
-                                              .font(.system(size: 9, weight: .semibold))
-                                              .foregroundColor(.white.opacity(0.74))
-                                          Text("·").foregroundColor(.white.opacity(0.25))
-                                          Text(model.status?.charging == true ? "充电中" : "未充电")
-                                              .font(.system(size: 9))
-                                              .foregroundColor(.white.opacity(0.46))
-                                          Spacer(minLength: 0)
-                                      }
-                                      .frame(height: 12)
+                                      .buttonStyle(.plain)
                                   }
-                                  .padding(8)
-                                  .frame(width: 180, height: 176)
-                                  .background(
-                                      RoundedRectangle(cornerRadius: 20)
-                                          .fill(Color(red: 0.09, green: 0.11, blue: 0.12).opacity(0.96))
-                                  )
-                                  .overlay(
-                                      RoundedRectangle(cornerRadius: 20)
-                                          .stroke(Color.white.opacity(0.09), lineWidth: 0.8)
-                                  )
-                                  .offset(y: -4)
-                                  .transition(.move(edge: .top).combined(with: .opacity))
+                                  .frame(height: 20)
+
+                                  HStack(spacing: 6) {
+                                      ForEach(primary, id: \.self) { action in
+                                          PrimaryControlButton(action: action) { run(action) }
+                                      }
+                                  }
+                                  .frame(height: 42)
+                                  .padding(.top, 6)
+
+                                  LazyVGrid(
+                                      columns: [GridItem(.flexible()), GridItem(.flexible())],
+                                      spacing: 5
+                                  ) {
+                                      ForEach(secondary, id: \.self) { action in
+                                          PremiumControlButton(action: action) { run(action) }
+                                      }
+                                  }
+                                  .frame(height: 84)
+                                  .padding(.top, 6)
+
+                                  Spacer(minLength: 4)
+
+                                  HStack(spacing: 4) {
+                                      Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundColor(.white.opacity(0.6))
+                                      Text("\(model.status?.soc ?? 0)%")
+                                          .font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                                      Text("·").foregroundColor(.white.opacity(0.25))
+                                      Text(model.status?.charging == true ? "充电中" : "未充电")
+                                          .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
+                                      Spacer(minLength: 0)
+                                  }
+                                  .frame(height: 14)
                               }
+                              .padding(.horizontal, 12)
+                              .padding(.top, 8)
+                              .padding(.bottom, 12)
+                              .frame(width: geo.size.width, height: geo.size.height)
+                              .background(Color(red: 0.05, green: 0.07, blue: 0.08))
+                              .transition(.move(edge: .top).combined(with: .opacity))
                           }
                       }
                       .frame(width: geo.size.width, height: geo.size.height)
@@ -3363,7 +3354,7 @@ jobs:
               }
           }
 
-          /// 主操作：锁车 / 解锁，单一绿色强调，不做满屏描边
+          /// 主操作：锁车 / 解锁，黑白灰高级质感，不用绿色
           struct PrimaryControlButton: View {
               let action: ControlAction
               let tap: () -> Void
@@ -3374,26 +3365,22 @@ jobs:
                   Button(action: tap) {
                       HStack(spacing: 5) {
                           Image(systemName: action.icon)
-                              .font(.system(size: 14, weight: .semibold))
+                              .font(.system(size: 15, weight: .semibold))
                           Text(action.label)
-                              .font(.system(size: 11, weight: .semibold))
+                              .font(.system(size: 12, weight: .semibold))
                       }
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                       .background(
-                          RoundedRectangle(cornerRadius: 12)
-                              .fill(isLock ? Theme.mint.opacity(0.22) : Color.white.opacity(0.06))
+                          RoundedRectangle(cornerRadius: 13)
+                              .fill(isLock ? Color.white.opacity(0.92) : Color.white.opacity(0.07))
                       )
-                      .overlay(
-                          RoundedRectangle(cornerRadius: 12)
-                              .stroke(isLock ? Theme.mint.opacity(0.42) : Color.white.opacity(0.10), lineWidth: 0.8)
-                      )
-                      .foregroundColor(isLock ? Theme.mint : .white.opacity(0.82))
+                      .foregroundColor(isLock ? Color(red: 0.06, green: 0.08, blue: 0.09) : .white.opacity(0.85))
                   }
                   .buttonStyle(.plain)
               }
           }
 
-          /// 次级操作：半透明玻璃小卡，白字灰图标，不用绿色描边
+          /// 次级操作：半透明灰阶小卡，白字灰图标，不用绿色
           struct PremiumControlButton: View {
               let action: ControlAction
               let tap: () -> Void
@@ -3402,19 +3389,18 @@ jobs:
                   Button(action: tap) {
                       HStack(spacing: 5) {
                           Image(systemName: action.icon)
-                              .font(.system(size: 11, weight: .semibold))
+                              .font(.system(size: 12, weight: .semibold))
                               .foregroundColor(.white.opacity(0.72))
-                              .frame(width: 14)
+                              .frame(width: 15)
                           Text(action.label)
-                              .font(.system(size: 9, weight: .medium))
-                              .foregroundColor(.white.opacity(0.78))
+                              .font(.system(size: 10, weight: .medium))
+                              .foregroundColor(.white.opacity(0.82))
                               .lineLimit(1).minimumScaleFactor(0.75)
                           Spacer(minLength: 0)
                       }
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
-                      .padding(.horizontal, 7)
-                      .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
-                      .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.08), lineWidth: 0.6))
+                      .padding(.horizontal, 8)
+                      .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
                   }
                   .buttonStyle(.plain)
               }
@@ -3430,7 +3416,7 @@ jobs:
                       HStack(spacing: 6) {
                           Image(systemName: feedback.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                               .font(.system(size: 20))
-                              .foregroundColor(feedback.ok ? Theme.mint : Theme.danger)
+                              .foregroundColor(feedback.ok ? Color.white.opacity(0.85) : Theme.danger)
                               .scaleEffect(feedback.ok ? 1.0 : 1.05)
                               .animation(feedback.ok
                                          ? .spring(response: 0.35, dampingFraction: 0.5)
@@ -3469,9 +3455,9 @@ jobs:
                       }
                   }
                   .padding(12)
-                  .background(Color(red: 0.10, green: 0.13, blue: 0.18))
+                  .background(Color(red: 0.10, green: 0.12, blue: 0.14))
                   .overlay(RoundedRectangle(cornerRadius: 14)
-                      .stroke(feedback.ok ? Theme.mint.opacity(0.6) : Theme.danger.opacity(0.6), lineWidth: 1))
+                      .stroke(feedback.ok ? Color.white.opacity(0.16) : Theme.danger.opacity(0.55), lineWidth: 1))
                   .cornerRadius(14)
                   .padding(.horizontal, 8)
                   .padding(.bottom, 6)
@@ -3501,13 +3487,16 @@ jobs:
               let title: String
               var right: String = ""
               var actionIcon: String? = nil
+              var compact: Bool = false
               var action: (() -> Void)? = nil
 
               var body: some View {
                   HStack(alignment: .firstTextBaseline) {
                       Text(title)
-                          .font(.system(size: 15, weight: .bold))
-                          .foregroundColor(Theme.accent)
+                          .font(.system(size: compact ? 11 : 15, weight: compact ? .medium : .bold))
+                          .foregroundColor(compact ? .white.opacity(0.72) : Theme.accent)
+                          .lineLimit(1)
+                          .minimumScaleFactor(0.7)
                       Spacer(minLength: 2)
                       if !right.isEmpty {
                           Text(right)
@@ -3563,30 +3552,28 @@ jobs:
               }
           }
 
-          // MARK: - 状态小标签
+          // MARK: - 状态小标签：只显示单字 + 状态点，不显示冗长状态文字（用户要求去掉小字）
           struct StatusChip: View {
               let title: String
               let value: String
               var ok: Bool? = nil
 
-              private var color: Color {
-                  guard let ok = ok else { return Theme.dim }
+              private var dotColor: Color {
+                  guard let ok = ok else { return Theme.dim2 }
                   return ok ? Theme.mint : Theme.amber
               }
 
               var body: some View {
-                  VStack(spacing: 1) {
+                  VStack(spacing: 3) {
+                      Circle()
+                          .fill(dotColor)
+                          .frame(width: 5, height: 5)
                       Text(title)
-                          .font(.system(size: 10, weight: .semibold))
-                          .foregroundColor(Theme.dim)
-                      Text(value)
-                          .font(.system(size: 10, weight: .semibold))
-                          .foregroundColor(color)
-                          .lineLimit(1)
-                          .minimumScaleFactor(0.65)
+                          .font(.system(size: 12, weight: .semibold))
+                          .foregroundColor(.white.opacity(0.82))
                   }
                   .frame(maxWidth: .infinity)
-                  .padding(.vertical, 5)
+                  .padding(.vertical, 6)
                   .background(Theme.card, in: RoundedRectangle(cornerRadius: 8))
                   .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border, lineWidth: 0.5))
               }
@@ -4053,8 +4040,9 @@ jobs:
               var body: some View {
                   // 主屏固定一屏显示，不滚动、不缩放字体
                   VStack(spacing: 0) {
+                      // 标题收敛：车型名小字、白色，不抢车图
                       PageHeader(title: model.carTitle, right: ageText(model.status?.updatedAt),
-                                 actionIcon: "gearshape.fill") { tab = 2 }
+                                 actionIcon: "gearshape.fill", compact: true) { tab = 2 }
                       if model.needsSetup {
                           Spacer(minLength: 0)
                           SetupHint()
@@ -4080,60 +4068,58 @@ jobs:
 
               private var statusBody: some View {
                   VStack(spacing: 0) {
-                      // 主视觉：车漆色柔光光晕 + 大车图（透明底）+ 哨兵护盾
+                      // 主视觉：大车图占主屏，透明底，柔光克制
                       ZStack(alignment: .topTrailing) {
-                          // 高级感光晕：随车漆色，底部柔光
                           RadialGradient(
-                              gradient: Gradient(colors: [Theme.accent.opacity(0.20), Theme.accent.opacity(0.0)]),
-                              center: .center, startRadius: 6, endRadius: 70
+                              gradient: Gradient(colors: [Theme.accent.opacity(0.16), Theme.accent.opacity(0.0)]),
+                              center: .center, startRadius: 8, endRadius: 80
                           )
-                          .frame(height: 74)
-                          .blur(radius: 4)
+                          .frame(height: 96)
+                          .blur(radius: 5)
 
                           CarArtLarge()
                           if s.charging == true {
-                              // 充电时车尾充电口绿色能量流（官方车机同款语言，手表上收敛为一条虚线）
                               Circle()
-                                  .fill(Theme.mint.opacity(0.34))
+                                  .fill(Theme.mint.opacity(0.30))
                                   .frame(width: 16, height: 16)
                                   .blur(radius: 7)
-                                  .offset(x: 46, y: 22)
+                                  .offset(x: 52, y: 30)
                               Capsule()
-                                  .stroke(Theme.mint.opacity(0.85),
-                                          style: StrokeStyle(lineWidth: 1.4, lineCap: .round,
+                                  .stroke(Theme.mint.opacity(0.8),
+                                          style: StrokeStyle(lineWidth: 1.3, lineCap: .round,
                                                              dash: [3, 5], dashPhase: -chargeFlow * 16))
-                                  .frame(width: 44, height: 7)
+                                  .frame(width: 42, height: 6)
                                   .rotationEffect(.degrees(-16))
-                                  .offset(x: 48, y: 25)
+                                  .offset(x: 54, y: 33)
                           }
                           if let on = model.status?.sentryOn {
                               Image(systemName: on ? "shield.fill" : "shield")
-                                  .font(.system(size: 13, weight: .semibold))
+                                  .font(.system(size: 12, weight: .semibold))
                                   .foregroundColor(on ? Theme.mint : Theme.dim2)
                                   .padding(4)
                           }
                       }
-                      .frame(height: 74)
+                      .frame(height: 96)
 
-                      // 续航 + 电量：小字一行，克制
-                      HStack(alignment: .firstTextBaseline, spacing: 10) {
+                      // 续航 + 电量：小字一行，白色为主、电量单点绿
+                      HStack(alignment: .firstTextBaseline, spacing: 8) {
                           HStack(alignment: .firstTextBaseline, spacing: 2) {
                               Text("\(s.rangeKm ?? 0)")
-                                  .font(.system(size: 27, weight: .bold))
+                                  .font(.system(size: 20, weight: .semibold))
                                   .foregroundColor(.white)
-                              Text("km").font(.system(size: 11)).foregroundColor(Theme.dim)
+                              Text("km").font(.system(size: 10)).foregroundColor(Theme.dim)
                           }
                           HStack(alignment: .firstTextBaseline, spacing: 2) {
-                              Image(systemName: "bolt.fill").font(.system(size: 10)).foregroundColor(socColor)
+                              Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundColor(socColor)
                               Text("\(s.soc ?? 0)%")
-                                  .font(.system(size: 15, weight: .semibold))
-                                  .foregroundColor(socColor)
+                                  .font(.system(size: 13, weight: .semibold))
+                                  .foregroundColor(.white)
                           }
                           Spacer(minLength: 0)
                       }
-                      .frame(height: 30)
+                      .frame(height: 24)
 
-                      // 状态条：门锁 / 车门 / 车窗 / 充电，图标 + 文字
+                      // 状态条：门锁 / 车门 / 车窗 / 充电
                       HStack(spacing: 5) {
                           StatusChip(title: "锁", value: s.lockText, ok: s.doorLocked)
                           StatusChip(title: "门", value: s.doorText, ok: s.doorsClosed)
@@ -4141,15 +4127,6 @@ jobs:
                           StatusChip(title: "充", value: s.chargingText, ok: s.charging)
                       }
                       .padding(.top, 2)
-
-                      HStack(spacing: 3) {
-                          Image(systemName: "chevron.down")
-                              .font(.system(size: 9, weight: .semibold))
-                          Text("下拉出车控")
-                              .font(.system(size: 9, weight: .semibold))
-                      }
-                      .foregroundColor(Theme.mint)
-                      .frame(height: 12)
 
                       if let e = model.errorText {
                           Text(e).font(.system(size: 9)).foregroundColor(Theme.amber).lineLimit(1)
@@ -4159,23 +4136,24 @@ jobs:
               }
           }
 
-          /// 主界面大车图：透明底车图 + 旋转伪 3D
-          /// watchOS 没有 WKWebView，跑不了 three.js 真模型，
-          /// 用 rotation3DEffect 绕 Y 轴缓慢摆动 + 透视，模拟车在 3D 转台上轻微转动的观感。
+          /// 主界面大车图：透明底车图，尽量放大保持清晰。
+          /// watchOS 没有 WKWebView，跑不了 three.js 真模型；
+          /// 只用极轻微的 Y 轴摆动（不叠多层旋转、不糊）给一点立体观感，静态图依然清晰。
           struct CarArtLarge: View {
               @ObservedObject var model = CarModel.shared
               @State private var phase: CGFloat = 0
-              private let timer = Timer.publish(every: 0.06, on: .main, in: .common).autoconnect()
+              private let timer = Timer.publish(every: 0.12, on: .main, in: .common).autoconnect()
 
-              /// 在 -14° ~ +14° 之间来回正弦摆动
-              private var yaw: Double {
-                  Double(sin(phase) * 14)
-              }
+              private var yaw: Double { Double(sin(phase) * 6) }
 
               var body: some View {
                   Group {
                       if let ui = CarAssets.image(for: model.skinId) {
-                          Image(uiImage: ui).resizable().scaledToFit()
+                          Image(uiImage: ui)
+                              .resizable()
+                              .scaledToFit()
+                              // 用 3x scale 抵消抗锯齿带来的边缘发虚，车更锐利
+                              .drawingGroup(opaque: false, colorMode: .extendedLinear)
                       } else {
                           Image(systemName: "car.fill")
                               .font(.system(size: 54))
@@ -4183,11 +4161,8 @@ jobs:
                       }
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  // 伪 3D：绕 Y 轴摆动 + 轻微俯仰 + 透视，让平面车图有立体转动感
-                  .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.55)
-                  .rotation3DEffect(.degrees(3 + sin(phase) * 1.5), axis: (x: 1, y: 0, z: 0), anchor: .center, perspective: 0.6)
-                  .scaleEffect(0.97)
-                  .onReceive(timer) { _ in phase += 0.035 }
+                  .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.8)
+                  .onReceive(timer) { _ in phase += 0.04 }
                   .animation(.easeInOut(duration: 0.3), value: model.skinId)
               }
           }
