@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.0"
-              CURRENT_PROJECT_VERSION: "40"
+              MARKETING_VERSION: "3.4.7"
+              CURRENT_PROJECT_VERSION: "47"
           targets:
             M03Watch:
               type: application
@@ -134,6 +134,19 @@ jobs:
               <key>NSAllowsArbitraryLoads</key>
               <true/>
             </dict>
+            <!-- 表盘复杂功能：ClockKit 数据源由 Watch App 自身提供，无需额外 extension -->
+            <key>CLKComplicationPrincipalClass</key>
+            <string>$(PRODUCT_MODULE_NAME).ComplicationController</string>
+            <key>CLKComplicationSupportedFamilies</key>
+            <array>
+              <string>CLKComplicationFamilyModularSmall</string>
+              <string>CLKComplicationFamilyUtilitarianSmall</string>
+              <string>CLKComplicationFamilyUtilitarianSmallFlat</string>
+              <string>CLKComplicationFamilyCircularSmall</string>
+              <string>CLKComplicationFamilyUtilitarianLarge</string>
+              <string>CLKComplicationFamilyExtraLarge</string>
+              <string>CLKComplicationFamilyGraphicCorner</string>
+            </array>
           </dict>
           </plist>
           WATCH_PLIST_EOF
@@ -453,7 +466,7 @@ jobs:
 
               var body: some View {
                   ZStack {
-                      Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea()
+                      Color(red: 0.97, green: 0.98, blue: 0.99).ignoresSafeArea()
 
                       // 官方车模占满
                       Car3DView(
@@ -470,54 +483,64 @@ jobs:
                               if let ui = PhoneCarAssets.image(for: skin.skinId) {
                                   Image(uiImage: ui).resizable().scaledToFit().frame(height: 160)
                               }
-                              ProgressView().tint(.white.opacity(0.6))
-                              Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(.white.opacity(0.5))
+                              ProgressView().tint(PhoneTheme.ink.opacity(0.5))
+                              Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(.secondary)
                           }
                       }
 
                       VStack {
-                          // 顶部标题栏
-                          HStack {
-                              Button { dismiss() } label: {
-                                  Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
-                                      .foregroundColor(.white).frame(width: 32, height: 32)
-                                      .background(Color.white.opacity(0.12), in: Circle())
+                          // 小鹏官方风格顶部：关闭 + 车型 + 续航/锁状态 + 重置
+                          HStack(alignment: .top) {
+                              Button { dismiss() } label {
+                                  Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                                      .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
+                                      .background(Color.white.opacity(0.8), in: Circle())
                               }
                               Spacer()
-                              Text("MONA M03 · 3D 车模").font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.9))
+                              VStack(spacing: 3) {
+                                  Text("MONA M03").font(.system(size: 13, weight: .semibold)).foregroundColor(PhoneTheme.ink)
+                                  HStack(spacing: 8) {
+                                      Text(model.status?.rangeKm.map { "\($0) km" } ?? "— km")
+                                          .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                          .foregroundColor(.secondary)
+                                      HStack(spacing: 3) {
+                                          Image(systemName: "lock.fill").font(.system(size: 10))
+                                          Text("已锁").font(.system(size: 11))
+                                      }
+                                      .foregroundColor(PhoneTheme.green)
+                                  }
+                              }
                               Spacer()
-                              Button { resetAll() } label: {
-                                  Image(systemName: "arrow.counterclockwise").font(.system(size: 14, weight: .semibold))
-                                      .foregroundColor(.white).frame(width: 32, height: 32)
-                                      .background(Color.white.opacity(0.12), in: Circle())
+                              Button { resetAll() } label {
+                                  Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
+                                      .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
+                                      .background(Color.white.opacity(0.8), in: Circle())
                               }
                           }
                           .padding(.horizontal, 16).padding(.top, 8)
 
                           Spacer()
 
-                          // 底部控制区：玻璃拟态
-                          VStack(spacing: 12) {
-                              // 视角切换
+                          // 小鹏官方风格底部控制区：白色卡片 + 细线图标 + 绿色点缀
+                          VStack(spacing: 14) {
+                              // 视角切换：细胶囊，选中深色
                               ScrollView(.horizontal, showsIndicators: false) {
                                   HStack(spacing: 8) {
                                       ForEach(views, id: \.id) { v in
-                                          Button {
-                                              view = v.id
-                                          } label: {
+                                          Button { view = v.id } label: {
                                               Text(v.label).font(.system(size: 12, weight: .semibold))
-                                                  .foregroundColor(view == v.id ? .black : .white.opacity(0.75))
-                                                  .padding(.horizontal, 13).padding(.vertical, 7)
-                                                  .background(view == v.id ? Color.white : Color.white.opacity(0.10),
+                                                  .foregroundColor(view == v.id ? .white : PhoneTheme.ink.opacity(0.7))
+                                                  .padding(.horizontal, 14).padding(.vertical, 7)
+                                                  .background(view == v.id ? PhoneTheme.ink.opacity(0.85) : Color.white.opacity(0.9),
                                                               in: Capsule())
                                           }
                                           .buttonStyle(.plain)
                                       }
                                   }
-                                  .padding(.horizontal, 4)
+                                  .padding(.horizontal, 2)
                               }
 
-                              // 车门/盖 开合
+                              // 车门/盖 开合：细线图标 + 状态点
                               HStack(spacing: 8) {
                                   partButton("doorFL", "左前门", "car.side.front.left")
                                   partButton("doorFR", "右前门", "car.side.front.right")
@@ -527,25 +550,27 @@ jobs:
 
                               // 车灯 + 快捷全开
                               HStack(spacing: 8) {
-                                  toggleButton("head", "大灯", "lightbulb.fill")
+                                  toggleButton("head", "大灯", "lightbulb")
                                   toggleButton("tail", "尾灯", "lightbulb.fill")
                                   Button {
                                       let open = !(parts["doorFL"] == true && parts["trunk"] == true)
                                       for k in parts.keys { parts[k] = open }
                                   } label: {
-                                      HStack(spacing: 5) {
-                                          Image(systemName: "car.fill").font(.system(size: 13))
+                                      HStack(spacing: 6) {
+                                          Image(systemName: "car.fill").font(.system(size: 14))
                                           Text("全开/全关").font(.system(size: 12, weight: .semibold))
                                       }
-                                      .foregroundColor(.white.opacity(0.85))
-                                      .frame(maxWidth: .infinity).frame(height: 36)
-                                      .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                                      .foregroundColor(PhoneTheme.ink.opacity(0.8))
+                                      .frame(maxWidth: .infinity).frame(height: 40)
+                                      .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
+                                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
                                   }
                                   .buttonStyle(.plain)
                               }
                           }
                           .padding(14)
-                          .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                          .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
+                          .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
                           .padding(.horizontal, 12).padding(.bottom, 10)
                       }
                   }
@@ -560,28 +585,37 @@ jobs:
 
               private func partButton(_ key: String, _ label: String, _ icon: String) -> some View {
                   let on = parts[key] == true
+                  let tint = PhoneTheme.green
                   return Button { parts[key] = !on } label: {
-                      VStack(spacing: 4) {
-                          Image(systemName: icon).font(.system(size: 16))
+                      VStack(spacing: 5) {
+                          Image(systemName: icon).font(.system(size: 18, weight: .regular))
                           Text(label).font(.system(size: 11, weight: .medium))
+                          Circle().frame(width: 4, height: 4)
+                              .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
                       }
-                      .foregroundColor(on ? .black : .white.opacity(0.85))
-                      .frame(maxWidth: .infinity).frame(height: 52)
-                      .background(on ? Color.white : Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                      .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+                      .frame(maxWidth: .infinity).frame(height: 58)
+                      .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
+                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
                   }
                   .buttonStyle(.plain)
               }
 
               private func toggleButton(_ key: String, _ label: String, _ icon: String) -> some View {
                   let on = lights[key] == true
+                  let tint = PhoneTheme.green
                   return Button { lights[key] = !on } label: {
-                      HStack(spacing: 5) {
-                          Image(systemName: icon).font(.system(size: 13))
+                      HStack(spacing: 6) {
+                          Image(systemName: icon).font(.system(size: 14, weight: .regular))
                           Text(label).font(.system(size: 12, weight: .semibold))
+                          Spacer(minLength: 0)
+                          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
                       }
-                      .foregroundColor(on ? .black : .white.opacity(0.85))
-                      .frame(maxWidth: .infinity).frame(height: 36)
-                      .background(on ? Color.white : Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                      .padding(.horizontal, 12)
+                      .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+                      .frame(maxWidth: .infinity).frame(height: 40)
+                      .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
+                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
                   }
                   .buttonStyle(.plain)
               }
@@ -646,7 +680,7 @@ jobs:
                       DispatchQueue.main.async {
                           self.loading = false
                           if let e = error {
-                              self.errorText = "连不上 NAS：\(e.localizedDescription)"
+                              self.errorText = "连不上更新服务：\(e.localizedDescription)"
                               return
                           }
                           guard let data = data,
@@ -690,6 +724,9 @@ jobs:
               var chargeLeftMinutes: Int?
               var charging: Bool?
               var gunConnected: Bool?
+              var chargePowerKw: Double?
+              var chargeCurrentA: Double?
+              var chargeVoltageV: Double?
               var sentryOn: Bool?
               var tires: [Int?] = [nil, nil, nil, nil]
 
@@ -729,6 +766,10 @@ jobs:
                   let cs = pInt(charge["chargeStatus"])
                   let power = pNum(charge["chargePower"]) ?? 0
                   s.charging = cs.map { $0 != 0 } ?? (power > 0)
+                  s.chargePowerKw = pNum(charge["chargePower"])
+                  // 电流/电压字段不同车型可能缺失，取到才显示
+                  s.chargeCurrentA = pNum(charge["chargeCur"]) ?? pNum(charge["chargeCurrent"])
+                  s.chargeVoltageV = pNum(charge["chargeVol"]) ?? pNum(charge["chargeVoltage"])
                   s.chargeLeftMinutes = (pInt(charge["chargeLeftHours"]) ?? 0) * 60 + (pInt(charge["chargeLeftMinutes"]) ?? 0)
                   let sentry = (raw["sentry"] as? [String: Any]) ?? [:]
                   if let v = pInt(sentry["sentryStatus"]) { s.sentryOn = (v == 1) }
@@ -1154,22 +1195,22 @@ jobs:
 
               var body: some View {
                   ZStack {
-                      // 官方感底色：深青蓝 → 青绿极光
+                      // 小鹏官方充电背景：浅青绿极光 + 白底
                       LinearGradient(
                           colors: [
-                              Color(red: 0.035, green: 0.11, blue: 0.19),
-                              Color(red: 0.045, green: 0.30, blue: 0.39),
-                              Color(red: 0.10, green: 0.52, blue: 0.47)
+                              Color(red: 0.90, green: 0.96, blue: 0.94),
+                              Color(red: 0.94, green: 0.98, blue: 0.99),
+                              Color(red: 0.98, green: 0.99, blue: 1.0)
                           ],
                           startPoint: .top, endPoint: .bottom
                       )
                       .ignoresSafeArea()
 
                       if charging {
-                          // 两团缓慢呼吸的极光
+                          // 两团缓慢呼吸的柔和极光（浅色版）
                           RadialGradient(
                               gradient: Gradient(colors: [
-                                  Color(red: 0.20, green: 0.95, blue: 0.68).opacity(0.52),
+                                  Color(red: 0.30, green: 0.90, blue: 0.62).opacity(0.30),
                                   Color.clear
                               ]), center: .center, startRadius: 8, endRadius: 150
                           )
@@ -1179,24 +1220,13 @@ jobs:
 
                           RadialGradient(
                               gradient: Gradient(colors: [
-                                  Color(red: 0.28, green: 0.86, blue: 0.95).opacity(0.34),
+                                  Color(red: 0.35, green: 0.85, blue: 0.92).opacity(0.26),
                                   Color.clear
                               ]), center: .center, startRadius: 10, endRadius: 170
                           )
                           .frame(width: 380, height: 240)
                           .blur(radius: 40)
                           .offset(x: 90 - flow * 20, y: -110)
-                      }
-
-                      // 星点：静态分布，靠极光流动制造“活”的感觉
-                      ForEach(0..<26, id: \.self) { i in
-                          Circle()
-                              .frame(width: i % 4 == 0 ? 2.2 : 1.3, height: i % 4 == 0 ? 2.2 : 1.3)
-                              .foregroundColor(.white.opacity(0.20 + Double(i % 4) * 0.09))
-                              .offset(
-                                  x: -150 + Double((i * 47) % 300),
-                                  y: -320 + Double((i * 83) % 300)
-                              )
                       }
 
                       VStack(spacing: 0) {
@@ -1209,23 +1239,23 @@ jobs:
                                           .foregroundColor(PhoneTheme.green)
                                       Text(charging ? "充电中" : (model.status?.gunConnected == true ? "已插枪" : "未充电"))
                                           .font(.subheadline.bold())
-                                          .foregroundColor(.white)
+                                          .foregroundColor(PhoneTheme.ink)
                                   }
                                   HStack(spacing: 22) {
                                       VStack(alignment: .leading, spacing: 1) {
-                                          Text("剩余时间").font(.caption2).foregroundColor(.white.opacity(0.62))
-                                          Text(leftText).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(.white)
+                                          Text("剩余时间").font(.caption2).foregroundColor(.secondary)
+                                          Text(leftText).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(PhoneTheme.ink)
                                       }
                                       VStack(alignment: .leading, spacing: 1) {
-                                          Text("电量").font(.caption2).foregroundColor(.white.opacity(0.62))
+                                          Text("电量").font(.caption2).foregroundColor(.secondary)
                                           Text("\(soc)%").font(.system(size: 20, weight: .bold, design: .rounded))
                                               .foregroundColor(PhoneTheme.green)
                                       }
                                   }
                               }
                               .padding(12)
-                              .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                              .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.16), lineWidth: 1))
+                              .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 18))
+                              .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
                               Spacer(minLength: 0)
                           }
                           .padding(.top, 6)
@@ -1236,7 +1266,7 @@ jobs:
                           ZStack {
                               Text("\(range) km")
                                   .font(.system(size: 74, weight: .bold, design: .rounded))
-                                  .foregroundColor(.white.opacity(0.13))
+                                  .foregroundColor(PhoneTheme.ink.opacity(0.08))
                                   .offset(y: -28)
                                   .minimumScaleFactor(0.6)
 
@@ -1244,11 +1274,11 @@ jobs:
                                   Image(uiImage: ui)
                                       .resizable().scaledToFit()
                                       .frame(maxWidth: .infinity, maxHeight: 170)
-                                      .shadow(color: Color.black.opacity(0.28), radius: 16, y: 10)
+                                      .shadow(color: Color.black.opacity(0.16), radius: 16, y: 10)
                               } else {
                                   Image(systemName: "car.fill")
                                       .font(.system(size: 130))
-                                      .foregroundColor(.white.opacity(0.75))
+                                      .foregroundColor(PhoneTheme.ink.opacity(0.4))
                               }
 
                               if charging {
@@ -1273,19 +1303,55 @@ jobs:
 
                           Spacer(minLength: 8)
 
-                          // 底部数据条：只用 NAS 真实下发的字段
-                          HStack(spacing: 0) {
-                              chargeStat("电量", "\(soc)%")
-                              statDivider
-                              chargeStat("续航", "\(range) km")
-                              statDivider
-                              chargeStat("剩余", shortLeft)
-                              statDivider
-                              chargeStat("限值", model.status?.chargeLimit.map { "\($0)%" } ?? "—")
+                          // 小鹏官方充电状态卡片
+                          VStack(alignment: .leading, spacing: 12) {
+                              HStack(alignment: .top) {
+                                  VStack(alignment: .leading, spacing: 4) {
+                                      HStack(spacing: 6) {
+                                          Image(systemName: "bolt.fill").font(.system(size: 13, weight: .semibold))
+                                              .foregroundColor(PhoneTheme.green)
+                                          Text(charging ? "充电中，剩余时间计算中" : "未充电")
+                                              .font(.system(size: 14, weight: .semibold))
+                                              .foregroundColor(PhoneTheme.ink)
+                                      }
+                                      Text(chargeDetailLine).font(.system(size: 12, design: .rounded))
+                                          .foregroundColor(.secondary)
+                                  }
+                                  Spacer(minLength: 0)
+                                  Image(systemName: "chevron.up").font(.caption2).foregroundColor(.secondary)
+                              }
+
+                              // 电量进度条
+                              GeometryReader { geo in
+                                  ZStack(alignment: .leading) {
+                                      Capsule().fill(Color(red: 0.90, green: 0.92, blue: 0.94))
+                                      Capsule().fill(PhoneTheme.green)
+                                          .frame(width: max(6, geo.size.width * CGFloat(soc) / 100))
+                                  }
+                              }
+                              .frame(height: 8)
+
+                              Text("当前电量：\(soc)%").font(.system(size: 12)).foregroundColor(.secondary)
+
+                              HStack(spacing: 10) {
+                                  Button { } label: {
+                                      Text("充电详情").font(.system(size: 13, weight: .semibold))
+                                          .foregroundColor(PhoneTheme.ink)
+                                          .frame(maxWidth: .infinity).frame(height: 40)
+                                          .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+                                          .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
+                                  }
+                                  Button { } label: {
+                                      Text("结束充电").font(.system(size: 13, weight: .semibold))
+                                          .foregroundColor(.white)
+                                          .frame(maxWidth: .infinity).frame(height: 40)
+                                          .background(PhoneTheme.ink.opacity(0.88), in: RoundedRectangle(cornerRadius: 10))
+                                  }
+                              }
                           }
-                          .padding(.vertical, 11)
-                          .background(.ultraThinMaterial, in: Capsule())
-                          .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+                          .padding(14)
+                          .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
                           .padding(.bottom, 18)
                       }
                       .padding(.horizontal, 18)
@@ -1308,6 +1374,16 @@ jobs:
                           .lineLimit(1).minimumScaleFactor(0.75)
                   }
                   .frame(maxWidth: .infinity)
+              }
+
+              /// 参考小鹏官方：电流·电压·功率，只有真实下发的字段才显示
+              private var chargeDetailLine: String {
+                  guard charging else { return "—" }
+                  var parts: [String] = []
+                  if let a = model.status?.chargeCurrentA, a > 0 { parts.append(String(format: "%.1fA", a)) }
+                  if let v = model.status?.chargeVoltageV, v > 0 { parts.append(String(format: "%.1fV", v)) }
+                  if let kw = model.status?.chargePowerKw, kw > 0 { parts.append(String(format: "%.1fkW", kw)) }
+                  return parts.isEmpty ? "充电功率数据采集中…" : parts.joined(separator: " · ")
               }
 
               private var leftText: String {
@@ -1342,58 +1418,67 @@ jobs:
               var body: some View {
                   NavigationStack {
                       VStack(spacing: 10) {
-                          // 深色车展台：巨大续航数字叠在车上方 + 真 3D 车 + 锁/门/窗/充
+                          // 小鹏官方风格车展台：浅色影棚底 + 巨大续航数字 + 真 3D 车 + 细线状态键
                           ZStack(alignment: .top) {
+                              // 浅灰白渐变兜底（3D 画布不透明时会盖住，这里保证加载前的底色一致）
                               LinearGradient(
-                                  colors: [Color(red: 0.07, green: 0.12, blue: 0.13),
-                                           Color(red: 0.03, green: 0.05, blue: 0.06)],
+                                  colors: [Color(red: 0.99, green: 0.99, blue: 1.0),
+                                           Color(red: 0.93, green: 0.95, blue: 0.97)],
                                   startPoint: .top, endPoint: .bottom
                               )
-                              RadialGradient(
-                                  gradient: Gradient(colors: [accent.opacity(0.14), Color.clear]),
-                                  center: .center, startRadius: 10, endRadius: 150
-                              )
-                              .frame(height: 160)
 
                               VStack(spacing: 0) {
-                                  // 巨大续航数字（半透明白字，叠在车上方），省略小标题
-                                  HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                      Text(model.status?.rangeKm.map(String.init) ?? "—")
-                                          .font(.system(size: 54, weight: .bold, design: .rounded))
-                                          .foregroundColor(.white.opacity(0.94))
-                                      Text("km").font(.title3.weight(.semibold)).foregroundColor(.white.opacity(0.45))
-                                      Spacer(minLength: 0)
-                                      HStack(spacing: 3) {
-                                          Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
-                                          Text(model.status?.soc.map { "\($0)%" } ?? "—")
-                                              .font(.system(size: 22, weight: .bold, design: .rounded))
-                                              .foregroundColor(.white)
+                                  // 小鹏官方风格：左上巨大续航数字 + 小字电量，右上「车门已锁」
+                                  HStack(alignment: .top) {
+                                      VStack(alignment: .leading, spacing: 2) {
+                                          HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                              Text(model.status?.rangeKm.map(String.init) ?? "—")
+                                                  .font(.system(size: 48, weight: .bold, design: .rounded))
+                                                  .foregroundColor(PhoneTheme.ink)
+                                              Text("km").font(.title3.weight(.semibold)).foregroundColor(PhoneTheme.ink.opacity(0.5))
+                                              Text("WLTP").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
+                                                  .padding(.leading, 2)
+                                          }
+                                          HStack(spacing: 4) {
+                                              Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundColor(PhoneTheme.green)
+                                              Text(model.status?.soc.map { "\($0)%" } ?? "—")
+                                                  .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                                  .foregroundColor(.secondary)
+                                          }
                                       }
+                                      Spacer(minLength: 0)
+                                      HStack(spacing: 4) {
+                                          Image(systemName: (model.status?.doorLocked ?? false) ? "lock.fill" : "lock.open.fill")
+                                              .font(.system(size: 12, weight: .semibold))
+                                          Text(lockValue).font(.system(size: 12, weight: .medium))
+                                      }
+                                      .foregroundColor(PhoneTheme.ink.opacity(0.8))
+                                      .padding(.top, 8)
                                   }
                                   .padding(.horizontal, 16).padding(.top, 10)
 
-                                  // 真 3D 车：加载前用静态车图占位，加载后透明底 GLB 车模
+                                  // 真 3D 车：加载前用静态车图占位，加载后透明底 GLB 车模（放大吃满车展台）
                                   ZStack {
                                       if !home3DReady {
                                           if let ui = PhoneCarAssets.image(for: skin.skinId) {
-                                              Image(uiImage: ui).resizable().scaledToFit().frame(height: 118)
+                                              Image(uiImage: ui).resizable().scaledToFit().frame(height: 215)
                                           }
                                       }
                                       Car3DView(carColor: CarSkins.paintColor(for: skin.skinId), ready: $home3DReady)
                                   }
-                                  .frame(height: 130)
+                                  .frame(height: 220)
 
-                                  // 锁 / 门 / 窗 / 充
+                                  // 小鹏官方风格车下控制：细线图标 + 状态字 + 标签，浅色底无卡片
                                   HStack(spacing: 8) {
-                                      homeStateButton("锁", lockValue, lockOK)
-                                      homeStateButton("门", doorValue, doorOK)
-                                      homeStateButton("窗", windowValue, windowOK)
-                                      homeStateButton("充", chargeValue, chargeOK)
+                                      homeStateButton("lock.fill", "门锁", lockValue, lockOK)
+                                      homeStateButton("car.fill", "车门", doorValue, doorOK)
+                                      homeStateButton("rectangle.expand.vertical", "车窗", windowValue, windowOK)
+                                      homeStateButton("bolt.car.fill", "充电", chargeValue, chargeOK)
                                   }
                                   .padding(.horizontal, 12).padding(.bottom, 12)
                               }
                           }
-                          .frame(height: 262)
+                          .frame(height: 372)
                           .clipShape(RoundedRectangle(cornerRadius: 18))
                           .opacity(appeared ? 1 : 0)
                           .offset(y: appeared ? 0 : 12)
@@ -1506,30 +1591,32 @@ jobs:
               }
 
               private func quickLink(_ icon: String, _ title: String) -> some View {
-                  HStack(spacing: 5) {
-                      Image(systemName: icon).foregroundColor(accent)
-                      Text(title).font(.caption.weight(.semibold)).foregroundColor(PhoneTheme.ink)
+                  HStack(spacing: 6) {
+                      Image(systemName: icon).font(.system(size: 17)).foregroundColor(accent)
+                      Text(title).font(.subheadline.weight(.semibold)).foregroundColor(PhoneTheme.ink)
                   }
                   .frame(maxWidth: .infinity)
-                  .frame(height: 34)
+                  .frame(height: 48)
                   .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
                   .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
               }
 
-              // 车展台底部状态按钮：白字为主，正常用绿、异常用橙，克制不花哨
-              private func homeStateButton(_ title: String, _ value: String, _ ok: Bool?) -> some View {
-                  VStack(spacing: 3) {
-                      Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
-                      Text(value).font(.system(size: 10)).foregroundColor(stateColor(ok)).lineLimit(1)
-                          .minimumScaleFactor(0.8)
+              // 小鹏官方风格车下控制：细线图标 + 状态字 + 标签，浅色底无卡片（和官方截图一致）
+              private func homeStateButton(_ icon: String, _ title: String, _ value: String, _ ok: Bool?) -> some View {
+                  VStack(spacing: 5) {
+                      Image(systemName: icon)
+                          .font(.system(size: 22, weight: .regular))
+                          .foregroundColor(PhoneTheme.ink.opacity(0.82))
+                      Text(value).font(.system(size: 12, weight: .semibold)).foregroundColor(PhoneTheme.ink.opacity(0.88)).lineLimit(1)
+                          .minimumScaleFactor(0.75)
+                      Text(title).font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
                   }
                   .frame(maxWidth: .infinity)
-                  .frame(height: 46)
-                  .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+                  .frame(height: 74)
               }
 
               private func stateColor(_ ok: Bool?) -> Color {
-                  guard let ok = ok else { return .white.opacity(0.55) }
+                  guard let ok = ok else { return .secondary }
                   return ok ? PhoneTheme.green : .orange
               }
 
@@ -2249,7 +2336,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 30 秒自动刷新，车控由手表直连 NAS 发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.0").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.4").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -2743,6 +2830,7 @@ jobs:
                   private var lastParts: [String: Bool]?
                   private var lastLights: [String: Bool]?
                   private var lastView: String?
+                  private var lastColor: (Double, Double, Double)?
 
                   init(ready: Binding<Bool>) { self.ready = ready }
 
@@ -2754,34 +2842,34 @@ jobs:
 
                   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { apply(to: webView, force: true) }
 
+                  /// 只发变化项：颜色去重、状态去重。JS 端 waitApp 会排队到引擎就绪，无需多级延迟补发。
                   func apply(to web: WKWebView, force: Bool = false) {
-                      let r = carColor.0, g = carColor.1, b = carColor.2
-                      var js = "(function(){if(!window.M03)return false;window.M03.colorRGB(\(r),\(g),\(b));"
+                      let c = carColor
+                      let colorChanged = lastColor == nil || lastColor!.0 != c.0 || lastColor!.1 != c.1 || lastColor!.2 != c.2
+                      var cmds: [String] = []
+                      if force || colorChanged {
+                          cmds.append("window.M03.colorRGB(\(c.0),\(c.1),\(c.2));")
+                          lastColor = c
+                      }
                       if let parts = parts, force || parts != lastParts {
                           for (id, open) in parts {
-                              js += "window.M03.part('\(id)',\(open ? "true" : "false"));"
+                              cmds.append("window.M03.part('\(id)',\(open ? "true" : "false"));")
                           }
                           lastParts = parts
                       }
                       if let lights = lights, force || lights != lastLights {
                           for (id, on) in lights {
-                              js += "window.M03.light('\(id)',\(on ? "true" : "false"));"
+                              cmds.append("window.M03.light('\(id)',\(on ? "true" : "false"));")
                           }
                           lastLights = lights
                       }
                       if let view = view, force || view != lastView {
-                          js += "window.M03.view('\(view)');"
+                          cmds.append("window.M03.view('\(view)');")
                           lastView = view
                       }
-                      js += "return true})()"
+                      guard !cmds.isEmpty else { return }
+                      let js = "(function(){if(!window.M03)return false;" + cmds.joined() + "return true})()"
                       web.evaluateJavaScript(js, completionHandler: nil)
-                      // 官方引擎异步加载，多次补发确保换色/状态不丢
-                      for delay in [0.5, 1.5, 3.0, 5.0] {
-                          DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak web] in
-                              guard let web = web else { return }
-                              web.evaluateJavaScript(js, completionHandler: nil)
-                          }
-                      }
                   }
               }
           }
@@ -3251,6 +3339,7 @@ jobs:
           IOS_PHONESTATSVIEW_EOF
           cat > WatchApp/CarModel.swift <<'WATCH_CARMODEL_EOF'
           import Foundation
+          import ClockKit
 
           enum SettingsStore {
               private static let key = "base_url_from_phone"
@@ -3350,11 +3439,13 @@ jobs:
                       if parsed.ok {
                           lastSuccess = Date()
                           errorText = nil
+                          // 表盘复杂功能：把续航/电量写入快照并触发表盘重画
+                          ComplicationData.update(soc: parsed.soc, range: parsed.rangeKm)
                       } else {
                           errorText = "NAS 暂时没拿到车况，稍后自动重试"
                       }
                   } catch {
-                      errorText = "连不上 NAS，请确认手表连着家里的 Wi-Fi"
+                      errorText = "连不上更新服务，确认手表已连家里的 Wi-Fi"
                   }
               }
 
@@ -3369,6 +3460,140 @@ jobs:
               }
           }
           WATCH_CARMODEL_EOF
+          cat > WatchApp/ComplicationController.swift <<'WATCH_COMPLICATIONCONTROLLER_EOF'
+          import Foundation
+          import ClockKit
+
+          /// 表盘复杂功能的数据快照。
+          /// ClockKit 的数据源运行在 Watch App 自己的进程里，所以可以直接读 UserDefaults，
+          /// 不需要 App Group、不需要额外 extension、不需要改签名流程。
+          enum ComplicationData {
+              static let socKey = "m03_complication_soc"
+              static let rangeKey = "m03_complication_range"
+              static let timeKey = "m03_complication_time"
+
+              static var soc: Int {
+                  let v = UserDefaults.standard.integer(forKey: socKey)
+                  return v > 0 ? v : 0
+              }
+
+              static var range: Int {
+                  let v = UserDefaults.standard.integer(forKey: rangeKey)
+                  return v > 0 ? v : 0
+              }
+
+              /// 车况刷新成功后调用：写入快照并让系统重画表盘
+              static func update(soc: Int?, range: Int?) {
+                  let d = UserDefaults.standard
+                  if let v = soc, v >= 0 { d.set(v, forKey: socKey) }
+                  if let v = range, v >= 0 { d.set(v, forKey: rangeKey) }
+                  d.set(Date(), forKey: timeKey)
+                  reload()
+              }
+
+              static func reload() {
+                  let server = CLKComplicationServer.sharedInstance()
+                  guard let groups = server.groups, !groups.isEmpty else { return }
+                  for group in groups {
+                      server.reloadTimeline(for: group)
+                  }
+              }
+          }
+
+          /// 表盘数据源：续航优先，电量次之。小尺寸显示续航，圆形/角落显示电量。
+          final class ComplicationController: NSObject, CLKComplicationDataSource {
+
+              /// watchOS 10+ 通过 descriptor 声明复杂功能，确保在新表盘里也能被列出
+              func getComplicationDescriptors(handler: @escaping ([CLKComplicationDescriptor]) -> Void) {
+                  let families: [CLKComplicationFamily] = [
+                      .modularSmall, .utilitarianSmall, .utilitarianSmallFlat,
+                      .circularSmall, .utilitarianLarge, .extraLarge, .graphicCorner
+                  ]
+                  handler([
+                      CLKComplicationDescriptor(
+                          identifier: "m03_status",
+                          displayName: "M03 车况",
+                          supportedFamilies: families
+                      )
+                  ])
+              }
+
+              // 车况不是时间驱动的事件，不需要时间旅行
+              func getSupportedTimeTravelDirections(
+                  for complication: CLKComplication,
+                  withHandler handler: @escaping (CLKComplicationTimeTravelDirections) -> Void
+              ) {
+                  handler([])
+              }
+
+              func getCurrentTimelineEntry(
+                  for complication: CLKComplication,
+                  withHandler handler: @escaping (CLKComplicationTimelineEntry?) -> Void
+              ) {
+                  let t = template(for: complication.family, soc: ComplicationData.soc, range: ComplicationData.range)
+                  handler(t.map { CLKComplicationTimelineEntry(date: Date(), complicationTemplate: $0) })
+              }
+
+              func getTimelineEndDate(
+                  for complication: CLKComplication,
+                  withHandler handler: @escaping (Date?) -> Void
+              ) {
+                  handler(Date().addingTimeInterval(30 * 60))
+              }
+
+              func getPrivacyBehavior(
+                  for complication: CLKComplication,
+                  withHandler handler: @escaping (CLKComplicationPrivacyBehavior) -> Void
+              ) {
+                  handler(.showOnLockScreen)
+              }
+
+              // 表盘编辑页的占位内容
+              func getLocalizableSampleTemplate(
+                  for complication: CLKComplication,
+                  withHandler handler: @escaping (CLKComplicationTemplate?) -> Void
+              ) {
+                  handler(template(for: complication.family, soc: 88, range: 450))
+              }
+
+              private func template(for family: CLKComplicationFamily, soc: Int, range: Int) -> CLKComplicationTemplate? {
+                  let r = range > 0 ? "\(range)" : "--"
+                  let s = soc > 0 ? "\(soc)%" : "--"
+                  switch family {
+                  case .modularSmall:
+                      let t = CLKComplicationTemplateModularSmallStackText()
+                      t.line1TextProvider = CLKSimpleTextProvider(text: r)
+                      t.line2TextProvider = CLKSimpleTextProvider(text: "km")
+                      return t
+                  case .utilitarianSmall, .utilitarianSmallFlat:
+                      let t = CLKComplicationTemplateUtilitarianSmallFlat()
+                      t.textProvider = CLKSimpleTextProvider(text: "\(r)km")
+                      return t
+                  case .circularSmall:
+                      let t = CLKComplicationTemplateCircularSmallStackText()
+                      t.line1TextProvider = CLKSimpleTextProvider(text: s)
+                      t.line2TextProvider = CLKSimpleTextProvider(text: "km")
+                      return t
+                  case .utilitarianLarge:
+                      let t = CLKComplicationTemplateUtilitarianLargeFlat()
+                      t.textProvider = CLKSimpleTextProvider(text: "\(r)km · \(s)")
+                      return t
+                  case .extraLarge:
+                      let t = CLKComplicationTemplateExtraLargeStackText()
+                      t.line1TextProvider = CLKSimpleTextProvider(text: "\(r)km")
+                      t.line2TextProvider = CLKSimpleTextProvider(text: "电量 \(s)")
+                      return t
+                  case .graphicCorner:
+                      let t = CLKComplicationTemplateGraphicCornerStackText()
+                      t.outerTextProvider = CLKSimpleTextProvider(text: "\(r)km")
+                      t.innerTextProvider = CLKSimpleTextProvider(text: s)
+                      return t
+                  default:
+                      return nil
+                  }
+              }
+          }
+          WATCH_COMPLICATIONCONTROLLER_EOF
           cat > WatchApp/Components.swift <<'WATCH_COMPONENTS_EOF'
           import SwiftUI
           import WatchConnectivity
@@ -3452,9 +3677,13 @@ jobs:
               @Binding var shown: Bool
               @ObservedObject private var model = CarModel.shared
               @ObservedObject private var link = WatchLink.shared
+              /// 乐观锁状态：点锁/解锁后立即翻转，车况刷新后同步，避免按钮和状态不同步
+              @State private var optimisticLocked: Bool? = nil
 
-              private let primary: [ControlAction] = [.lock, .unlock]
               private let secondary: [ControlAction] = [.flash, .honk, .acOn, .acOff, .chargePort, .trunk]
+
+              /// 当前是否上锁（优先用乐观值，其次车况）
+              private var isLocked: Bool { optimisticLocked ?? (model.status?.doorLocked ?? false) }
 
               var body: some View {
                   GeometryReader { geo in
@@ -3465,33 +3694,60 @@ jobs:
                                   HStack {
                                       Text("车控").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
                                       Spacer(minLength: 0)
+                                      // 加大关闭热区到 44x44，避免误触（第 9 条）
                                       Button { withAnimation { shown = false } } label: {
                                           Image(systemName: "xmark.circle.fill")
                                               .font(.system(size: 15))
-                                              .foregroundColor(.white.opacity(0.45))
+                                              .foregroundColor(.white.opacity(0.55))
+                                              .frame(width: 44, height: 44)
+                                              .contentShape(Rectangle())
                                       }
                                       .buttonStyle(.plain)
                                   }
-                                  .frame(height: 20)
+                                  .frame(height: 30)
 
-                                  HStack(spacing: 6) {
-                                      ForEach(primary, id: \.self) { action in
-                                          PrimaryControlButton(action: action) { run(action) }
+                                  // 状态化主按钮：上方当前状态，下方反向操作按钮（第 11 条）
+                                  HStack(spacing: 8) {
+                                      VStack(alignment: .leading, spacing: 3) {
+                                          HStack(spacing: 4) {
+                                              Circle().fill(isLocked ? Theme.mint : Theme.amber)
+                                                  .frame(width: 6, height: 6)
+                                              Text(isLocked ? "已上锁" : "已解锁")
+                                                  .font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
+                                          }
+                                          Text("车门当前状态")
+                                              .font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
                                       }
+                                      Spacer(minLength: 0)
+                                      Button {
+                                          toggleLock()
+                                      } label: {
+                                          HStack(spacing: 5) {
+                                              Image(systemName: isLocked ? "lock.open.fill" : "lock.fill")
+                                                  .font(.system(size: 16, weight: .semibold))
+                                              Text(isLocked ? "解锁" : "锁车")
+                                                  .font(.system(size: 14, weight: .semibold))
+                                          }
+                                          .foregroundColor(Color(red: 0.06, green: 0.08, blue: 0.09))
+                                          .frame(minWidth: 92).frame(height: 46)
+                                          .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                                      }
+                                      .buttonStyle(.plain)
                                   }
-                                  .frame(height: 42)
-                                  .padding(.top, 6)
+                                  .padding(.horizontal, 12).padding(.vertical, 10)
+                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+                                  .padding(.top, 4)
 
                                   LazyVGrid(
                                       columns: [GridItem(.flexible()), GridItem(.flexible())],
-                                      spacing: 5
+                                      spacing: 6
                                   ) {
                                       ForEach(secondary, id: \.self) { action in
                                           PremiumControlButton(action: action) { run(action) }
                                       }
                                   }
-                                  .frame(height: 84)
-                                  .padding(.top, 6)
+                                  .frame(height: 96)
+                                  .padding(.top, 8)
 
                                   Spacer(minLength: 4)
 
@@ -3507,7 +3763,7 @@ jobs:
                                   .frame(height: 14)
                               }
                               .padding(.horizontal, 12)
-                              .padding(.top, 8)
+                              .padding(.top, 6)
                               .padding(.bottom, 12)
                               .frame(width: geo.size.width, height: geo.size.height)
                               .background(Color(red: 0.05, green: 0.07, blue: 0.08))
@@ -3524,6 +3780,21 @@ jobs:
                               }
                       )
                   }
+                  .onChange(of: model.status?.doorLocked) { _, v in
+                      if let v = v { optimisticLocked = v }   // 车况刷新后同步回真实状态
+                  }
+                  .onChange(of: shown) { _, open in
+                      if open { optimisticLocked = model.status?.doorLocked }  // 每次打开以车况为准
+                  }
+              }
+
+              /// 锁/解锁：乐观翻转状态 + 发车控
+              private func toggleLock() {
+                  let willLock = !isLocked
+                  optimisticLocked = willLock
+                  let action: ControlAction = willLock ? .lock : .unlock
+                  link.sendControlDirect(action.rawValue, label: action.label)
+                  withAnimation { shown = false }
               }
 
               private func run(_ action: ControlAction) {
@@ -3584,62 +3855,42 @@ jobs:
               }
           }
 
-          /// 车控反馈小框：成功 3 秒自动消失；失败常驻，点 ✅/确认消失
+          /// 车控反馈：紧凑顶部小 toast，不遮挡车况页；成功/失败都自动消失，不用点「知道了」
           struct FeedbackToast: View {
               let feedback: Feedback
               let dismiss: () -> Void
 
               var body: some View {
-                  VStack(spacing: 6) {
-                      HStack(spacing: 6) {
-                          Image(systemName: feedback.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                              .font(.system(size: 20))
-                              .foregroundColor(feedback.ok ? Color.white.opacity(0.85) : Theme.danger)
-                              .scaleEffect(feedback.ok ? 1.0 : 1.05)
-                              .animation(feedback.ok
-                                         ? .spring(response: 0.35, dampingFraction: 0.5)
-                                         : .easeInOut(duration: 0.2), value: feedback.id)
+                  HStack(spacing: 6) {
+                      Image(systemName: feedback.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                          .font(.system(size: 13))
+                          .foregroundColor(feedback.ok ? Theme.mint : Theme.danger)
+                      VStack(alignment: .leading, spacing: 1) {
                           Text(feedback.label)
-                              .font(.system(size: 14, weight: .bold))
+                              .font(.system(size: 11, weight: .semibold))
                               .foregroundColor(.white)
-                          Spacer(minLength: 0)
-                      }
-                      Text(feedback.msg)
-                          .font(.system(size: 12))
-                          .foregroundColor(.white.opacity(0.9))
-                          .frame(maxWidth: .infinity, alignment: .leading)
-                          .lineLimit(2)
-                      if !feedback.ok && !feedback.hint.isEmpty {
-                          Text(feedback.hint)
+                          Text(feedback.msg)
                               .font(.system(size: 10))
-                              .foregroundColor(Theme.amber)
-                              .frame(maxWidth: .infinity, alignment: .leading)
-                              .lineLimit(3)
-                      }
-                      if !feedback.ok {
-                          Button {
-                              dismiss()
-                          } label: {
-                              HStack(spacing: 4) {
-                                  Image(systemName: "checkmark")
-                                  Text("知道了")
-                              }
-                              .font(.system(size: 12, weight: .semibold))
-                              .frame(maxWidth: .infinity)
-                              .frame(height: 28)
+                              .foregroundColor(.white.opacity(0.82))
+                              .lineLimit(2)
+                          if !feedback.ok && !feedback.hint.isEmpty {
+                              Text(feedback.hint)
+                                  .font(.system(size: 9))
+                                  .foregroundColor(Theme.amber)
+                                  .lineLimit(2)
                           }
-                          .buttonStyle(.borderedProminent)
-                          .tint(Theme.danger)
                       }
+                      Spacer(minLength: 0)
                   }
-                  .padding(12)
-                  .background(Color(red: 0.10, green: 0.12, blue: 0.14))
-                  .overlay(RoundedRectangle(cornerRadius: 14)
-                      .stroke(feedback.ok ? Color.white.opacity(0.16) : Theme.danger.opacity(0.55), lineWidth: 1))
-                  .cornerRadius(14)
+                  .padding(.horizontal, 10).padding(.vertical, 7)
+                  .background(Color(red: 0.10, green: 0.12, blue: 0.14).opacity(0.96))
+                  .overlay(RoundedRectangle(cornerRadius: 12)
+                      .stroke(feedback.ok ? Theme.mint.opacity(0.4) : Theme.danger.opacity(0.5), lineWidth: 1))
+                  .cornerRadius(12)
                   .padding(.horizontal, 8)
-                  .padding(.bottom, 6)
-                  .frame(maxHeight: .infinity, alignment: .bottom)
+                  .padding(.top, 4)
+                  .frame(maxHeight: .infinity, alignment: .top)
+                  .onTapGesture { dismiss() }
               }
           }
 
@@ -4013,6 +4264,33 @@ jobs:
                       .frame(minWidth: 44)
               }
           }
+
+          // MARK: - 状态行：图标 + 完整状态文字（车门已上锁 / 车窗已关闭），替代单字 StatusChip
+          struct StatusLine: View {
+              let icon: String
+              let text: String
+              var ok: Bool? = nil
+
+              private var dotColor: Color {
+                  guard let ok = ok else { return Theme.dim2 }
+                  return ok ? Theme.mint : Theme.amber
+              }
+
+              var body: some View {
+                  HStack(spacing: 4) {
+                      Circle().fill(dotColor).frame(width: 4, height: 4)
+                      Image(systemName: icon).font(.system(size: 9, weight: .semibold))
+                          .foregroundColor(.white.opacity(0.7)).frame(width: 12)
+                      Text(text).font(.system(size: 10, weight: .medium))
+                          .foregroundColor(.white.opacity(0.9))
+                          .lineLimit(1).minimumScaleFactor(0.7)
+                      Spacer(minLength: 0)
+                  }
+                  .padding(.horizontal, 6).padding(.vertical, 5)
+                  .frame(maxWidth: .infinity)
+                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 8))
+              }
+          }
           WATCH_COMPONENTS_EOF
           cat > WatchApp/FeedbackStore.swift <<'WATCH_FEEDBACKSTORE_EOF'
           import Foundation
@@ -4030,12 +4308,14 @@ jobs:
           enum FeedbackHint {
               /// 失败时的解决小字（车控直连 NAS，不再提示 iPhone / 快捷指令 / 通知）
               static func forAction(_ key: String, msg: String) -> String {
-                  if msg.contains("未设置车况地址") { return "在 iPhone App 设置里填车况地址并发给手表" }
-                  if msg.contains("连接失败") || msg.contains("响应异常") { return "确认手表能连到 NAS（与读车况同一地址）" }
-                  if msg.contains("token") || msg.contains("令牌") { return "确认手机设置里的车控令牌与 NAS 一致" }
-                  if msg.contains("MQTT") || msg.contains("broker") { return "NAS 车控通道未连上小鹏 broker，检查 /control/status 和凭据" }
-                  if msg.contains("车控模块未启用") { return "nas 上 car_control.py 未部署或 daemon 未重启" }
-                  return "查看 NAS 的 control.log；可稍后重试"
+                  if msg.contains("未设置车况地址") { return "在 iPhone App 设置里填车况地址，会自动同步到手表" }
+                  if msg.contains("连接失败") || msg.contains("请求超时") || msg.contains("响应异常") {
+                      return "手表连不上更新服务，确认手表已连家里的 Wi-Fi"
+                  }
+                  if msg.contains("token") || msg.contains("令牌") { return "车控令牌与手机设置里的不一致，请重新同步" }
+                  if msg.contains("MQTT") || msg.contains("broker") { return "车控通道未连上车辆，稍后重试" }
+                  if msg.contains("车控模块未启用") { return "车控服务未启动，稍后重试" }
+                  return "网络超时，可稍后重试"
               }
           }
           WATCH_FEEDBACKSTORE_EOF
@@ -4345,22 +4625,20 @@ jobs:
                       .layoutPriority(1)
                       .clipped()
 
-                      // 状态条：门锁 / 车门 / 车窗 / 充电
-                      HStack(spacing: 5) {
-                          StatusChip(title: "锁", value: s.lockText, ok: s.doorLocked)
-                          StatusChip(title: "门", value: s.doorText, ok: s.doorsClosed)
-                          StatusChip(title: "窗", value: s.windowText, ok: s.windowsClosed)
-                          StatusChip(title: "充", value: s.chargingText, ok: s.charging)
+                      // 状态：直接显示完整状态文字（车门已上锁 / 车窗已关闭…），不用「锁门门窗充」单字
+                      VStack(spacing: 4) {
+                          HStack(spacing: 4) {
+                              StatusLine(icon: s.doorLocked == true ? "lock.fill" : "lock.open.fill",
+                                         text: "车门" + s.lockText, ok: s.doorLocked)
+                              StatusLine(icon: "car.fill", text: "车门" + s.doorText, ok: s.doorsClosed)
+                          }
+                          HStack(spacing: 4) {
+                              StatusLine(icon: "rectangle.on.rectangle", text: "车窗" + s.windowText, ok: s.windowsClosed)
+                              StatusLine(icon: "bolt.fill", text: s.chargingText, ok: s.charging)
+                          }
                       }
+                      .padding(.horizontal, 2)
                       .padding(.top, 2)
-
-                      // 分页点：暗示左右滑动还有详情/设置（借鉴小红书 HUD 的分页提示）
-                      HStack(spacing: 4) {
-                          Circle().fill(Theme.mint).frame(width: 4, height: 4)
-                          Circle().fill(Theme.dim2).frame(width: 4, height: 4)
-                          Circle().fill(Theme.dim2).frame(width: 4, height: 4)
-                      }
-                      .padding(.top, 3)
 
                       if let e = model.errorText {
                           Text(e).font(.system(size: 9)).foregroundColor(Theme.amber).lineLimit(1)
@@ -4386,8 +4664,8 @@ jobs:
                           Image(uiImage: ui)
                               .resizable()
                               .scaledToFit()
-                              // 轻微放大让车铺满可用区，视觉更饱满（外层 clipped，车头尾基本不裁）
-                              .scaleEffect(1.06)
+                              // 放大让车吃满整屏可用区（用户要求充分利用屏幕，外层 clipped）
+                              .scaleEffect(1.22)
                               // 用 extendedLinear 抵消抗锯齿带来的边缘发虚，车更锐利
                               .drawingGroup(opaque: false, colorMode: .extendedLinear)
                       } else {
@@ -4695,7 +4973,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.0").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.4").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -5159,7 +5437,7 @@ jobs:
                   }
                   showFeedback(label: label, ok: true, msg: "正在执行\(label)…", key: key, autoDismiss: false)
                   var req = URLRequest(url: url)
-                  req.timeoutInterval = 12
+                  req.timeoutInterval = 8
                   URLSession.shared.dataTask(with: req) { data, resp, error in
                       DispatchQueue.main.async {
                           if let error = error {
@@ -5180,7 +5458,7 @@ jobs:
               }
 
               private func showFeedback(label: String, ok: Bool, msg: String, key: String, autoDismiss: Bool? = nil) {
-                  let dismiss = autoDismiss ?? ok
+                  let dismiss = autoDismiss ?? true   // 成功/失败都自动消失，避免失败弹窗常驻挡住车况页
                   let hint = ok ? "" : FeedbackHint.forAction(key, msg: msg)
                   let fb = Feedback(label: label, ok: ok, msg: msg, hint: hint)
                   controlFeedback = msg
@@ -5188,7 +5466,7 @@ jobs:
                       self.feedback = fb
                   }
                   if dismiss {
-                      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                      DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 2 : 4)) { [weak self] in
                           if self?.feedback?.id == fb.id { self?.feedback = nil }
                       }
                   }
@@ -5287,12 +5565,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.0.ipa Payload
-          ls -lh M03Watch-v3.4.0.ipa
+          zip -q -r M03Watch-v3.4.7.ipa Payload
+          ls -lh M03Watch-v3.4.7.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.0-IPA
-          path: M03Watch-v3.4.0.ipa
+          name: M03Watch-v3.4.7-IPA
+          path: M03Watch-v3.4.7.ipa
           retention-days: 30
