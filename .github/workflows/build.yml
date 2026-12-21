@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.7"
-              CURRENT_PROJECT_VERSION: "47"
+              MARKETING_VERSION: "3.4.8"
+              CURRENT_PROJECT_VERSION: "48"
           targets:
             M03Watch:
               type: application
@@ -3492,10 +3492,11 @@ jobs:
               }
 
               static func reload() {
+                  // 注意：CLKComplicationServer 没有 groups 属性，正确 API 是 activeComplications。
                   let server = CLKComplicationServer.sharedInstance()
-                  guard let groups = server.groups, !groups.isEmpty else { return }
-                  for group in groups {
-                      server.reloadTimeline(for: group)
+                  guard let complications = server.activeComplications, !complications.isEmpty else { return }
+                  for complication in complications {
+                      server.reloadTimeline(for: complication)
                   }
               }
           }
@@ -3559,35 +3560,36 @@ jobs:
               private func template(for family: CLKComplicationFamily, soc: Int, range: Int) -> CLKComplicationTemplate? {
                   let r = range > 0 ? "\(range)" : "--"
                   let s = soc > 0 ? "\(soc)%" : "--"
+                  // watchOS 7+ 起无参 init() 已弃用，统一改用带参数的 designated initializer。
                   switch family {
                   case .modularSmall:
-                      let t = CLKComplicationTemplateModularSmallStackText()
-                      t.line1TextProvider = CLKSimpleTextProvider(text: r)
-                      t.line2TextProvider = CLKSimpleTextProvider(text: "km")
-                      return t
+                      return CLKComplicationTemplateModularSmallStackText(
+                          line1TextProvider: CLKSimpleTextProvider(text: r),
+                          line2TextProvider: CLKSimpleTextProvider(text: "km")
+                      )
                   case .utilitarianSmall, .utilitarianSmallFlat:
-                      let t = CLKComplicationTemplateUtilitarianSmallFlat()
-                      t.textProvider = CLKSimpleTextProvider(text: "\(r)km")
-                      return t
+                      return CLKComplicationTemplateUtilitarianSmallFlat(
+                          textProvider: CLKSimpleTextProvider(text: "\(r)km")
+                      )
                   case .circularSmall:
-                      let t = CLKComplicationTemplateCircularSmallStackText()
-                      t.line1TextProvider = CLKSimpleTextProvider(text: s)
-                      t.line2TextProvider = CLKSimpleTextProvider(text: "km")
-                      return t
+                      return CLKComplicationTemplateCircularSmallStackText(
+                          line1TextProvider: CLKSimpleTextProvider(text: s),
+                          line2TextProvider: CLKSimpleTextProvider(text: "km")
+                      )
                   case .utilitarianLarge:
-                      let t = CLKComplicationTemplateUtilitarianLargeFlat()
-                      t.textProvider = CLKSimpleTextProvider(text: "\(r)km · \(s)")
-                      return t
+                      return CLKComplicationTemplateUtilitarianLargeFlat(
+                          textProvider: CLKSimpleTextProvider(text: "\(r)km · \(s)")
+                      )
                   case .extraLarge:
-                      let t = CLKComplicationTemplateExtraLargeStackText()
-                      t.line1TextProvider = CLKSimpleTextProvider(text: "\(r)km")
-                      t.line2TextProvider = CLKSimpleTextProvider(text: "电量 \(s)")
-                      return t
+                      return CLKComplicationTemplateExtraLargeStackText(
+                          line1TextProvider: CLKSimpleTextProvider(text: "\(r)km"),
+                          line2TextProvider: CLKSimpleTextProvider(text: "电量 \(s)")
+                      )
                   case .graphicCorner:
-                      let t = CLKComplicationTemplateGraphicCornerStackText()
-                      t.outerTextProvider = CLKSimpleTextProvider(text: "\(r)km")
-                      t.innerTextProvider = CLKSimpleTextProvider(text: s)
-                      return t
+                      return CLKComplicationTemplateGraphicCornerStackText(
+                          outerTextProvider: CLKSimpleTextProvider(text: "\(r)km"),
+                          innerTextProvider: CLKSimpleTextProvider(text: s)
+                      )
                   default:
                       return nil
                   }
@@ -5565,12 +5567,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.7.ipa Payload
-          ls -lh M03Watch-v3.4.7.ipa
+          zip -q -r M03Watch-v3.4.8.ipa Payload
+          ls -lh M03Watch-v3.4.8.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.7-IPA
-          path: M03Watch-v3.4.7.ipa
+          name: M03Watch-v3.4.8-IPA
+          path: M03Watch-v3.4.8.ipa
           retention-days: 30
