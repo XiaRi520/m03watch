@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.12"
-              CURRENT_PROJECT_VERSION: "52"
+              MARKETING_VERSION: "3.4.13"
+              CURRENT_PROJECT_VERSION: "53"
           targets:
             M03Watch:
               type: application
@@ -98,9 +98,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.3.0</string>
+            <string>3.4.13</string>
             <key>CFBundleVersion</key>
-            <string>36</string>
+            <string>53</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -126,9 +126,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.3.0</string>
+            <string>3.4.13</string>
             <key>CFBundleVersion</key>
-            <string>36</string>
+            <string>53</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -2774,6 +2774,7 @@ jobs:
           IOS_PHONEREMINDERSTORE_EOF
           cat > iPhoneApp/PhoneSentryMonitor.swift <<'IOS_PHONESENTRYMONITOR_EOF'
           import Foundation
+          import SwiftUI
           import UserNotifications
 
           /// 安全预警强提醒。
@@ -3044,162 +3045,14 @@ jobs:
               var body: some View {
                   NavigationStack {
                       Form {
-                          Section {
-                              TextField("http://地址:8890 或 https://公网地址", text: $urlText)
-                                  .keyboardType(.URL)
-                                  .textInputAutocapitalization(.never)
-                                  .autocorrectionDisabled()
-                                  .accessibilityIdentifier("nas_url")
-                              Button("测试连接") { Task { await testConnection() } }
-                                  .disabled(cleaned.isEmpty)
-                              if !testResult.isEmpty {
-                                  Text(testResult).font(.footnote).foregroundColor(.secondary)
-                              }
-                          } header: {
-                              Text("车况地址")
-                          } footer: {
-                              Text("输入后自动保存并同步到手表。地址只存在本机，不显示、不外传。")
-                          }
-
-                          Section {
-                              TextField("车控令牌", text: $controlToken)
-                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
-                          } header: {
-                              Text("车控令牌")
-                          } footer: {
-                              Text("手表直连更新服务控车用的令牌，需与服务端 control_token 一致。车控不经过手机。")
-                          }
-
-                          Section {
-                              NavigationLink {
-                                  PhoneRemindersView()
-                              } label: {
-                                  HStack {
-                                      Label("智能提醒", systemImage: "bell.badge.fill")
-                                      Spacer()
-                                      Text(reminders.active.isEmpty ? "车况良好" : "\(reminders.active.count) 条待处理")
-                                          .font(.caption).foregroundColor(.secondary)
-                                  }
-                              }
-                              NavigationLink {
-                                  PhoneSafetyAlertsView()
-                              } label: {
-                                  HStack {
-                                      Label("安全预警记录", systemImage: "shield.fill")
-                                      Spacer()
-                                      Text(sentryEvents.isEmpty ? "无预警" : "\(sentryEvents.count) 条")
-                                          .font(.caption).foregroundColor(.secondary)
-                                  }
-                              }
-                              Toggle("允许通知提醒", isOn: Binding(
-                                  get: { reminders.notificationsEnabled },
-                                  set: { _ in reminders.requestNotifications() }
-                              ))
-                          } header: {
-                              Text("智能提醒")
-                          } footer: {
-                              Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
-                          }
-
-                          Section {
-                              Toggle("周期哨兵", isOn: $sentryEnabled)
-                              Picker("方式", selection: $sentryMode) {
-                                  Text("每隔几小时").tag("interval")
-                                  Text("固定时段").tag("window")
-                              }
-                              if sentryMode == "interval" {
-                                  Stepper(value: $sentryIntervalHours, in: 1...72) {
-                                      HStack { Text("每隔"); Spacer()
-                                          Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary) }
-                                  }
-                                  Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
-                                      HStack { Text("持续"); Spacer()
-                                          Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
-                                  }
-                              } else {
-                                  Stepper(value: $sentryStart, in: 0...23) {
-                                      Text("开启时间 \(sentryStart):00")
-                                  }
-                                  Stepper(value: $sentryEnd, in: 0...23) {
-                                      Text("结束时间 \(sentryEnd):00")
-                                  }
-                                  Toggle("时段外自动关闭", isOn: $sentryAutoOff)
-                              }
-                              Button("保存哨兵设置") { Task { await saveSentrySchedule() } }
-                              if !scheduleStatus.isEmpty {
-                                  Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
-                              }
-                          } header: {
-                              Text("周期哨兵")
-                          } footer: {
-                              Text("由更新服务执行，不依赖手机。车辆静止时，每隔设定小时自动开启哨兵，持续到时后关闭。")
-                          }
-
-                          Section {
-                              VStack(alignment: .leading, spacing: 6) {
-                                  HStack {
-                                      Text("充电上限").foregroundColor(.primary)
-                                      Spacer()
-                                      Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
-                                  }
-                                  Slider(value: Binding(
-                                      get: { Double(chargeLimit) },
-                                      set: { chargeLimit = Int($0) }
-                                  ), in: 50...100, step: 5)
-                                  Button("保存充电上限") {
-                                      PhoneControl.shared.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
-                                  }
-                              }
-                              NavigationLink {
-                                  ChargeSettingsDetailView(chargeLimit: $chargeLimit)
-                              } label: {
-                                  Label("预约充电与更多", systemImage: "clock.fill")
-                              }
-                          } header: {
-                              Text("充电设置")
-                          } footer: {
-                              Text("充电上限下发给车辆，50–100% 每 5% 一档。预约充电状态从车况读取，设置请在小鹏汽车 App 完成。")
-                          }
-
-                          Section {
-                              Picker("车型", selection: $carModelId) {
-                                  ForEach(CarModels.all) { m in Text(m.name).tag(m.id) }
-                              }
-                          } header: {
-                              Text("车型")
-                          }
-
-                          Section {
-                              NavigationLink {
-                                  PhoneSkinGalleryView()
-                              } label: {
-                                  HStack(spacing: 12) {
-                                      if let ui = PhoneCarAssets.image(for: skinId) {
-                                          Image(uiImage: ui).resizable().scaledToFit().frame(width: 70, height: 40)
-                                      } else {
-                                          Image(systemName: "car.fill").font(.system(size: 32)).foregroundColor(.accentColor)
-                                      }
-                                      VStack(alignment: .leading, spacing: 2) {
-                                          Text("车机皮肤").foregroundColor(.primary)
-                                          Text(CarSkins.find(skinId).name).font(.caption).foregroundColor(.secondary)
-                                      }
-                                      Spacer()
-                                      Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-                                  }
-                                  .padding(.vertical, 4)
-                              }
-                          } header: {
-                              Text("车机皮肤")
-                          } footer: {
-                              Text("进页面看 3D 大车模，点选皮肤实时换车漆。")
-                          }
-
-                          Section {
-                              NavigationLink { ActionLogView() } label: { Label("操作日志", systemImage: "list.bullet.rectangle") }
-                              NavigationLink { PhoneAboutView() } label: { Label("关于与帮助", systemImage: "info.circle") }
-                          } header: {
-                              Text("更多")
-                          }
+                          addressSection
+                          tokenSection
+                          remindersSection
+                          sentrySection
+                          chargeSection
+                          modelSection
+                          skinSection
+                          moreSection
                       }
                       .navigationTitle("设置")
                       .onAppear {
@@ -3232,6 +3085,186 @@ jobs:
                           link.skinId = newValue
                           link.syncToWatch()
                       }
+                  }
+              }
+
+              private var addressSection: some View {
+                  Section {
+                      TextField("http://地址:8890 或 https://公网地址", text: $urlText)
+                          .keyboardType(.URL)
+                          .textInputAutocapitalization(.never)
+                          .autocorrectionDisabled()
+                          .accessibilityIdentifier("nas_url")
+                      Button("测试连接") { Task { await testConnection() } }
+                          .disabled(cleaned.isEmpty)
+                      if !testResult.isEmpty {
+                          Text(testResult).font(.footnote).foregroundColor(.secondary)
+                      }
+                  } header: {
+                      Text("车况地址")
+                  } footer: {
+                      Text("输入后自动保存并同步到手表。地址只存在本机，不显示、不外传。")
+                  }
+
+              }
+
+              private var tokenSection: some View {
+                  Section {
+                      TextField("车控令牌", text: $controlToken)
+                          .textInputAutocapitalization(.never).autocorrectionDisabled()
+                  } header: {
+                      Text("车控令牌")
+                  } footer: {
+                      Text("手表直连更新服务控车用的令牌，需与服务端 control_token 一致。车控不经过手机。")
+                  }
+
+              }
+
+              private var remindersSection: some View {
+                  Section {
+                      NavigationLink {
+                          PhoneRemindersView()
+                      } label: {
+                          HStack {
+                              Label("智能提醒", systemImage: "bell.badge.fill")
+                              Spacer()
+                              Text(reminders.active.isEmpty ? "车况良好" : "\(reminders.active.count) 条待处理")
+                                  .font(.caption).foregroundColor(.secondary)
+                          }
+                      }
+                      NavigationLink {
+                          PhoneSafetyAlertsView()
+                      } label: {
+                          HStack {
+                              Label("安全预警记录", systemImage: "shield.fill")
+                              Spacer()
+                              Text(sentryEvents.isEmpty ? "无预警" : "\(sentryEvents.count) 条")
+                                  .font(.caption).foregroundColor(.secondary)
+                          }
+                      }
+                      Toggle("允许通知提醒", isOn: Binding(
+                          get: { reminders.notificationsEnabled },
+                          set: { _ in reminders.requestNotifications() }
+                      ))
+                  } header: {
+                      Text("智能提醒")
+                  } footer: {
+                      Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
+                  }
+
+              }
+
+              private var sentrySection: some View {
+                  Section {
+                      Toggle("周期哨兵", isOn: $sentryEnabled)
+                      Picker("方式", selection: $sentryMode) {
+                          Text("每隔几小时").tag("interval")
+                          Text("固定时段").tag("window")
+                      }
+                      if sentryMode == "interval" {
+                          Stepper(value: $sentryIntervalHours, in: 1...72) {
+                              HStack { Text("每隔"); Spacer()
+                                  Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary) }
+                          }
+                          Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
+                              HStack { Text("持续"); Spacer()
+                                  Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
+                          }
+                      } else {
+                          Stepper(value: $sentryStart, in: 0...23) {
+                              Text("开启时间 \(sentryStart):00")
+                          }
+                          Stepper(value: $sentryEnd, in: 0...23) {
+                              Text("结束时间 \(sentryEnd):00")
+                          }
+                          Toggle("时段外自动关闭", isOn: $sentryAutoOff)
+                      }
+                      Button("保存哨兵设置") { Task { await saveSentrySchedule() } }
+                      if !scheduleStatus.isEmpty {
+                          Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
+                      }
+                  } header: {
+                      Text("周期哨兵")
+                  } footer: {
+                      Text("由更新服务执行，不依赖手机。车辆静止时，每隔设定小时自动开启哨兵，持续到时后关闭。")
+                  }
+
+              }
+
+              private var chargeSection: some View {
+                  Section {
+                      VStack(alignment: .leading, spacing: 6) {
+                          HStack {
+                              Text("充电上限").foregroundColor(.primary)
+                              Spacer()
+                              Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
+                          }
+                          Slider(value: Binding(
+                              get: { Double(chargeLimit) },
+                              set: { chargeLimit = Int($0) }
+                          ), in: 50...100, step: 5)
+                          Button("保存充电上限") {
+                              PhoneControl.shared.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
+                          }
+                      }
+                      NavigationLink {
+                          ChargeSettingsDetailView(chargeLimit: $chargeLimit)
+                      } label: {
+                          Label("预约充电与更多", systemImage: "clock.fill")
+                      }
+                  } header: {
+                      Text("充电设置")
+                  } footer: {
+                      Text("充电上限下发给车辆，50–100% 每 5% 一档。预约充电状态从车况读取，设置请在小鹏汽车 App 完成。")
+                  }
+
+              }
+
+              private var modelSection: some View {
+                  Section {
+                      Picker("车型", selection: $carModelId) {
+                          ForEach(CarModels.all) { m in Text(m.name).tag(m.id) }
+                      }
+                  } header: {
+                      Text("车型")
+                  }
+
+              }
+
+              private var skinSection: some View {
+                  Section {
+                      NavigationLink {
+                          PhoneSkinGalleryView()
+                      } label: {
+                          HStack(spacing: 12) {
+                              if let ui = PhoneCarAssets.image(for: skinId) {
+                                  Image(uiImage: ui).resizable().scaledToFit().frame(width: 70, height: 40)
+                              } else {
+                                  Image(systemName: "car.fill").font(.system(size: 32)).foregroundColor(.accentColor)
+                              }
+                              VStack(alignment: .leading, spacing: 2) {
+                                  Text("车机皮肤").foregroundColor(.primary)
+                                  Text(CarSkins.find(skinId).name).font(.caption).foregroundColor(.secondary)
+                              }
+                              Spacer()
+                              Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+                          }
+                          .padding(.vertical, 4)
+                      }
+                  } header: {
+                      Text("车机皮肤")
+                  } footer: {
+                      Text("进页面看 3D 大车模，点选皮肤实时换车漆。")
+                  }
+
+              }
+
+              private var moreSection: some View {
+                  Section {
+                      NavigationLink { ActionLogView() } label: { Label("操作日志", systemImage: "list.bullet.rectangle") }
+                      NavigationLink { PhoneAboutView() } label: { Label("关于与帮助", systemImage: "info.circle") }
+                  } header: {
+                      Text("更多")
                   }
               }
 
@@ -3320,7 +3353,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.12").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.13").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -6510,7 +6543,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.12").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.13").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -7525,12 +7558,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.12.ipa Payload
-          ls -lh M03Watch-v3.4.12.ipa
+          zip -q -r M03Watch-v3.4.13.ipa Payload
+          ls -lh M03Watch-v3.4.13.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.12-IPA
-          path: M03Watch-v3.4.12.ipa
+          name: M03Watch-v3.4.13-IPA
+          path: M03Watch-v3.4.13.ipa
           retention-days: 30
