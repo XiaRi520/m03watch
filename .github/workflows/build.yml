@@ -6254,8 +6254,8 @@ jobs:
 
               private func showToast(_ text: String) {
                   toastText = text
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                      self?.toastText = ""
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                      self.toastText = ""
                   }
               }
 
@@ -6942,10 +6942,11 @@ jobs:
                   // 本月里程 / 日均里程：本月零点前最后一条为基线，最新一条为终点
                   let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: Date()))?.timeIntervalSince1970
                       ?? startOfToday
-                  if let ms = monthStart, let last = arr.last, last.t >= ms {
+                  let ms = monthStart
+                  if let last = arr.last, last.t >= ms {
                       let base = (arr.last { $0.t < ms })?.odo ?? arr.first?.odo ?? last.odo
                       st.monthKm = max(0, last.odo - base)
-                      let day = max(1, cal.dateComponents([.day], from: ms, to: Date()).day ?? 1)
+                      let day = max(1, cal.dateComponents([.day], from: Date(timeIntervalSince1970: ms), to: Date()).day ?? 1)
                       st.avgDayKm = st.monthKm / day
                   }
 
