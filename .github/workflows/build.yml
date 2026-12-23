@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.16"
-              CURRENT_PROJECT_VERSION: "56"
+              MARKETING_VERSION: "3.4.18"
+              CURRENT_PROJECT_VERSION: "58"
           targets:
             M03Watch:
               type: application
@@ -58,6 +58,17 @@ jobs:
               sources:
                 - iPhoneApp
               resources:
+                - path: iPhoneApp/Resources/off_door.png
+                - path: iPhoneApp/Resources/off_window.png
+                - path: iPhoneApp/Resources/off_trunk.png
+                - path: iPhoneApp/Resources/off_horn.png
+                - path: iPhoneApp/Resources/off_flash.png
+                - path: iPhoneApp/Resources/off_ac.png
+                - path: iPhoneApp/Resources/off_sentry.png
+                - path: iPhoneApp/Resources/port_dark.png
+                - path: iPhoneApp/Resources/off_guard.png
+                - path: iPhoneApp/Resources/bell.png
+                - path: iPhoneApp/Resources/charge.png
                 - path: iPhoneApp/Resources/car3d-official.html
                 - path: iPhoneApp/Resources/car3d.html
                 - path: iPhoneApp/Resources/car3d.js
@@ -98,9 +109,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.16</string>
+            <string>3.4.18</string>
             <key>CFBundleVersion</key>
-            <string>56</string>
+            <string>58</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -126,9 +137,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.16</string>
+            <string>3.4.18</string>
             <key>CFBundleVersion</key>
-            <string>56</string>
+            <string>58</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -261,28 +272,58 @@ jobs:
           cat > iPhoneApp/CarModels.swift <<'IOS_CARMODELS_EOF'
           import Foundation
 
-          /// 车型选项（官方命名）。选车型会自动带出电池容量，用于电耗统计
+          /// 车型选项（官方命名 + 官方参数）。选车型会自动带出电池容量，用于电耗统计
           struct CarModelOption: Identifiable, Hashable {
               let id: String          // 下发到手表的标识
               let name: String        // iPhone 选择项显示
               let watchTitle: String  // 手表标题显示（短）
               let capacity: Double    // 电池容量 kWh
-              let nominalRange: Int   // 标称满电续航 km（统计页据此显示）
+              let nominalRange: Int   // 标称满电续航 km（CLTC，统计页据此显示）
           }
 
           enum CarModels {
+              /// 覆盖 24 / 25 / 26 款及商务版全部官方配置；保留旧 id 确保已选车型不失效
               static let all: [CarModelOption] = [
+                  // 2024 款
                   CarModelOption(id: "m03_24_515", name: "24款 MONA M03 515长续航版",
-                                 watchTitle: "24款 M03 长续航", capacity: 51.8, nominalRange: 505),
+                                 watchTitle: "24款 M03 515", capacity: 51.8, nominalRange: 515),
+                  CarModelOption(id: "m03_24_620", name: "24款 MONA M03 620超长续航版",
+                                 watchTitle: "24款 M03 620", capacity: 62.2, nominalRange: 620),
+                  // 2025 款
+                  CarModelOption(id: "m03_25_515plus", name: "25款 MONA M03 515长续航Plus",
+                                 watchTitle: "25款 M03 515Plus", capacity: 51.8, nominalRange: 515),
+                  CarModelOption(id: "m03_25_620plus", name: "25款 MONA M03 620超长续航Plus",
+                                 watchTitle: "25款 M03 620Plus", capacity: 62.2, nominalRange: 620),
+                  CarModelOption(id: "m03_25_502max", name: "25款 MONA M03 502长续航Max",
+                                 watchTitle: "25款 M03 502Max", capacity: 51.8, nominalRange: 502),
+                  CarModelOption(id: "m03_25_600max", name: "25款 MONA M03 600超长续航Max",
+                                 watchTitle: "25款 M03 600Max", capacity: 62.2, nominalRange: 600),
+                  // 2026 款
                   CarModelOption(id: "m03_26_540", name: "26款 MONA M03 540长续航Plus",
-                                 watchTitle: "26款 M03 长续航Plus", capacity: 51.8, nominalRange: 530),
+                                 watchTitle: "26款 M03 540Plus", capacity: 51.8, nominalRange: 540),
+                  CarModelOption(id: "m03_26_640plus", name: "26款 MONA M03 640超长续航Plus",
+                                 watchTitle: "26款 M03 640Plus", capacity: 62.2, nominalRange: 640),
                   CarModelOption(id: "m03_26_510max", name: "26款 MONA M03 510长续航Max",
-                                 watchTitle: "26款 M03 长续航Max", capacity: 51.8, nominalRange: 500),
+                                 watchTitle: "26款 M03 510Max", capacity: 51.8, nominalRange: 510),
+                  CarModelOption(id: "m03_26_610max", name: "26款 MONA M03 610超长续航Max",
+                                 watchTitle: "26款 M03 610Max", capacity: 61.6, nominalRange: 610),
+                  CarModelOption(id: "m03_26_510ultrase", name: "26款 MONA M03 510长续航Ultra SE",
+                                 watchTitle: "26款 M03 510Ultra", capacity: 51.8, nominalRange: 510),
+                  CarModelOption(id: "m03_26_610ultrase", name: "26款 MONA M03 610超长续航Ultra SE",
+                                 watchTitle: "26款 M03 610Ultra", capacity: 61.6, nominalRange: 610),
+                  // 商务版
+                  CarModelOption(id: "m03_biz_515", name: "M03 长续航商务版",
+                                 watchTitle: "M03 商务 515", capacity: 51.8, nominalRange: 515),
+                  CarModelOption(id: "m03_biz_620", name: "M03 超长续航商务版",
+                                 watchTitle: "M03 商务 620", capacity: 62.2, nominalRange: 620),
               ]
 
               static let `default` = all[0]
 
               static func find(_ id: String) -> CarModelOption? { all.first { $0.id == id } }
+
+              /// 拉花皮肤 id：3D 车模需要开启官方拉花贴图层
+              static func isLivery(_ skinId: String) -> Bool { skinId.hasPrefix("txt_") }
 
               /// 车控动作 key -> 中文名（用于日志与回执）
               static func label(for key: String) -> String {
@@ -374,35 +415,62 @@ jobs:
                   all.first { $0.id == id } ?? all[0]
               }
 
-              /// 车漆色（0-1 RGB）：首页真 3D 与换肤页共用，保证同一皮肤两处颜色一致
+              /// 车漆色（0-1 RGB）：首页真 3D 与换肤页唯一数据源，保证同一皮肤两处颜色一致。
+              /// 取值贴近各皮肤卡片实车颜色，避免 PBR 清漆下整体发暗或偏色。
               static func paintColor(for id: String) -> (Double, Double, Double) {
                   switch id {
-                  case "white": return (0.88, 0.90, 0.92)
-                  case "black": return (0.10, 0.11, 0.13)
-                  case "blue": return (0.16, 0.36, 0.72)
-                  case "red": return (0.72, 0.14, 0.14)
-                  case "green": return (0.16, 0.42, 0.30)
-                  case "gold": return (0.78, 0.66, 0.38)
-                  case "blackknight": return (0.08, 0.09, 0.11)
-                  case "chrome", "alexsilver", "txt_m03_silver": return (0.72, 0.75, 0.80)
-                  case "nadogray", "asagray", "volcanogray", "txt_xpeng_gray": return (0.42, 0.44, 0.47)
-                  case "khakigreen", "txt_awd_green": return (0.42, 0.46, 0.32)
-                  case "glacierblue", "porcelainblue", "txt_m03_porce": return (0.46, 0.60, 0.72)
-                  case "mirroskpink", "iceberry": return (0.76, 0.60, 0.64)
-                  case "pepperwhite", "txt_620_white": return (0.82, 0.80, 0.76)
-                  case "sandyellow": return (0.70, 0.62, 0.40)
-                  case "lavendergray": return (0.56, 0.53, 0.64)
-                  case "txt_m03_black", "txt_max_vol": return (0.18, 0.20, 0.25)
-                  case "txt_elec_blue": return (0.38, 0.58, 0.72)
-                  case "grad_sky", "grad_iceblue", "grad_turquoise": return (0.38, 0.68, 0.86)
-                  case "grad_sakura", "grad_rosegold", "grad_peach": return (0.84, 0.58, 0.62)
-                  case "grad_mint", "grad_lime": return (0.48, 0.78, 0.60)
-                  case "grad_champagne", "grad_lemon": return (0.84, 0.76, 0.42)
-                  case "grad_aurora", "grad_violet", "grad_lavender": return (0.52, 0.54, 0.80)
-                  case "grad_coral": return (0.86, 0.48, 0.36)
+                  case "white": return (0.93, 0.94, 0.96)
+                  case "black": return (0.16, 0.17, 0.19)
+                  case "blue": return (0.20, 0.45, 0.86)
+                  case "red": return (0.86, 0.18, 0.18)
+                  case "green": return (0.18, 0.52, 0.36)
+                  case "gold": return (0.88, 0.74, 0.42)
+                  case "blackknight": return (0.13, 0.14, 0.16)
+                  case "chrome": return (0.84, 0.87, 0.91)
+                  case "alexsilver": return (0.78, 0.81, 0.86)
+                  case "nadogray": return (0.58, 0.60, 0.63)
+                  case "asagray": return (0.70, 0.72, 0.74)
+                  case "volcanogray": return (0.48, 0.46, 0.54)
+                  case "khakigreen": return (0.52, 0.57, 0.42)
+                  case "glacierblue": return (0.62, 0.80, 0.90)
+                  case "porcelainblue": return (0.52, 0.68, 0.84)
+                  case "mirroskpink": return (0.92, 0.70, 0.76)
+                  case "iceberry": return (0.86, 0.68, 0.74)
+                  case "pepperwhite": return (0.90, 0.88, 0.84)
+                  case "sandyellow": return (0.82, 0.72, 0.48)
+                  case "lavendergray": return (0.66, 0.62, 0.74)
+                  // 英文拉花皮肤底色（配合 3D 车模拉花贴图层）
+                  case "txt_m03_silver": return (0.80, 0.83, 0.87)
+                  case "txt_xpeng_gray": return (0.56, 0.58, 0.61)
+                  case "txt_620_white": return (0.92, 0.90, 0.86)
+                  case "txt_awd_green": return (0.50, 0.55, 0.40)
+                  case "txt_m03_porce": return (0.56, 0.72, 0.86)
+                  case "txt_elec_blue": return (0.48, 0.70, 0.82)
+                  case "txt_m03_black": return (0.24, 0.26, 0.30)
+                  case "txt_max_vol": return (0.50, 0.46, 0.56)
+                  // 明亮渐变取主色
+                  case "grad_sky", "grad_iceblue", "grad_turquoise": return (0.48, 0.78, 0.94)
+                  case "grad_sakura", "grad_rosegold", "grad_peach": return (0.94, 0.66, 0.72)
+                  case "grad_mint", "grad_lime": return (0.58, 0.88, 0.68)
+                  case "grad_champagne", "grad_lemon": return (0.94, 0.84, 0.50)
+                  case "grad_aurora", "grad_violet", "grad_lavender": return (0.62, 0.64, 0.90)
+                  case "grad_coral": return (0.98, 0.56, 0.40)
                   default:
                       let a = find(id).accent
                       return (a.0, a.1, a.2)
+                  }
+              }
+
+              /// 英文拉花文字（3D 车模车身贴图上显示，与皮肤卡片一致）
+              static func liveryText(for id: String) -> String {
+                  switch id {
+                  case "txt_m03_black", "txt_m03_silver", "txt_m03_porce": return "M03"
+                  case "txt_xpeng_gray": return "XPENG"
+                  case "txt_620_white": return "620"
+                  case "txt_awd_green": return "AWD"
+                  case "txt_elec_blue": return "ELECTRIC"
+                  case "txt_max_vol": return "MAX"
+                  default: return ""
                   }
               }
           }
@@ -516,7 +584,7 @@ jobs:
                   "doorFL": false, "doorFR": false, "doorRL": false, "doorRR": false,
                   "hood": false, "trunk": false,
               ]
-              @State private var lights: [String: Bool] = ["head": false, "tail": false]
+              @State private var lights: [String: Bool] = ["head": true, "tail": true]
               @State private var view: String = "front34"
               @Environment(\.dismiss) private var dismiss
 
@@ -532,6 +600,8 @@ jobs:
                       // 官方车模占满
                       Car3DView(
                           carColor: CarSkins.paintColor(for: skin.skinId),
+                          livery: CarModels.isLivery(skin.skinId),
+                          liveryText: CarSkins.liveryText(for: skin.skinId),
                           ready: $ready,
                           parts: parts,
                           lights: lights,
@@ -565,10 +635,12 @@ jobs:
                                           .font(.system(size: 12, weight: .semibold, design: .rounded))
                                           .foregroundColor(.secondary)
                                       HStack(spacing: 3) {
-                                          Image(systemName: "lock.fill").font(.system(size: 10))
-                                          Text("已锁").font(.system(size: 11))
+                                          Image(systemName: (model.status?.doorLocked ?? true) ? "lock.fill" : "lock.open.fill")
+                                              .font(.system(size: 10))
+                                          Text((model.status?.doorLocked ?? true) ? "已上锁" : "未上锁")
+                                              .font(.system(size: 11))
                                       }
-                                      .foregroundColor(PhoneTheme.green)
+                                      .foregroundColor((model.status?.doorLocked ?? true) ? PhoneTheme.green : .orange)
                                   }
                               }
                               Spacer()
@@ -1235,6 +1307,7 @@ jobs:
               static let shared = PhoneControl()
 
               @Published var feedback: String?
+              @Published var feedbackOK = true
               @Published var busy = false
 
               private var feedbackWork: DispatchWorkItem?
@@ -1294,6 +1367,7 @@ jobs:
               private func flash(_ msg: String, ok: Bool, stick: Bool = false) {
                   feedbackWork?.cancel()
                   feedback = msg
+                  feedbackOK = ok
                   if !stick {
                       let w = DispatchWorkItem { [weak self] in self?.feedback = nil }
                       feedbackWork = w
@@ -1305,124 +1379,93 @@ jobs:
           cat > iPhoneApp/PhoneControlView.swift <<'IOS_PHONECONTROLVIEW_EOF'
           import SwiftUI
 
-          // iPhone 车控中心：官方钥匙卡片风格。
-          // 开关类合并成一个 toggle（锁/解锁、开/关空调、哨兵开/关），动作类单次触发（闪灯/鸣笛/充电口/后备箱）。
+          // iPhone 车控中心：官方「快捷车控」3 组 8 项有效功能，纯白卡片 + 官方抠图图标。
+          // 仅保留有 MQTT 对应命令的项；无服务端的官方独占入口（解锁启动/钥匙检查/充电地图/远程查看/能耗/行程）一律不出现。
           struct PhoneControlView: View {
               @ObservedObject var model = PhoneCarModel.shared
               @ObservedObject var control = PhoneControl.shared
               @State private var acOn = false
               @State private var sentryOn = false
-              @State private var edgePulse = false
+              @State private var trunkOpen = false
+              @State private var chargePortOpen = false
+              @State private var selectedTab = 0
 
-              private let cols = [GridItem(.flexible()), GridItem(.flexible())]
+              private let cols3 = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+              private let cols2 = [GridItem(.flexible()), GridItem(.flexible())]
 
               var body: some View {
                   ZStack(alignment: .bottom) {
-                      ScrollView {
-                          VStack(spacing: 20) {
-                              // 顶部状态条：锁车状态 + 电量
-                              HStack {
-                                  VStack(alignment: .leading, spacing: 3) {
-                                      Text(model.status?.doorLocked == true ? "车门已锁" : "车门未锁")
-                                          .font(.title3.bold()).foregroundColor(PhoneTheme.ink)
-                                      Text(model.status?.soc.map { "电量 \($0)%" } ?? "车况同步中")
-                                          .font(.caption).foregroundColor(.secondary)
-                                  }
-                                  Spacer()
-                                  Image(systemName: model.status?.doorLocked == true ? "lock.fill" : "lock.open.fill")
-                                      .font(.system(size: 22)).foregroundColor(PhoneTheme.ink.opacity(0.7))
+                      ScrollView(.vertical, showsIndicators: false) {
+                          VStack(spacing: 0) {
+                              // 顶部分组标签 + 弹簧下划线
+                              HStack(spacing: 20) {
+                                  controlTab("快捷车控", index: 0)
+                                  controlTab("停车寻车", index: 1)
+                                  controlTab("更多车控", index: 2)
+                                  Spacer(minLength: 0)
                               }
-                              .padding(.horizontal, 4)
+                              .padding(.horizontal, 18)
+                              .frame(height: 46)
+                              .background(PhoneTheme.card)
+                              .overlay(Rectangle().fill(PhoneTheme.border).frame(height: 1), alignment: .bottom)
 
-                              // 主操作：锁车 / 解锁（单一大按钮，随状态切换）
-                              Button {
-                                  let willLock = !(model.status?.doorLocked ?? false)
-                                  control.send(willLock ? "lock" : "unlock", label: willLock ? "锁车" : "解锁")
-                              } label: {
-                                  HStack(spacing: 10) {
-                                      Image(systemName: model.status?.doorLocked == true ? "lock.open.fill" : "lock.fill")
-                                          .font(.system(size: 22, weight: .semibold))
-                                      Text(model.status?.doorLocked == true ? "解锁车辆" : "锁止车辆")
-                                          .font(.headline.weight(.semibold))
+                              VStack(alignment: .leading, spacing: 16) {
+                                  VStack(alignment: .leading, spacing: 10) {
+                                      groupTitle("快捷车控")
+                                      LazyVGrid(columns: cols3, spacing: 12) {
+                                          controlTile("off_door", "门锁", isOn: model.status?.doorLocked ?? false) { next in
+                                              control.send(next ? "lock" : "unlock", label: next ? "锁车" : "解锁")
+                                          }
+                                          controlTile("off_window", "车窗", isOn: !(model.status?.windowsClosed ?? true)) { next in
+                                              control.send(next ? "windowOpen" : "windowClose", label: next ? "开窗" : "关窗")
+                                          }
+                                          controlTile("off_trunk", "后备箱", isOn: trunkOpen) { next in
+                                              trunkOpen = next
+                                              control.send(next ? "trunk" : "trunkClose", label: next ? "开后备箱" : "关后备箱")
+                                          }
+                                      }
                                   }
-                                  .frame(maxWidth: .infinity)
-                                  .frame(height: 60)
-                                  .background(PhoneTheme.ink)
-                                  .foregroundColor(.white)
-                                  .clipShape(RoundedRectangle(cornerRadius: 16))
-                              }
-                              .buttonStyle(.plain)
 
-                              // 开关类：空调 / 哨兵（合并 on-off 为一个 toggle 卡片）
-                              VStack(alignment: .leading, spacing: 10) {
-                                  Text("快捷开关").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                                      .padding(.leading, 4)
-                                  LazyVGrid(columns: cols, spacing: 12) {
-                                      toggleCard(
-                                          title: "空调", isOn: acOn,
-                                          onIcon: "snowflake", offIcon: "snowflake",
-                                          change: { next in
+                                  VStack(alignment: .leading, spacing: 10) {
+                                      groupTitle("停车寻车")
+                                      LazyVGrid(columns: cols2, spacing: 12) {
+                                          controlAction("off_horn", "鸣笛") { control.send("honk", label: "鸣笛") }
+                                          controlAction("off_flash", "闪灯") { control.send("flash", label: "闪灯") }
+                                      }
+                                  }
+
+                                  VStack(alignment: .leading, spacing: 10) {
+                                      groupTitle("更多车控")
+                                      LazyVGrid(columns: cols3, spacing: 12) {
+                                          controlTile("off_ac", "空调开关", isOn: acOn) { next in
                                               acOn = next
                                               control.send(next ? "acOn" : "acOff", label: next ? "开空调" : "关空调")
                                           }
-                                      )
-                                      toggleCard(
-                                          title: "哨兵模式", isOn: model.status?.sentryOn ?? sentryOn,
-                                          onIcon: "eye.fill", offIcon: "eye.slash.fill",
-                                          change: { next in control.send(next ? "sentryOn" : "sentryOff", label: next ? "开哨兵" : "关哨兵") }
-                                      )
+                                          controlTile("off_sentry", "哨兵模式", isOn: model.status?.sentryOn ?? sentryOn) { next in
+                                              sentryOn = next
+                                              control.send(next ? "sentryOn" : "sentryOff", label: next ? "开哨兵" : "关哨兵")
+                                          }
+                                          controlTile("port_dark", "充电口", isOn: chargePortOpen) { next in
+                                              chargePortOpen = next
+                                              control.send(next ? "chargePort" : "chargePortClose", label: next ? "开充电口" : "关充电口")
+                                          }
+                                      }
                                   }
-                              }
 
-                              // 动作类：单次触发（覆盖官方全部车控命令）
-                              VStack(alignment: .leading, spacing: 10) {
-                                  Text("车辆控制").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                                      .padding(.leading, 4)
-                                  LazyVGrid(columns: cols, spacing: 12) {
-                                      actionCard("闪灯寻车", "bolt.fill") { control.send("flash", label: "闪灯") }
-                                      actionCard("鸣笛", "speaker.wave.2.fill") { control.send("honk", label: "鸣笛") }
-                                      actionCard("车窗通风", "rectangle.expand.vertical") { control.send("windowOpen", label: "开窗通风") }
-                                      actionCard("关闭车窗", "rectangle.compress.vertical") { control.send("windowClose", label: "关窗") }
-                                      actionCard("开后备箱", "car.rear.fill") { control.send("trunk", label: "开后备箱") }
-                                      actionCard("关后备箱", "car.rear") { control.send("trunkClose", label: "关后备箱") }
-                                      actionCard("开充电口", "ev.charger.fill") { control.send("chargePort", label: "开充电口") }
-                                      actionCard("关充电口", "ev.charger") { control.send("chargePortClose", label: "关充电口") }
-                                  }
+                                  Text("车控指令由更新服务下发至车辆，请稍候观察车辆响应")
+                                      .font(.system(size: 11))
+                                      .foregroundColor(.secondary)
+                                      .multilineTextAlignment(.center)
+                                      .frame(maxWidth: .infinity)
+                                      .padding(.top, 4)
                               }
-
-                              // 充电控制
-                              VStack(alignment: .leading, spacing: 10) {
-                                  Text("充电控制").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                                      .padding(.leading, 4)
-                                  LazyVGrid(columns: cols, spacing: 12) {
-                                      actionCard("开始充电", "bolt.fill") { control.send("startCharge", label: "开始充电") }
-                                      actionCard("停止充电", "bolt.slash.fill") { control.send("stopCharge", label: "停止充电") }
-                                      actionCard("电池预热", "flame.fill") { control.send("batteryWarmOn", label: "开电池预热") }
-                                      actionCard("停止预热", "flame") { control.send("batteryWarmOff", label: "关电池预热") }
-                                  }
-                              }
-
-                              // 舒适与应急
-                              VStack(alignment: .leading, spacing: 10) {
-                                  Text("舒适与应急").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-                                      .padding(.leading, 4)
-                                  LazyVGrid(columns: cols, spacing: 12) {
-                                      actionCard("开除霜", "wind.snow") { control.send("defrostOn", label: "开除霜") }
-                                      actionCard("关除霜", "wind.snow") { control.send("defrostOff", label: "关除霜") }
-                                      actionCard("应急供电", "plug.fill") { control.send("powerOn", label: "开应急供电") }
-                                      actionCard("关闭供电", "plug") { control.send("powerOff", label: "关应急供电") }
-                                  }
-                              }
-
-                              Text("车控指令经更新服务下发到车辆，请稍候观察车辆响应。")
-                                  .font(.caption2).foregroundColor(.secondary)
-                                  .multilineTextAlignment(.center).padding(.top, 4)
+                              .padding(.horizontal, 16)
+                              .padding(.top, 14)
+                              .padding(.bottom, 24)
                           }
-                          .padding()
                       }
-                      .background(PhoneTheme.bg)
+                      .background(PhoneTheme.card)
 
-                      // 底部反馈条
                       if let msg = control.feedback {
                           HStack(spacing: 8) {
                               ProgressView().scaleEffect(0.8).opacity(control.busy ? 1 : 0)
@@ -1434,65 +1477,67 @@ jobs:
                           .transition(.move(edge: .bottom).combined(with: .opacity))
                       }
                   }
-                  .navigationTitle("车控")
+                  .navigationTitle("快捷车控")
                   .navigationBarTitleDisplayMode(.inline)
-                  .animation(.easeOut(duration: 0.2), value: control.feedback)
+                  .animation(.spring(response: 0.32, dampingFraction: 0.82), value: control.feedback)
+                  .onAppear { sentryOn = model.status?.sentryOn ?? false }
               }
 
-              private func toggleCard(title: String, isOn: Bool, onIcon: String, offIcon: String,
-                                      change: @escaping (Bool) -> Void) -> some View {
+              private func groupTitle(_ text: String) -> some View {
+                  Text(text).font(.system(size: 14, weight: .medium)).foregroundColor(.secondary)
+                      .padding(.leading, 2)
+              }
+
+              private func controlTab(_ text: String, index: Int) -> some View {
                   Button {
-                      change(!isOn)
+                      withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { selectedTab = index }
                   } label: {
-                      VStack(spacing: 10) {
-                          HStack {
-                              Image(systemName: isOn ? onIcon : offIcon)
-                                  .font(.system(size: 20, weight: .semibold))
-                              Spacer()
-                              // 状态胶囊：开/关放一起，一眼可见
-                              Text(isOn ? "开" : "关")
-                                  .font(.caption2.weight(.bold))
-                                  .padding(.horizontal, 8).padding(.vertical, 3)
-                                  .background(isOn ? PhoneTheme.green.opacity(0.18) : Color.gray.opacity(0.15))
-                                  .foregroundColor(isOn ? PhoneTheme.green : .secondary)
-                                  .clipShape(Capsule())
-                          }
-                          HStack {
-                              Text(title).font(.subheadline.weight(.semibold)).foregroundColor(PhoneTheme.ink)
-                              Spacer()
-                          }
+                      VStack(spacing: 4) {
+                          Text(text)
+                              .font(.system(size: selectedTab == index ? 17 : 14, weight: selectedTab == index ? .bold : .medium))
+                              .foregroundColor(selectedTab == index ? PhoneTheme.ink : .secondary)
+                          Capsule().fill(PhoneTheme.green)
+                              .frame(width: 20, height: 3)
+                              .opacity(selectedTab == index ? 1 : 0)
                       }
-                      .padding(14)
-                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                      .overlay(RoundedRectangle(cornerRadius: 16).stroke(
-                          isOn ? PhoneTheme.green.opacity(edgePulse ? 0.65 : 0.18) : PhoneTheme.border,
-                          lineWidth: isOn ? 1.4 : 1))
-                      .foregroundColor(isOn ? PhoneTheme.green : PhoneTheme.ink.opacity(0.6))
+                      .padding(.top, 8)
                   }
                   .buttonStyle(.plain)
-                  .onAppear {
-                      withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                          edgePulse.toggle()
-                      }
-                  }
               }
 
-              private func actionCard(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-                  Button(action: action) {
-                      HStack(spacing: 10) {
-                          Image(systemName: icon).font(.system(size: 19, weight: .semibold))
-                              .foregroundColor(PhoneTheme.ink.opacity(0.75))
-                          Text(title).font(.subheadline.weight(.semibold)).foregroundColor(PhoneTheme.ink)
-                          Spacer(minLength: 0)
+              private func controlTile(_ icon: String, _ title: String, isOn: Bool,
+                                       change: @escaping (Bool) -> Void) -> some View {
+                  Button { change(!isOn) } label: {
+                      VStack(spacing: 8) {
+                          Image(icon).resizable().scaledToFit().frame(width: 20, height: 20)
+                              .foregroundColor(PhoneTheme.ink.opacity(0.85))
+                          Text(title).font(.system(size: 12.5, weight: .medium)).foregroundColor(.secondary)
                       }
-                      .padding(14)
-                      .frame(height: 56)
-                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                      .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+                      .frame(maxWidth: .infinity)
+                      .frame(height: 92)
+                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 20))
+                      .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
                   }
-                  .buttonStyle(.plain)
+                  .buttonStyle(OfficialTilePressStyle())
+              }
+
+              private func controlAction(_ icon: String, _ title: String,
+                                         action: @escaping () -> Void) -> some View {
+                  Button(action: action) {
+                      VStack(spacing: 8) {
+                          Image(icon).resizable().scaledToFit().frame(width: 20, height: 20)
+                              .foregroundColor(PhoneTheme.ink.opacity(0.85))
+                          Text(title).font(.system(size: 12.5, weight: .medium)).foregroundColor(.secondary)
+                      }
+                      .frame(maxWidth: .infinity)
+                      .frame(height: 92)
+                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 20))
+                      .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
+                  }
+                  .buttonStyle(OfficialTilePressStyle())
               }
           }
+
           IOS_PHONECONTROLVIEW_EOF
           cat > iPhoneApp/PhoneDetailView.swift <<'IOS_PHONEDETAILVIEW_EOF'
           import SwiftUI
@@ -1796,15 +1841,12 @@ jobs:
 
               var body: some View {
                   NavigationStack {
-                      VStack(spacing: 10) {
+                      ScrollView(.vertical, showsIndicators: false) {
+                          VStack(spacing: 10) {
                           // 小鹏官方风格车展台：浅色影棚底 + 巨大续航数字 + 真 3D 车 + 细线状态键
                           ZStack(alignment: .top) {
                               // 浅灰白渐变兜底（3D 画布不透明时会盖住，这里保证加载前的底色一致）
-                              LinearGradient(
-                                  colors: [Color(red: 0.99, green: 0.99, blue: 1.0),
-                                           Color(red: 0.93, green: 0.95, blue: 0.97)],
-                                  startPoint: .top, endPoint: .bottom
-                              )
+                              Color.white
 
                               VStack(spacing: 0) {
                                   // 小鹏官方风格：左上巨大续航数字 + WLTP，右上角电量，门锁状态放其下
@@ -1846,48 +1888,59 @@ jobs:
                                                   .frame(height: 176)
                                           }
                                       }
-                                      Car3DView(carColor: CarSkins.paintColor(for: skin.skinId), ready: $home3DReady)
+                                      Car3DView(carColor: CarSkins.paintColor(for: skin.skinId),
+                                                livery: CarModels.isLivery(skin.skinId),
+                                                liveryText: CarSkins.liveryText(for: skin.skinId), ready: $home3DReady)
                                   }
-                                  .frame(height: 220)
+                                  .frame(height: controlsExpanded ? 150 : 220)
+                                  .animation(.spring(response: 0.36, dampingFraction: 0.82), value: controlsExpanded)
 
-                                  // 官方风格车控：默认 4 个高频键，点「更多」弹性展开全部 8 键
+                                  // 官方风格车控：白色圆角卡片 4 格均分，点「更多」弹性展开全部 8 键
                                   VStack(spacing: 6) {
-                                      HStack(spacing: 6) {
-                                          homeCtrlButton("lock", "门锁", lockValue) {
-                                              let willLock = !(model.status?.doorLocked ?? false)
-                                              control.send(willLock ? "lock" : "unlock", label: willLock ? "锁车" : "解锁")
+                                      VStack(spacing: 0) {
+                                          HStack(spacing: 0) {
+                                              homeCtrlButton("off_door", "门锁", lockValue) {
+                                                  let willLock = !(model.status?.doorLocked ?? false)
+                                                  control.send(willLock ? "lock" : "unlock", label: willLock ? "锁车" : "解锁")
+                                              }
+                                              homeCtrlButton("off_window", "车窗", windowValue) {
+                                                  // 官方协议：开窗为通风（留缝），关窗为全关
+                                                  let willVent = !(model.status?.windowsClosed ?? true)
+                                                  control.send(willVent ? "windowOpen" : "windowClose",
+                                                               label: willVent ? "车窗通风" : "关窗")
+                                              }
+                                              homeCtrlButton("off_trunk", "后备箱", trunkValue) {
+                                                  control.send("trunk", label: "开后备箱")
+                                              }
+                                              homeCtrlButton("port_dark", "充电口", gunValue) {
+                                                  control.send("chargePort", label: "开充电口")
+                                              }
                                           }
-                                          homeCtrlButton("rectangle.on.rectangle", "车窗", windowValue) {
-                                              // 官方协议：开窗为通风（留缝），关窗为全关
-                                              let willVent = !(model.status?.windowsClosed ?? true)
-                                              control.send(willVent ? "windowOpen" : "windowClose",
-                                                           label: willVent ? "车窗通风" : "关窗")
-                                          }
-                                          homeCtrlButton("car", "后备箱", trunkValue) {
-                                              control.send("trunk", label: "开后备箱")
-                                          }
-                                          homeCtrlButton("ev.charger", "充电口", gunValue) {
-                                              control.send("chargePort", label: "开充电口")
-                                          }
-                                      }
 
-                                      if controlsExpanded {
-                                          HStack(spacing: 6) {
-                                              homeCtrlButton("sparkles", "闪灯", "寻车") {
-                                                  control.send("flash", label: "闪灯寻车")
+                                          if controlsExpanded {
+                                              Rectangle().fill(PhoneTheme.border).frame(height: 1)
+                                                  .padding(.horizontal, 12)
+                                              HStack(spacing: 0) {
+                                                  homeCtrlButton("off_flash", "闪灯", "寻车") {
+                                                      control.send("flash", label: "闪灯寻车")
+                                                  }
+                                                  homeCtrlButton("off_horn", "鸣笛", "喇叭") {
+                                                      control.send("honk", label: "鸣笛")
+                                                  }
+                                                  homeCtrlButton("off_ac", "空调", acValue) {
+                                                      control.send("acOn", label: "开空调")
+                                                  }
+                                                  NavigationLink { PhoneSafetyAlertsView() } label: {
+                                                      homeCtrlButtonView("off_guard", "安全预警", sentryValue)
+                                                  }.buttonStyle(.plain)
                                               }
-                                              homeCtrlButton("speaker.wave.2.fill", "鸣笛", "喇叭") {
-                                                  control.send("honk", label: "鸣笛")
-                                              }
-                                              homeCtrlButton("snowflake", "空调", acValue) {
-                                                  control.send("acOn", label: "开空调")
-                                              }
-                                              NavigationLink { PhoneSafetyAlertsView() } label: {
-                                                  homeCtrlButtonView("shield.fill", "安全预警", sentryValue)
-                                              }.buttonStyle(.plain)
+                                              .transition(.move(edge: .top).combined(with: .opacity))
                                           }
-                                          .transition(.move(edge: .top).combined(with: .opacity))
                                       }
+                                      .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+                                      .overlay(RoundedRectangle(cornerRadius: 20)
+                                          .stroke(PhoneTheme.border, lineWidth: 1))
+                                      .clipped()
 
                                       // 展开/收起：带旋转箭头的胶囊按钮
                                       Button {
@@ -1911,9 +1964,9 @@ jobs:
                                   .padding(.horizontal, 12).padding(.bottom, 6)
                               }
                           }
-                          .frame(height: controlsExpanded ? 430 : 372)
+                          .frame(height: controlsExpanded ? 400 : 390)
                           .animation(.spring(response: 0.36, dampingFraction: 0.82), value: controlsExpanded)
-                          .clipShape(RoundedRectangle(cornerRadius: 18))
+                          .clipShape(RoundedRectangle(cornerRadius: 22))
                           .opacity(appeared ? 1 : 0)
                           .offset(y: appeared ? 0 : 12)
                           .animation(.easeOut(duration: 0.45), value: appeared)
@@ -1930,18 +1983,14 @@ jobs:
                                           Spacer(minLength: 0)
                                           HStack(spacing: 4) {
                                               Circle().fill(Color.orange).frame(width: 5, height: 5)
-                                                  .opacity(forecastPulse ? 1 : 0.25)
-                                                  .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: forecastPulse)
                                               Text("建议充电").font(.system(size: 9, weight: .bold)).foregroundColor(.orange)
                                           }
                                           .padding(.horizontal, 8).padding(.vertical, 3)
-                                          .background(Color.orange.opacity(0.14), in: Capsule())
+                                          .background(Color(red: 0.95, green: 0.95, blue: 0.96), in: Capsule())
                                       }
                                       HStack(alignment: .firstTextBaseline, spacing: 4) {
                                           Text("\(fc.days)").font(.system(size: 38, weight: .heavy, design: .rounded))
                                               .foregroundColor(.orange).monospacedDigit()
-                                              .scaleEffect(forecastPulse ? 1.03 : 1)
-                                              .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: forecastPulse)
                                           Text("天后").font(.system(size: 12, weight: .bold)).foregroundColor(.orange)
                                           Text("跌至 100km，请及时充电").font(.system(size: 11.5)).foregroundColor(.secondary)
                                       }
@@ -1967,9 +2016,9 @@ jobs:
                                           .lineLimit(2).padding(.top, 7)
                                   }
                                   .padding(13)
-                                  .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-                                  .overlay(RoundedRectangle(cornerRadius: 16)
-                                      .stroke(PhoneTheme.green.opacity(0.28), lineWidth: 1))
+                                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 20))
+                                  .overlay(RoundedRectangle(cornerRadius: 20)
+                                      .stroke(PhoneTheme.border, lineWidth: 1))
                               }
                               .buttonStyle(.plain)
                               .onAppear { forecastPulse = true }
@@ -2026,8 +2075,8 @@ jobs:
                               .buttonStyle(.plain)
                           }
                           .padding(.horizontal, 12).padding(.vertical, 9)
-                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 14))
-                          .overlay(RoundedRectangle(cornerRadius: 14).stroke(PhoneTheme.border, lineWidth: 1))
+                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 20))
+                          .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
 
                           // 充电融合条：充电时底部一条流动绿光，点进去是官方风格充电动画页
                           NavigationLink { PhoneChargeView() } label: {
@@ -2070,16 +2119,18 @@ jobs:
                           }
                           .buttonStyle(.plain)
 
-                          Spacer(minLength: 0)
                           if let msg = control.feedback {
-                              Text(msg).font(.caption.weight(.medium)).foregroundColor(PhoneTheme.green)
+                              Text(msg).font(.caption.weight(.medium))
+                                  .foregroundColor(control.feedbackOK ? PhoneTheme.green : .orange)
                                   .padding(.horizontal, 14).padding(.vertical, 7)
-                                  .background(PhoneTheme.green.opacity(0.10), in: Capsule())
+                                  .background((control.feedbackOK ? PhoneTheme.green : Color.orange).opacity(0.12), in: Capsule())
                           } else if let err = model.errorText {
                               Text(err).font(.caption).foregroundColor(.secondary).lineLimit(1)
                           }
+                          }
+                          .padding()
+                          .padding(.bottom, 24)
                       }
-                      .padding()
                       .background(PhoneTheme.bg)
                       .navigationTitle("M03")
                       .navigationBarTitleDisplayMode(.inline)
@@ -2109,8 +2160,8 @@ jobs:
                   }
                   .frame(maxWidth: .infinity)
                   .frame(height: 48)
-                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
-                  .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 18))
+                  .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
               }
 
               // 官方风格车控按钮：线性图标 + 状态字 + 标签，点按直接下发车控命令
@@ -2119,21 +2170,20 @@ jobs:
                   Button(action: action) {
                       homeCtrlButtonView(icon, title, value)
                   }
-                  .buttonStyle(.plain)
+                  .buttonStyle(OfficialTilePressStyle())
               }
 
               private func homeCtrlButtonView(_ icon: String, _ title: String, _ value: String) -> some View {
                   VStack(spacing: 3) {
-                      Image(systemName: icon)
-                          .font(.system(size: 18, weight: .regular))
-                          .foregroundColor(PhoneTheme.ink.opacity(0.82))
-                      Text(value).font(.system(size: 10.5, weight: .semibold))
-                          .foregroundColor(PhoneTheme.ink.opacity(0.88)).lineLimit(1)
+                      Image(icon).resizable().scaledToFit().frame(width: 21, height: 21)
+                          .foregroundColor(PhoneTheme.ink.opacity(0.85))
+                      Text(value).font(.system(size: 11, weight: .semibold))
+                          .foregroundColor(PhoneTheme.ink).lineLimit(1)
                           .minimumScaleFactor(0.75)
                       Text(title).font(.system(size: 9.5, weight: .medium)).foregroundColor(.secondary)
                   }
                   .frame(maxWidth: .infinity)
-                  .frame(height: 52)
+                  .frame(height: 56)
                   .contentShape(Rectangle())
               }
 
@@ -2229,6 +2279,16 @@ jobs:
                   .padding(10)
                   .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 14))
                   .overlay(RoundedRectangle(cornerRadius: 14).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+          }
+
+          /// 官方车控格按压反馈：按下柔和浅灰底 + 轻微缩放，松手回弹
+          struct OfficialTilePressStyle: ButtonStyle {
+              func makeBody(configuration: Configuration) -> some View {
+                  configuration.label
+                      .background(configuration.isPressed ? PhoneTheme.ink.opacity(0.06) : Color.clear)
+                      .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                      .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
               }
           }
 
@@ -2602,7 +2662,11 @@ jobs:
                   }
 
                   let old = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
-                  let resolved = next.map { old[$0.id] ?? $0 }
+                  // 文案始终按最新预测刷新（避免首页 7 天、提醒里仍显示旧 8 天），只保留首次创建时间
+                  let resolved = next.map { n in
+                      PhoneReminder(id: n.id, icon: n.icon, title: n.title, detail: n.detail,
+                                    tone: n.tone, createdAt: old[n.id]?.createdAt ?? n.createdAt)
+                  }
                   active = resolved
                   save()
 
@@ -3036,6 +3100,7 @@ jobs:
               @State private var sentryMode = "interval"
               @State private var sentryIntervalHours = 4
               @State private var sentryDurationMin = 30
+              @State private var sentryAlwaysOn = true
               @State private var sentryStart = 22
               @State private var sentryEnd = 8
               @State private var sentryAutoOff = true
@@ -3157,7 +3222,7 @@ jobs:
 
               private var sentrySection: some View {
                   Section {
-                      Toggle("周期哨兵", isOn: $sentryEnabled)
+                      Toggle("启用哨兵自动管理", isOn: $sentryEnabled)
                       Picker("方式", selection: $sentryMode) {
                           Text("每隔几小时").tag("interval")
                           Text("固定时段").tag("window")
@@ -3167,9 +3232,15 @@ jobs:
                               HStack { Text("每隔"); Spacer()
                                   Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary) }
                           }
-                          Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
-                              HStack { Text("持续"); Spacer()
-                                  Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
+                          Picker("持续", selection: $sentryAlwaysOn) {
+                              Text("一直持续（不自动关闭）").tag(true)
+                              Text("指定分钟").tag(false)
+                          }
+                          if !sentryAlwaysOn {
+                              Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
+                                  HStack { Text("持续"); Spacer()
+                                      Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
+                              }
                           }
                       } else {
                           Stepper(value: $sentryStart, in: 0...23) {
@@ -3185,9 +3256,9 @@ jobs:
                           Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
                       }
                   } header: {
-                      Text("周期哨兵")
+                      Text("哨兵设置")
                   } footer: {
-                      Text("由更新服务执行，不依赖手机。车辆静止时，每隔设定小时自动开启哨兵，持续到时后关闭。")
+                      Text("由更新服务执行，不依赖手机。默认一直持续不关闭，每隔设定小时确认/重新开启哨兵；也可改为每次只持续指定分钟。")
                   }
 
               }
@@ -3306,7 +3377,9 @@ jobs:
                       sentryEnabled = obj["enabled"] as? Bool ?? false
                       sentryMode = obj["mode"] as? String ?? "interval"
                       sentryIntervalHours = obj["intervalHours"] as? Int ?? 4
-                      sentryDurationMin = obj["durationMin"] as? Int ?? 30
+                      let dm = obj["durationMin"] as? Int ?? 0
+                      sentryAlwaysOn = dm <= 0
+                      sentryDurationMin = dm > 0 ? dm : 30
                       sentryStart = obj["startHour"] as? Int ?? 22
                       sentryEnd = obj["endHour"] as? Int ?? 8
                       sentryAutoOff = obj["autoOff"] as? Bool ?? true
@@ -3328,7 +3401,7 @@ jobs:
                       "enabled": sentryEnabled,
                       "mode": sentryMode,
                       "intervalHours": sentryIntervalHours,
-                      "durationMin": sentryDurationMin,
+                      "durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
                       "startHour": sentryStart,
                       "endHour": sentryEnd,
                       "autoOff": sentryAutoOff
@@ -3354,7 +3427,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.16").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.18").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -3639,9 +3712,9 @@ jobs:
           // 固定状态色：不随车漆皮肤变，只用于电量/充电/正常状态，保持醒目但不红绿乱飞
           enum PhoneTheme {
               static let green = Color(red: 0.10, green: 0.80, blue: 0.46)
-              static let bg = Color(red: 0.965, green: 0.982, blue: 0.972)
+              static let bg = Color.white
               static let card = Color.white
-              static let border = Color(red: 0.87, green: 0.93, blue: 0.89)
+              static let border = Color(red: 0.945, green: 0.945, blue: 0.955)
               static let ink = Color(red: 0.08, green: 0.14, blue: 0.11)
           }
           IOS_PHONESKIN_EOF
@@ -3680,16 +3753,12 @@ jobs:
                                       .foregroundColor(.white.opacity(0.5))
                                       .offset(y: 76)
                               }
-                              Car3DView(carColor: carColor(for: selectedId), ready: $carReady)
+                              Car3DView(carColor: CarSkins.paintColor(for: selectedId),
+                                        livery: CarModels.isLivery(selectedId),
+                                        liveryText: CarSkins.liveryText(for: selectedId), ready: $carReady)
                           }
                               .frame(height: 260)
-                              .background(
-                                  LinearGradient(
-                                      colors: [Color(red: 0.13, green: 0.15, blue: 0.18),
-                                               Color(red: 0.06, green: 0.07, blue: 0.09)],
-                                      startPoint: .top, endPoint: .bottom
-                                  )
-                              )
+                              .background(Color(red: 0.96, green: 0.97, blue: 0.98))
                               .clipShape(RoundedRectangle(cornerRadius: 20))
                               .padding(.horizontal, 16)
 
@@ -3764,38 +3833,6 @@ jobs:
                   PhoneLink.shared.syncToWatch()
               }
 
-              // 车漆色：从皮肤 id 推导，接近各皮肤真实车色
-              private func carColor(for id: String) -> (Double, Double, Double) {
-                  switch id {
-                  case "white": return (0.88, 0.90, 0.92)
-                  case "black": return (0.10, 0.11, 0.13)
-                  case "blue": return (0.16, 0.36, 0.72)
-                  case "red": return (0.72, 0.14, 0.14)
-                  case "green": return (0.16, 0.42, 0.30)
-                  case "gold": return (0.78, 0.66, 0.38)
-                  case "blackknight": return (0.08, 0.09, 0.11)
-                  case "chrome", "alexsilver", "txt_m03_silver": return (0.72, 0.75, 0.80)
-                  case "nadogray", "asagray", "volcanogray", "txt_xpeng_gray": return (0.42, 0.44, 0.47)
-                  case "khakigreen", "txt_awd_green": return (0.42, 0.46, 0.32)
-                  case "glacierblue", "porcelainblue", "txt_m03_porce": return (0.46, 0.60, 0.72)
-                  case "mirroskpink", "iceberry": return (0.76, 0.60, 0.64)
-                  case "pepperwhite", "txt_620_white": return (0.82, 0.80, 0.76)
-                  case "sandyellow": return (0.70, 0.62, 0.40)
-                  case "lavendergray": return (0.56, 0.53, 0.64)
-                  case "txt_m03_black", "txt_max_vol": return (0.18, 0.20, 0.25)
-                  case "txt_elec_blue": return (0.38, 0.58, 0.72)
-                  // 渐变类：取主色
-                  case "grad_sky", "grad_iceblue", "grad_turquoise": return (0.38, 0.68, 0.86)
-                  case "grad_sakura", "grad_rosegold", "grad_peach": return (0.84, 0.58, 0.62)
-                  case "grad_mint", "grad_lime": return (0.48, 0.78, 0.60)
-                  case "grad_champagne", "grad_lemon": return (0.84, 0.76, 0.42)
-                  case "grad_aurora", "grad_violet", "grad_lavender": return (0.52, 0.54, 0.80)
-                  case "grad_coral": return (0.86, 0.48, 0.36)
-                  default:
-                      let a = CarSkins.find(id).accent
-                      return (a.0, a.1, a.2)
-                  }
-              }
           }
 
           // WKWebView 包装：官方 M03 车模（官网配置器同款 GLB + HDR + 分材质车漆/玻璃/车灯）
@@ -3803,6 +3840,10 @@ jobs:
           struct Car3DView: UIViewRepresentable {
               let carColor: (Double, Double, Double)
               @Binding var ready: Bool
+              /// 是否开启官方拉花贴图层（英文拉花皮肤为 true）
+              var livery: Bool = false
+              /// 拉花文字（M03 / XPENG / 620 / AWD / ELECTRIC / MAX）
+              var liveryText: String = ""
               /// 可选：车控部件动画，键为 doorFL/doorFR/doorRL/doorRR/hood/trunk，值为是否打开
               var parts: [String: Bool]? = nil
               /// 可选：车灯 head/tail/lamp
@@ -3833,6 +3874,8 @@ jobs:
               func updateUIView(_ web: WKWebView, context: Context) {
                   let c = context.coordinator
                   c.carColor = carColor
+                  c.livery = livery
+                  c.liveryText = liveryText
                   c.parts = parts
                   c.lights = lights
                   c.view = view
@@ -3840,7 +3883,9 @@ jobs:
               }
 
               final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
-                  var carColor: (Double, Double, Double) = (0.88, 0.90, 0.92)
+                  var carColor: (Double, Double, Double) = (0.93, 0.94, 0.96)
+                  var livery: Bool = false
+                  var liveryText: String = ""
                   var parts: [String: Bool]?
                   var lights: [String: Bool]?
                   var view: String?
@@ -3849,6 +3894,8 @@ jobs:
                   private var lastLights: [String: Bool]?
                   private var lastView: String?
                   private var lastColor: (Double, Double, Double)?
+                  private var lastLivery: Bool?
+                  private var lastLiveryText: String?
 
                   init(ready: Binding<Bool>) { self.ready = ready }
 
@@ -3864,10 +3911,16 @@ jobs:
                   func apply(to web: WKWebView, force: Bool = false) {
                       let c = carColor
                       let colorChanged = lastColor == nil || lastColor!.0 != c.0 || lastColor!.1 != c.1 || lastColor!.2 != c.2
+                      let liveryChanged = lastLivery == nil || lastLivery! != livery
+                      let textChanged = lastLiveryText == nil || lastLiveryText! != liveryText
                       var cmds: [String] = []
-                      if force || colorChanged {
-                          cmds.append("window.M03.colorRGB(\(c.0),\(c.1),\(c.2));")
+                      if force || colorChanged || liveryChanged || textChanged {
+                          let safeText = liveryText.replacingOccurrences(of: "\\", with: "")
+                              .replacingOccurrences(of: "\"", with: "")
+                          cmds.append("window.M03.colorRGB(\(c.0),\(c.1),\(c.2),\(livery ? "true" : "false"),\"\(safeText)\");")
                           lastColor = c
+                          lastLivery = livery
+                          lastLiveryText = liveryText
                       }
                       if let parts = parts, force || parts != lastParts {
                           for (id, open) in parts {
@@ -4555,6 +4608,7 @@ jobs:
               /// 皮肤变化计数：改变时强制 SwiftUI 重绘以刷新 Theme.accent
               @Published var skinVersion: Int = 0
               private var lastStatsUpload: Date = .distantPast
+              private var consecutiveFailures = 0
 
               var needsSetup: Bool { baseURL.isEmpty }
 
@@ -4600,16 +4654,20 @@ jobs:
                       }
                       if parsed.ok {
                           lastSuccess = Date()
+                          consecutiveFailures = 0
                           errorText = nil
                           // 安全预警 + 智能提醒：与手机端同源，本地推断
                           WatchSafety.shared.evaluate(parsed)
                           // 表盘复杂功能：把续航/电量写入快照并触发表盘重画
                           ComplicationData.update(soc: parsed.soc, range: parsed.rangeKm)
                       } else {
-                          errorText = "更新服务暂时没拿到车况，稍后自动重试"
+                          consecutiveFailures += 1
+                          errorText = consecutiveFailures >= 3 ? "暂时没拿到车况，正在自动重试" : nil
                       }
                   } catch {
-                      errorText = "连不上更新服务，确认手表已连家里的 Wi-Fi"
+                      consecutiveFailures += 1
+                      // 连上 Wi-Fi 但外网/隧道波动也会失败，连续 3 次才提示、且不再误导去检查 Wi-Fi
+                      errorText = consecutiveFailures >= 3 ? "更新服务暂时没响应，正在自动重试" : nil
                   }
               }
 
@@ -4791,11 +4849,10 @@ jobs:
               static let dim2    = Color.white.opacity(0.40)
           }
 
-          // MARK: - 根视图（3 页左右滑动；车控下拉呼出，充电/统计走设置二级菜单）
+          // MARK: - 根视图（4 页左右滑动：车况 → 车控 → 统计 → 设置；主屏左滑直达车控）
           struct RootView: View {
               @Environment(\.scenePhase) private var scenePhase
               @State private var tab = 0
-              @State private var controlCenter = false
               @ObservedObject private var link = WatchLink.shared
               @ObservedObject private var model = CarModel.shared
 
@@ -4803,26 +4860,12 @@ jobs:
                   ZStack {
                       TabView(selection: $tab) {
                           StatusPage(tab: $tab).tag(0)
-                          DetailPage().tag(1)
-                          SettingsPage(tab: $tab).tag(2)
+                          ControlPage().tag(1)
+                          StatsPage(tab: $tab).tag(2)
+                          SettingsPage(tab: $tab).tag(3)
                       }
                       .tabViewStyle(.page)
                       .animation(.easeInOut(duration: 0.25), value: tab)
-                      // 苹果式下拉：从屏幕顶部往下拉，呼出车控中心
-                      .gesture(
-                          DragGesture(minimumDistance: 24)
-                              .onEnded { value in
-                                  if value.startLocation.y < 46,
-                                     value.translation.height > 38,
-                                     value.translation.height > abs(value.translation.width) * 1.2 {
-                                      withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { controlCenter = true }
-                                  }
-                              }
-                      )
-
-                      // 不加任何顶部横条/分隔线，整屏完整给到车况主视觉（下拉手势仍保留）
-                      ControlCenterOverlay(shown: $controlCenter)
-                          .allowsHitTesting(controlCenter)
                   }
                   .background(Theme.bg)
                   .task { await CarModel.shared.runLoop() }
@@ -5535,6 +5578,294 @@ jobs:
               }
           }
           WATCH_FEEDBACKSTORE_EOF
+          cat > WatchApp/WatchCar3D.swift <<'WATCH_WATCHCAR3D_EOF'
+          import SwiftUI
+
+          /// 手表端实时 3D 车模：watchOS 不支持 WKWebView，这里用轻量 3D 网格 + 透视投影 +
+          /// 光照/高光与深度排序绘制 M03 快背造型，支持手指左右拖拽 360° 旋转，
+          /// 车漆跟随皮肤，大灯/尾灯随哨兵与充电状态发光。
+          struct WatchCar3D: View {
+              @ObservedObject private var model = CarModel.shared
+              @State private var yaw: Double = -0.62
+              @State private var pitch: Double = 0.20
+              @State private var baseYaw: Double = -0.62
+              @State private var basePitch: Double = 0.20
+
+              private var paint: (Double, Double, Double) {
+                  let c = SkinStore.accent
+                  // 强调色过暗时提亮，保证表盘上车漆清晰
+                  let maxV = max(c.0, max(c.1, c.2))
+                  if maxV < 0.25 { return (0.72, 0.74, 0.78) }
+                  return c
+              }
+
+              private var lightOn: Bool {
+                  model.status?.sentryOn == true || model.status?.charging == true
+              }
+
+              var body: some View {
+                  Canvas { ctx, size in
+                      let c = CGPoint(x: size.width / 2, y: size.height * 0.72)
+                      var shadow = Path()
+                      shadow.addEllipse(in: CGRect(x: c.x - size.width * 0.34,
+                                                   y: c.y - size.height * 0.05,
+                                                   width: size.width * 0.68,
+                                                   height: size.height * 0.10))
+                      ctx.fill(shadow, with: .color(.black.opacity(0.42)))
+                      ctx.fill(shadow, with: .color(Theme.accent.opacity(0.10)))
+
+                      for f in WatchCarMesh.faces(
+                          yaw: yaw, pitch: pitch, size: size,
+                          paint: paint, lightsOn: lightOn
+                      ) {
+                          var path = Path()
+                          if let first = f.points.first {
+                              path.move(to: first)
+                              for p in f.points.dropFirst() { path.addLine(to: p) }
+                              path.closeSubpath()
+                          }
+                          ctx.fill(path, with: .color(f.color))
+                          ctx.stroke(path, with: .color(f.edge), lineWidth: 0.45)
+                      }
+                  }
+                  .contentShape(Rectangle())
+                  .gesture(
+                      DragGesture(minimumDistance: 4)
+                          .onChanged { v in
+                              yaw = baseYaw + Double(v.translation.width) * 0.014
+                              pitch = min(0.46, max(0.02, basePitch - Double(v.translation.height) * 0.006))
+                          }
+                          .onEnded { _ in
+                              baseYaw = yaw
+                              basePitch = pitch
+                          }
+                  )
+                  .onAppear {
+                      // 进场轻微转一下，明确告诉用户这是可拖动 3D 车模
+                      withAnimation(.easeOut(duration: 0.9)) {
+                          yaw = -0.42
+                          baseYaw = -0.42
+                      }
+                  }
+                  .animation(.easeOut(duration: 0.25), value: model.skinId)
+              }
+          }
+
+          // MARK: - 轻量 3D 网格与投影
+          private struct V3 {
+              let x, y, z: Double
+          }
+
+          private struct Face {
+              let points: [CGPoint]
+              let depth: Double
+              let color: Color
+              let edge: Color
+          }
+
+          private enum Kind {
+              case paint, glass, trim, head, tail, wheel, rim, spoke
+          }
+
+          private struct Face3D {
+              let points: [V3]
+              let kind: Kind
+          }
+
+          private enum WatchCarMesh {
+              /// 车身纵向截面：车头 x=+1.85，车尾 x=-1.82；y=0 地面
+              static let stations: [(x: Double, yL: Double, yU: Double, zL: Double, zU: Double)] = [
+                  ( 1.85, 0.34, 0.58, 0.68, 0.64), // 前保险杠
+                  ( 1.60, 0.27, 0.67, 0.77, 0.74), // 机盖前缘
+                  ( 0.76, 0.25, 0.78, 0.80, 0.78), // 机盖后缘 / 前风挡下沿
+                  ( 0.08, 0.25, 1.16, 0.80, 0.66), // 车顶前缘
+                  (-0.84, 0.25, 1.14, 0.80, 0.66), // 车顶后缘
+                  (-1.56, 0.27, 0.82, 0.78, 0.74), // 溜背后缘
+                  (-1.82, 0.34, 0.72, 0.69, 0.66), // 后保险杠
+              ]
+
+              static func rawFaces() -> [Face3D] {
+                  var out: [Face3D] = []
+                  let belt = 0.78
+
+                  func quad(_ a: V3, _ b: V3, _ c: V3, _ d: V3, _ kind: Kind) {
+                      out.append(Face3D(points: [a, b, c, d], kind: kind))
+                  }
+
+                  for s in [-1.0, 1.0] {
+                      for i in 0..<(stations.count - 1) {
+                          let p = stations[i], q = stations[i + 1]
+                          let a = V3(x: p.x, y: p.yL, z: p.zL * s)
+                          let d = V3(x: q.x, y: q.yL, z: q.zL * s)
+                          if p.yU > belt + 0.02 || q.yU > belt + 0.02 {
+                              let b = V3(x: p.x, y: belt, z: p.zL * s)
+                              let c = V3(x: q.x, y: belt, z: q.zL * s)
+                              quad(a, b, c, d, .paint)
+                              let ua = V3(x: p.x, y: max(belt, p.yU), z: p.zU * s)
+                              let ud = V3(x: q.x, y: max(belt, q.yU), z: q.zU * s)
+                              quad(b, ua, ud, c, .glass)
+                          } else {
+                              let b = V3(x: p.x, y: p.yU, z: p.zU * s)
+                              let c = V3(x: q.x, y: q.yU, z: q.zU * s)
+                              quad(a, b, c, d, .paint)
+                          }
+                      }
+                      // B 柱 / C 柱：把整条玻璃带切成前后窗，更像真车
+                      for px in [0.10, -0.84] {
+                          let z = 0.675 * s
+                          quad(V3(x: px + 0.035, y: belt, z: z),
+                               V3(x: px + 0.035, y: 1.15, z: z),
+                               V3(x: px - 0.035, y: 1.15, z: z),
+                               V3(x: px - 0.035, y: belt, z: z), .paint)
+                      }
+                  }
+
+                  // 顶面：机盖 → 前风挡 → 车顶天幕 → 溜背后窗 → 尾箱
+                  for i in 0..<(stations.count - 1) {
+                      let p = stations[i], q = stations[i + 1]
+                      quad(V3(x: p.x, y: p.yU, z: -p.zU),
+                           V3(x: p.x, y: p.yU, z:  p.zU),
+                           V3(x: q.x, y: q.yU, z:  q.zU),
+                           V3(x: q.x, y: q.yU, z: -q.zU),
+                           (i == 2 || i == 4) ? .glass : .paint)
+                  }
+
+                  // 前后脸
+                  let f = stations[0], r = stations[stations.count - 1]
+                  quad(V3(x: f.x, y: f.yL, z: -f.zL), V3(x: f.x, y: f.yU, z: -f.zU),
+                       V3(x: f.x, y: f.yU, z: f.zU), V3(x: f.x, y: f.yL, z: f.zL), .paint)
+                  quad(V3(x: r.x, y: r.yL, z: -r.zL), V3(x: r.x, y: r.yU, z: -r.zU),
+                       V3(x: r.x, y: r.yU, z: r.zU), V3(x: r.x, y: r.yL, z: r.zL), .paint)
+
+                  // 底盘暗面
+                  quad(V3(x: f.x, y: f.yL, z: -f.zL), V3(x: f.x, y: f.yL, z: f.zL),
+                       V3(x: r.x, y: r.yL, z: r.zL), V3(x: r.x, y: r.yL, z: -r.zL), .trim)
+
+                  // 贯穿式大灯 / 尾灯
+                  for s in [-1.0, 1.0] {
+                      let z0 = 0.20 * s, z1 = 0.60 * s
+                      quad(V3(x: 1.862, y: 0.50, z: z0), V3(x: 1.862, y: 0.56, z: z0),
+                           V3(x: 1.862, y: 0.55, z: z1), V3(x: 1.862, y: 0.49, z: z1), .head)
+                      quad(V3(x: -1.832, y: 0.59, z: z0), V3(x: -1.832, y: 0.66, z: z0),
+                           V3(x: -1.832, y: 0.66, z: z1), V3(x: -1.832, y: 0.59, z: z1), .tail)
+                  }
+
+                  // 四个车轮：整圈轮胎 + 银色轮毂 + 5 辐条，避免扇面拼接产生暗楔
+                  for wx in [-1.18, 1.18] {
+                      for s in [-1.0, 1.0] {
+                          let z = 0.90 * s
+                          out.append(disc(x: wx, y: 0.31, z: z, r: 0.305, kind: .wheel))
+                          out.append(disc(x: wx, y: 0.31, z: z + 0.012 * s, r: 0.195, kind: .rim))
+                          for k in 0..<5 {
+                              let a = Double(k) * 2 * .pi / 5 + 0.2
+                              let ca = cos(a), sa = sin(a)
+                              let px = -sa * 0.022, py = ca * 0.022
+                              quad(V3(x: wx + px, y: 0.31 + py, z: z + 0.02 * s),
+                                   V3(x: wx + 0.185 * ca + px, y: 0.31 + 0.185 * sa + py, z: z + 0.02 * s),
+                                   V3(x: wx + 0.185 * ca - px, y: 0.31 + 0.185 * sa - py, z: z + 0.02 * s),
+                                   V3(x: wx - px, y: 0.31 - py, z: z + 0.02 * s), .spoke)
+                          }
+                      }
+                  }
+                  return out
+              }
+
+              private static func disc(x: Double, y: Double, z: Double, r: Double, kind: Kind) -> Face3D {
+                  let n = 16
+                  var pts: [V3] = []
+                  for i in 0..<n {
+                      let a = Double(i) * 2 * .pi / Double(n)
+                      pts.append(V3(x: x + r * cos(a), y: y + r * sin(a), z: z))
+                  }
+                  return Face3D(points: pts, kind: kind)
+              }
+
+              static func faces(yaw: Double, pitch: Double, size: CGSize,
+                                paint: (Double, Double, Double), lightsOn: Bool) -> [Face] {
+                  let cy = cos(yaw), sy = sin(yaw)
+                  let cp = cos(pitch), sp = sin(pitch)
+                  func rot(_ p: V3) -> V3 {
+                      let x1 = p.x * cy + p.z * sy
+                      let z1 = -p.x * sy + p.z * cy
+                      let y2 = p.y * cp - z1 * sp
+                      let z2 = p.y * sp + z1 * cp
+                      return V3(x: x1, y: y2, z: z2)
+                  }
+                  func proj(_ p: V3) -> CGPoint {
+                      let persp = 5.6 / (5.6 + p.z)
+                      let sx = size.width * 0.225 * persp
+                      let sy = size.height * 0.225 * persp
+                      return CGPoint(x: size.width / 2 + p.x * sx,
+                                     y: size.height * 0.60 - (p.y - 0.55) * sy)
+                  }
+                  let lightDir = norm(V3(x: 0.42, y: 0.78, z: -0.46))
+
+                  var result: [Face] = []
+                  for f in rawFaces() {
+                      let r = f.points.map(rot)
+                      let rawDepth = r.reduce(0) { $0 + $1.z } / Double(r.count)
+                      let isWheel = f.kind == .wheel || f.kind == .rim || f.kind == .spoke
+                      let bias = isWheel ? (rawDepth < 0 ? -0.55 : 0.18) : 0
+                      let depth = rawDepth + bias
+                      let n = norm(cross(sub(r[1], r[0]), sub(r[2], r[0])))
+                      let diff = abs(dot(n, lightDir))
+                      let shade = 0.46 + 0.64 * diff
+                      let spec = pow(diff, 14) * 0.22
+
+                      let base: (Double, Double, Double)
+                      var emissive = 0.0
+                      switch f.kind {
+                      case .paint:
+                          base = (min(1, paint.0 * shade + spec),
+                                  min(1, paint.1 * shade + spec),
+                                  min(1, paint.2 * shade + spec))
+                      case .glass:
+                          base = (0.09 + 0.14 * diff + spec * 0.8,
+                                  0.13 + 0.18 * diff + spec * 0.8,
+                                  0.19 + 0.24 * diff + spec)
+                      case .trim:
+                          base = (0.07, 0.08, 0.09)
+                      case .head:
+                          base = (0.90, 0.96, 1.00)
+                          emissive = lightsOn ? 0.35 : 0.0
+                      case .tail:
+                          emissive = lightsOn ? 0.25 : 0.0
+                          base = (0.95, 0.16 + emissive, 0.19)
+                      case .wheel:
+                          base = (0.09 + 0.05 * diff, 0.10 + 0.05 * diff, 0.11 + 0.05 * diff)
+                      case .rim:
+                          base = (0.66 + 0.24 * diff, 0.69 + 0.24 * diff, 0.73 + 0.24 * diff)
+                      case .spoke:
+                          base = (0.34 + 0.12 * diff, 0.36 + 0.12 * diff, 0.39 + 0.12 * diff)
+                      }
+                      let col = Color(red: min(1, base.0 + emissive * 0.2),
+                                      green: min(1, base.1 + emissive * 0.2),
+                                      blue: min(1, base.2 + emissive * 0.2))
+                      let edge = f.kind == .paint
+                          ? Color.white.opacity(0.12)
+                          : Color.black.opacity(0.18)
+                      result.append(Face(points: r.map(proj), depth: depth, color: col, edge: edge))
+                  }
+                  return result.sorted { $0.depth > $1.depth }
+              }
+
+              private static func sub(_ a: V3, _ b: V3) -> V3 {
+                  V3(x: a.x - b.x, y: a.y - b.y, z: a.z - b.z)
+              }
+              private static func cross(_ a: V3, _ b: V3) -> V3 {
+                  V3(x: a.y * b.z - a.z * b.y,
+                     y: a.z * b.x - a.x * b.z,
+                     z: a.x * b.y - a.y * b.x)
+              }
+              private static func dot(_ a: V3, _ b: V3) -> Double {
+                  a.x * b.x + a.y * b.y + a.z * b.z
+              }
+              private static func norm(_ a: V3) -> V3 {
+                  let l = sqrt(dot(a, a))
+                  return l > 0.0001 ? V3(x: a.x / l, y: a.y / l, z: a.z / l) : V3(x: 0, y: 1, z: 0)
+              }
+          }
+          WATCH_WATCHCAR3D_EOF
           cat > WatchApp/M03WatchApp.swift <<'WATCH_M03WATCHAPP_EOF'
           import SwiftUI
 
@@ -5778,7 +6109,7 @@ jobs:
                   VStack(spacing: 0) {
                       if model.needsSetup {
                           PageHeader(title: model.carTitle, right: ageText(model.status?.updatedAt),
-                                     actionIcon: "gearshape.fill", compact: true) { tab = 2 }
+                                     actionIcon: "gearshape.fill", compact: true) { tab = 3 }
                           Spacer(minLength: 0)
                           SetupHint()
                           Spacer(minLength: 0)
@@ -5821,33 +6152,24 @@ jobs:
               }
 
               private var topBar: some View {
-                  HStack(alignment: .center, spacing: 2) {
+                  HStack(alignment: .center, spacing: 4) {
                       Text(model.carTitle)
-                          .font(.system(size: 11, weight: .semibold))
+                          .font(.system(size: 9, weight: .semibold))
                           .foregroundColor(.white)
                           .lineLimit(1).minimumScaleFactor(0.7)
-                          .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
-                      Spacer(minLength: 0)
                       Text(timeText)
-                          .font(.system(size: 12, weight: .semibold, design: .rounded))
-                          .foregroundColor(.white)
+                          .font(.system(size: 8, weight: .medium, design: .rounded))
+                          .foregroundColor(.white.opacity(0.72))
                       Spacer(minLength: 0)
                       HStack(spacing: 1) {
-                          Image(systemName: "bolt.fill").font(.system(size: 10, weight: .semibold))
+                          Image(systemName: "bolt.fill").font(.system(size: 8, weight: .semibold))
                               .foregroundColor(socColor)
-                          Text("\(s.soc ?? 0)%").font(.system(size: 12, weight: .semibold, design: .rounded))
-                              .foregroundColor(.white)
-                              .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
+                          Text("\(s.soc ?? 0)%").font(.system(size: 10, weight: .semibold, design: .rounded))
+                              .foregroundColor(.white).monospacedDigit()
                       }
-                      Button { tab = 2 } label: {
-                          Image(systemName: "gearshape.fill").font(.system(size: 11))
-                              .foregroundColor(Theme.dim)
-                              .frame(width: 18, height: 18)
-                      }
-                      .buttonStyle(.plain)
                   }
-                  .frame(height: 24)
-                  .padding(.horizontal, 6)
+                  .frame(height: 17)
+                  .padding(.horizontal, 8)
               }
 
               /// 停车态：车图上移，续航大字压在车尾（画面右侧），底部保留哨兵/门锁状态
@@ -5992,38 +6314,12 @@ jobs:
               }
           }
 
-          /// 主界面大车图：透明底车图，尽量放大保持清晰。
-          /// watchOS 没有 WKWebView，跑不了 three.js 真模型；
-          /// 只用极轻微的 Y 轴摆动（不叠多层旋转、不糊）给一点立体观感，静态图依然清晰。
+          /// 主界面 3D 车模：watchOS 不支持 WKWebView，使用实时 3D 网格投影渲染，
+          /// 支持手指左右拖动 360° 旋转，车漆跟随皮肤，大灯/尾灯随状态发光。
           struct CarArtLarge: View {
-              @ObservedObject var model = CarModel.shared
-              @State private var phase: CGFloat = 0
-              private let timer = Timer.publish(every: 0.12, on: .main, in: .common).autoconnect()
-
-              private var yaw: Double { Double(sin(phase) * 6) }
-              private var floatY: CGFloat { CGFloat(sin(phase * 0.5) * 2.5) } // 轻微上下浮动，灵动不晃眼
-
               var body: some View {
-                  Group {
-                      if let ui = CarAssets.image(for: model.skinId) {
-                          Image(uiImage: ui)
-                              .resizable()
-                              .scaledToFit()
-                              // 放大让车吃满整屏可用区（用户要求车更大、上移不贴底，外层 clipped）
-                              .scaleEffect(1.38)
-                              // 用 extendedLinear 抵消抗锯齿带来的边缘发虚，车更锐利
-                              .drawingGroup(opaque: false, colorMode: .extendedLinear)
-                      } else {
-                          Image(systemName: "car.fill")
-                              .font(.system(size: 64))
-                              .foregroundColor(Theme.accent)
-                      }
-                  }
-                  .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.8)
-                  .offset(y: floatY)
-                  .onReceive(timer) { _ in phase += 0.04 }
-                  .animation(.easeInOut(duration: 0.3), value: model.skinId)
+                  WatchCar3D()
+                      .frame(maxWidth: .infinity, maxHeight: .infinity)
               }
           }
 
@@ -6188,119 +6484,129 @@ jobs:
               }
           }
 
-          /// 车控：按 Apple Watch 拇指操作重设计——状态优先 + 大主按钮 + 2×2 大触摸网格，一屏完成高频操作
+          /// 车控：紧凑 2 列网格 + 官方线框图标，锁车与普通命令同尺寸，不再有大绿框霸屏；
+          /// 主屏左滑直达本页，纵向滚动可展开全部命令。
           struct ControlList: View {
               @ObservedObject var link = WatchLink.shared
               @ObservedObject var model = CarModel.shared
-              @Environment(\.openURL) private var openURL
-              @State private var edgePulse = false
+              @State private var showMore = false
               @State private var toastText = ""
 
               private var locked: Bool { model.status?.doorLocked ?? true }
               private var sentryOn: Bool { model.status?.sentryOn ?? false }
 
+              private var primary: [(ControlAction, String, Bool)] {
+                  [
+                      (locked ? .unlock : .lock, locked ? "解锁" : "锁车", true),
+                      (.acOn, "空调", false),
+                      (.windowOpen, "车窗", false),
+                      (.trunk, "后备箱", false),
+                      (.chargePort, "充电口", false),
+                      (.sentry, "哨兵", sentryOn),
+                      (.flash, "闪灯", false),
+                      (.honk, "鸣笛", false),
+                  ]
+              }
+
+              private var more: [ControlAction] {
+                  [.windowClose, .trunkClose, .chargePortClose, .acOff,
+                   .startCharge, .stopCharge, .batteryWarmOn, .defrostOn, .powerOn, .refresh]
+              }
+
               var body: some View {
-                  GeometryReader { geo in
-                      VStack(spacing: 7) {
-                          // 1) 状态优先：一眼看清门锁与电量
-                          HStack {
+                  ScrollView {
+                      VStack(spacing: 6) {
+                          // 顶部紧凑状态条（22pt），不占控制区
+                          HStack(spacing: 4) {
                               Image(systemName: locked ? "lock.fill" : "lock.open.fill")
-                                  .font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.mint)
+                                  .font(.system(size: 9, weight: .semibold))
+                                  .foregroundColor(locked ? Theme.mint : Theme.amber)
                               Text(locked ? "车门已锁" : "车门未锁")
-                                  .font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+                                  .font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
                               Spacer(minLength: 0)
                               Text("⚡ \(model.status?.soc ?? 0)%")
-                                  .font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.dim)
+                                  .font(.system(size: 9, weight: .semibold)).foregroundColor(Theme.dim)
                                   .monospacedDigit()
                           }
-                          .padding(.horizontal, 10)
-                          .frame(height: 32)
-                          .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+                          .padding(.horizontal, 9)
+                          .frame(height: 22)
+                          .background(Color.white.opacity(0.08), in: Capsule())
 
-                          // 2) 高频主操作：锁/解锁大按钮（根据当前状态切换，拇指一点即达）
-                          Button { run(locked ? .unlock : .lock) } label: {
-                              HStack(spacing: 8) {
-                                  Image(systemName: locked ? "lock.open.fill" : "lock.fill")
-                                      .font(.system(size: 17, weight: .semibold))
-                                  Text(locked ? "解锁车辆" : "锁车")
-                                      .font(.system(size: 14, weight: .bold))
+                          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                              ForEach(primary, id: \.0) { action, name, on in
+                                  cell(action: action, name: name, on: on)
                               }
+                          }
+
+                          Button { withAnimation(.easeInOut(duration: 0.2)) { showMore.toggle() } } label: {
+                              HStack(spacing: 4) {
+                                  Text(showMore ? "收起更多" : "更多车控")
+                                      .font(.system(size: 10, weight: .semibold))
+                                  Image(systemName: showMore ? "chevron.up" : "chevron.down")
+                                      .font(.system(size: 9, weight: .semibold))
+                              }
+                              .foregroundColor(Theme.dim)
                               .frame(maxWidth: .infinity)
-                              .frame(height: 46)
-                              .background(Theme.mint, in: RoundedRectangle(cornerRadius: 14))
-                              .foregroundColor(Color(red: 0.02, green: 0.14, blue: 0.10))
+                              .frame(height: 24)
+                              .background(Color.white.opacity(0.06), in: Capsule())
                           }
                           .buttonStyle(.plain)
 
-                          // 3) 次要操作：2×2 大触摸网格（44pt+ 目标，减少精细滚动）
-                          let cells: [(ControlAction, String, Bool)] = [
-                              (.acOn, "空调", false),
-                              (.sentry, "哨兵", sentryOn),
-                              (.flash, "闪灯鸣笛", false),
-                              (.trunk, "后备箱", false),
-                          ]
-                          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                              ForEach(cells, id: \.0) { action, name, on in
-                                  Button { run(action) } label: {
-                                      VStack(spacing: 5) {
-                                          Image(systemName: action.icon)
-                                              .font(.system(size: 20, weight: .semibold))
-                                              .foregroundColor(Theme.mint)
-                                          Text(name).font(.system(size: 11, weight: .bold)).foregroundColor(.white)
-                                          Text(on ? "已开启" : "点按")
-                                              .font(.system(size: 8.5, weight: .medium))
-                                              .foregroundColor(on ? Theme.mint : Theme.dim2)
-                                      }
-                                      .frame(maxWidth: .infinity)
-                                      .frame(minHeight: 58)
-                                      .background(on ? Theme.mint.opacity(0.16) : Color.white.opacity(0.09),
-                                                  in: RoundedRectangle(cornerRadius: 13))
-                                      .overlay(RoundedRectangle(cornerRadius: 13)
-                                          .stroke(on ? Theme.mint.opacity(edgePulse ? 0.72 : 0.22) : Color.white.opacity(0.09),
-                                                  lineWidth: on ? 1.2 : 0.8))
+                          if showMore {
+                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                                  ForEach(more, id: \.self) { action in
+                                      cell(action: action, name: action.label, on: false)
                                   }
-                                  .buttonStyle(.plain)
                               }
+                              .transition(.move(edge: .top).combined(with: .opacity))
                           }
-                          .frame(maxHeight: geo.size.height * 0.62)
-                          .onAppear {
-                              withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                                  edgePulse.toggle()
-                              }
-                          }
-
                       }
                       .padding(.vertical, 2)
-                      .frame(maxWidth: .infinity, maxHeight: .infinity)
-                      .overlay(alignment: .top) {
-                          if !toastText.isEmpty {
-                              Text(toastText)
-                                  .font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
-                                  .padding(.horizontal, 12).padding(.vertical, 6)
-                                  .background(Color.black.opacity(0.86), in: Capsule())
-                                  .transition(.move(edge: .top).combined(with: .opacity))
-                                  .animation(.spring(response: 0.3, dampingFraction: 0.8), value: toastText)
-                                  .padding(.top, 2)
-                          }
+                  }
+                  .overlay(alignment: .top) {
+                      if !toastText.isEmpty {
+                          Text(toastText)
+                              .font(.system(size: 9.5, weight: .semibold)).foregroundColor(.white)
+                              .padding(.horizontal, 10).padding(.vertical, 5)
+                              .background(Color.black.opacity(0.86), in: Capsule())
+                              .transition(.move(edge: .top).combined(with: .opacity))
+                              .animation(.spring(response: 0.3, dampingFraction: 0.8), value: toastText)
                       }
                   }
               }
 
+              private func cell(action: ControlAction, name: String, on: Bool) -> some View {
+                  Button { run(action) } label: {
+                      VStack(spacing: 3) {
+                          Image(systemName: action.icon)
+                              .font(.system(size: 17, weight: .regular))
+                              .foregroundColor(action == .sentry && sentryOn ? Theme.amber : Theme.mint)
+                          Text(name)
+                              .font(.system(size: 10, weight: .semibold))
+                              .foregroundColor(.white)
+                              .lineLimit(1).minimumScaleFactor(0.7)
+                      }
+                      .frame(maxWidth: .infinity)
+                      .frame(height: 44)
+                      .background(on ? Theme.mint.opacity(0.14) : Color.white.opacity(0.07),
+                                  in: RoundedRectangle(cornerRadius: 11))
+                      .overlay(RoundedRectangle(cornerRadius: 11)
+                          .stroke(on ? Theme.mint.opacity(0.35) : Color.white.opacity(0.08), lineWidth: 0.8))
+                  }
+                  .buttonStyle(.plain)
+              }
+
               private func showToast(_ text: String) {
                   toastText = text
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                      self.toastText = ""
-                  }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { self.toastText = "" }
               }
 
               private func run(_ action: ControlAction) {
                   if action == .refresh {
                       Task { await CarModel.shared.refresh() }
-                      link.controlFeedback = "车况已刷新"
                       showToast("车况已刷新")
                       return
                   }
-                  // 哨兵按钮：按当前状态翻转到 sentryOn/sentryOff
                   if action == .sentry {
                       let willTurnOn = !sentryOn
                       link.sendControlDirect(willTurnOn ? "sentryOn" : "sentryOff",
@@ -6308,9 +6614,8 @@ jobs:
                       showToast(willTurnOn ? "哨兵已开启" : "哨兵已关闭")
                       return
                   }
-                  // 直连 NAS 控车：不依赖 iPhone / 快捷指令 / 通知
                   link.sendControlDirect(action.rawValue, label: action.label)
-                  showToast("\(action.label) · 指令已下发")
+                  showToast("\(action.label) · 已下发")
               }
           }
 
@@ -6439,6 +6744,9 @@ jobs:
                       ScrollView {
                           VStack(spacing: 8) {
                               // 设置页只放设置项：车控/充电/统计已有独立页面，不再重复
+                              NavigationLink { StatsDetailPage() } label: {
+                                  SettingRow(icon: "chart.bar.fill", title: "行程统计", color: Theme.accent)
+                              }.buttonStyle(.plain)
                               NavigationLink { WatchRemindersView() } label: {
                                   SettingRow(icon: "bell.badge.fill", title: "智能提醒", color:
                                              safety.reminders.isEmpty ? Theme.mint : Theme.amber)
@@ -6452,7 +6760,7 @@ jobs:
                               }.buttonStyle(.plain)
 
                               // 周期哨兵 / 数据上传：设置项（车况数据上传更新服务用于统计）
-                              SettingRow(icon: "shield.fill", title: "周期哨兵", color: Theme.mint,
+                              SettingRow(icon: "shield.fill", title: "哨兵设置", color: Theme.mint,
                                          value: model.status?.sentryOn == true ? "已开启" : "已关闭",
                                          chevron: false)
                               SettingRow(icon: "icloud.fill", title: "数据上传", color: Theme.accent,
@@ -6544,7 +6852,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.16").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.18").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -6643,7 +6951,7 @@ jobs:
                   PageCanvas {
                       VStack(spacing: 0) {
                           PageHeader(title: "行程统计", right: "累计采样",
-                                     actionIcon: "gearshape.fill") { tab = 2 }
+                                     actionIcon: "gearshape.fill") { tab = 3 }
                           StatsContent()
                       }
                   }
@@ -7486,6 +7794,14 @@ jobs:
           cp assets/skins/skin_*.png iPhoneApp/Resources/
           if [ -f car.png ]; then cp car.png WatchApp/Resources/car.png; cp car.png iPhoneApp/Resources/car.png; fi
           echo "=== 皮肤车图已生成：$(ls WatchApp/Resources/skin_*.png | wc -l | tr -d ' ') 套（双端） ==="
+          # 官方快捷车控抠图图标：sips 规范化去不可见块后复制到 iPhone 资源根
+          if [ -d assets/icons ]; then
+            for f in assets/icons/*.png; do
+              sips -s format png "$f" --out "_pngnorm/$(basename "$f")" >/dev/null 2>&1 && cp "_pngnorm/$(basename "$f")" "$f" || true
+            done
+            cp assets/icons/*.png iPhoneApp/Resources/
+            echo "=== 官方图标已就位：$(ls iPhoneApp/Resources/*.png | grep -c -E 'off_|port_dark|bell.png|charge.png') 枚 ==="
+          fi
           # 3D 车模网页资源：复制到 iPhoneApp/Resources（拍平到 bundle 根，相对路径可互引）
           if [ -d assets/web3d ]; then
             mkdir -p iPhoneApp/Resources
@@ -7559,12 +7875,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.16.ipa Payload
-          ls -lh M03Watch-v3.4.16.ipa
+          zip -q -r M03Watch-v3.4.18.ipa Payload
+          ls -lh M03Watch-v3.4.18.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.16-IPA
-          path: M03Watch-v3.4.16.ipa
+          name: M03Watch-v3.4.18-IPA
+          path: M03Watch-v3.4.18.ipa
           retention-days: 30
