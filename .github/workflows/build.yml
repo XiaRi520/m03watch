@@ -6141,6 +6141,18 @@ jobs:
               private var isDriving: Bool { (s.speedKmh ?? 0) > 0 }
               private var speed: Int { max(0, s.speedKmh ?? 0) }
 
+              /// 预计可使用 x 天 x 小时：有历史日均里程时按「日均 + 12km 停放/哨兵」估算，否则按 60km/天
+              private var usableDaysHours: String {
+                  let range = Double(s.rangeKm ?? 0)
+                  guard range > 0 else { return "--" }
+                  let stats = DriveStats.compute(capacity: model.capacity)
+                  let perDay = stats.avgDayKm > 0 ? max(20.0, Double(stats.avgDayKm) + 12.0) : 60.0
+                  let totalHours = range / perDay * 24.0
+                  let days = max(0, Int(totalHours / 24.0))
+                  let hours = max(0, Int(totalHours.truncatingRemainder(dividingBy: 24.0)))
+                  return "\(days)天\(hours)小时"
+              }
+
               private var statusBody: some View {
                   VStack(spacing: 0) {
                       topBar
@@ -6186,8 +6198,18 @@ jobs:
                       .blur(radius: 8)
 
                       VStack(spacing: 0) {
-                          // 续航大字贴近顶部、靠右，不压住车身轮廓
-                          HStack {
+                          // 左上两行「预计可使用 / 6天8小时」绿色大字，右上「剩余续航 380 km」
+                          HStack(alignment: .bottom) {
+                              VStack(alignment: .leading, spacing: 1) {
+                                  Text("预计可使用")
+                                      .font(.system(size: 8.5, weight: .medium))
+                                      .foregroundColor(Theme.dim2)
+                                  Text(usableDaysHours)
+                                      .font(.system(size: 20, weight: .bold, design: .rounded))
+                                      .foregroundColor(Theme.mint)
+                                      .lineLimit(1).minimumScaleFactor(0.75)
+                              }
+                              .padding(.leading, 10).padding(.bottom, 2)
                               Spacer(minLength: 0)
                               VStack(alignment: .trailing, spacing: 0) {
                                   Text("剩余续航")
