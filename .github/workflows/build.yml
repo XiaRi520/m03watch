@@ -6898,7 +6898,7 @@ jobs:
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .overlay(alignment: .top) { tireTipOverlay.padding(.top, 2) }
+                  .overlay(alignment: .bottom) { tireTipOverlay.padding(.bottom, 74) }
                   .animation(.easeInOut(duration: 0.2), value: tireTip)
                   .layoutPriority(1)
                   .clipped()
