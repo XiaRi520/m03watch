@@ -6154,7 +6154,8 @@ jobs:
                   guard usableHours > 0 else { return "--" }
                   let days = max(0, Int(usableHours / 24.0))
                   let hours = max(0, Int(usableHours.truncatingRemainder(dividingBy: 24.0)))
-                  return "\(days)天\(hours)小时"
+                  // 不足 1 天只显示小时，避免「0天16小时」；与预览危险态一致
+                  return days > 0 ? "\(days)天\(hours)小时" : "\(hours)小时"
               }
 
               private var statusBody: some View {
