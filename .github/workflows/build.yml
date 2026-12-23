@@ -3839,11 +3839,11 @@ jobs:
           // 加载较重（约 6 秒），用 ready 回调让外部显示静态图占位。
           struct Car3DView: UIViewRepresentable {
               let carColor: (Double, Double, Double)
-              @Binding var ready: Bool
               /// 是否开启官方拉花贴图层（英文拉花皮肤为 true）
               var livery: Bool = false
               /// 拉花文字（M03 / XPENG / 620 / AWD / ELECTRIC / MAX）
               var liveryText: String = ""
+              @Binding var ready: Bool
               /// 可选：车控部件动画，键为 doorFL/doorFR/doorRL/doorRR/hood/trunk，值为是否打开
               var parts: [String: Bool]? = nil
               /// 可选：车灯 head/tail/lamp
