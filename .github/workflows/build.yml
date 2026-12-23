@@ -114,6 +114,10 @@ jobs:
               @ObservedObject private var safety = WatchSafety.shared
               @Binding var tab: Int
 
+              init(tab: Binding<Int>) {
+                  self._tab = tab
+              }
+
               var body: some View {
                   NavigationStack {
                       ScrollView {
