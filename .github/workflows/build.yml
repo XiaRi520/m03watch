@@ -2287,29 +2287,29 @@ jobs:
                                       Car3DView(carColor: CarSkins.paintColor(for: skin.skinId),
                                                 livery: CarModels.isLivery(skin.skinId),
                                                 liveryText: CarSkins.liveryText(for: skin.skinId), ready: $home3DReady)
-                                      // 车图两侧胎压：左侧前轮、右侧后轮，触摸显示当季建议胎压
-                                      HStack {
-                                          homeTirePill(title: "前轮",
-                                                       text: "\(phoneTireText(model.status?.tires[0])) / \(phoneTireText(model.status?.tires[1]))",
-                                                       warn: phoneTireWarn(model.status?.tires[0], model.status?.tires[1]))
-                                          Spacer(minLength: 0).allowsHitTesting(false)
-                                          homeTirePill(title: "后轮",
-                                                       text: "\(phoneTireText(model.status?.tires[2])) / \(phoneTireText(model.status?.tires[3]))",
-                                                       warn: phoneTireWarn(model.status?.tires[2], model.status?.tires[3]))
-                                      }
-                                      .padding(.horizontal, 14)
-                                      .padding(.bottom, 14)
+                                      // 车图两侧胎压：只显示简洁双数字，触摸时原位替换为当季建议，不遮挡
                                       if let tip = homeTireTip {
                                           Text(tip)
                                               .font(.system(size: 11, weight: .semibold))
                                               .foregroundColor(PhoneTheme.ink)
-                                              .padding(.horizontal, 12).padding(.vertical, 7)
-                                              .background(Color.white, in: Capsule())
-                                              .overlay(Capsule().stroke(PhoneTheme.border, lineWidth: 1))
-                                              .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                                              .frame(maxWidth: .infinity, alignment: .center)
+                                              .padding(.horizontal, 12)
+                                              .padding(.bottom, 14)
+                                              .contentShape(Rectangle())
                                               .onTapGesture { homeTireTip = nil }
                                               .transition(.opacity)
-                                              .zIndex(5)
+                                      } else {
+                                          HStack {
+                                              homeTirePill(
+                                                  text: "\(phoneTireText(model.status?.tires[0])) / \(phoneTireText(model.status?.tires[1]))",
+                                                  warn: phoneTireWarn(model.status?.tires[0], model.status?.tires[1]))
+                                              Spacer(minLength: 0).allowsHitTesting(false)
+                                              homeTirePill(
+                                                  text: "\(phoneTireText(model.status?.tires[2])) / \(phoneTireText(model.status?.tires[3]))",
+                                                  warn: phoneTireWarn(model.status?.tires[2], model.status?.tires[3]))
+                                          }
+                                          .padding(.horizontal, 14)
+                                          .padding(.bottom, 14)
                                       }
                                   }
                                   .frame(height: 220)
@@ -2757,18 +2757,16 @@ jobs:
                   return "当前是\(season)季，建议胎压加到 \(bar) bar"
               }
 
-              private func homeTirePill(title: String, text: String, warn: Bool) -> some View {
-                  VStack(spacing: 1) {
-                      Text(title).font(.system(size: 9.5, weight: .medium)).foregroundColor(PhoneTheme.ink.opacity(0.5))
-                      Text(text).font(.system(size: 12, weight: .semibold, design: .rounded))
-                          .foregroundColor(warn ? Color(red: 0.95, green: 0.30, blue: 0.27) : PhoneTheme.green)
-                          .monospacedDigit()
-                  }
-                  .padding(.horizontal, 10).padding(.vertical, 5)
-                  .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-                  .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
-                  .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-                  .onTapGesture { homeTireTip = homeTireTip == nil ? phoneSeasonAdvice() : nil }
+              private func homeTirePill(text: String, warn: Bool) -> some View {
+                  Text(text)
+                      .font(.system(size: 12, weight: .semibold, design: .rounded))
+                      .foregroundColor(warn ? Color(red: 0.95, green: 0.30, blue: 0.27) : PhoneTheme.green)
+                      .monospacedDigit()
+                      .padding(.horizontal, 10).padding(.vertical, 6)
+                      .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+                      .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
+                      .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                      .onTapGesture { homeTireTip = phoneSeasonAdvice() }
               }
 
           }
@@ -6862,18 +6860,30 @@ jobs:
 
                           Spacer(minLength: 0)
 
-                          // 胎压贴着轮子：前轮 / 后轮各一枚，异常暖金
-                          HStack {
-                              wheelBadge(label: "前轮", text: "\(s.tireTexts[0]) / \(s.tireTexts[1])",
-                                         color: tirePairColor(s.tires[0], s.tires[1]))
-                                  .onTapGesture { tireTip = tireTip == nil ? seasonTireAdvice() : nil }
-                              Spacer(minLength: 0)
-                              wheelBadge(label: "后轮", text: "\(s.tireTexts[2]) / \(s.tireTexts[3])",
-                                         color: tirePairColor(s.tires[2], s.tires[3]))
-                                  .onTapGesture { tireTip = tireTip == nil ? seasonTireAdvice() : nil }
+                          // 胎压贴着轮子：只显示简洁双数字，触摸时原位替换为当季建议，不遮挡任何内容
+                          if let tip = tireTip {
+                              Text(tip)
+                                  .font(.system(size: 9, weight: .semibold))
+                                  .foregroundColor(Theme.mint)
+                                  .lineLimit(1).minimumScaleFactor(0.75)
+                                  .frame(maxWidth: .infinity, alignment: .center)
+                                  .padding(.horizontal, 8)
+                                  .padding(.bottom, 9)
+                                  .contentShape(Rectangle())
+                                  .onTapGesture { tireTip = nil }
+                          } else {
+                              HStack {
+                                  wheelBadge(text: "\(s.tireTexts[0]) / \(s.tireTexts[1])",
+                                             color: tirePairColor(s.tires[0], s.tires[1]))
+                                      .onTapGesture { tireTip = seasonTireAdvice() }
+                                  Spacer(minLength: 0)
+                                  wheelBadge(text: "\(s.tireTexts[2]) / \(s.tireTexts[3])",
+                                             color: tirePairColor(s.tires[2], s.tires[3]))
+                                      .onTapGesture { tireTip = seasonTireAdvice() }
+                              }
+                              .padding(.horizontal, 10)
+                              .padding(.bottom, 8)
                           }
-                          .padding(.horizontal, 10)
-                          .padding(.bottom, 8)
 
                           // 守护条：悬浮玻璃胶囊，往中间收、离表盘圆角远一点，避免贴边被切
                           HStack(spacing: 5) {
@@ -6904,7 +6914,6 @@ jobs:
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .overlay(alignment: .bottom) { tireTipOverlay.padding(.bottom, 74) }
                   .animation(.easeInOut(duration: 0.2), value: tireTip)
                   .layoutPriority(1)
                   .clipped()
@@ -6953,17 +6962,14 @@ jobs:
                   .clipped()
               }
 
-              /// 贴轮子的胎压小牌：前轴 / 后轴各一枚，异常暖金
-              private func wheelBadge(label: String, text: String, color: Color) -> some View {
-                  VStack(spacing: 1) {
-                      Text(label).font(.system(size: 7)).foregroundColor(Theme.dim2)
-                      Text(text)
-                          .font(.system(size: 9, weight: .semibold))
-                          .foregroundColor(color).monospacedDigit()
-                  }
-                  .padding(.horizontal, 6).padding(.vertical, 3)
-                  .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
-                  .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
+              /// 贴轮子的胎压小牌：只放简洁双数字，异常标红
+              private func wheelBadge(text: String, color: Color) -> some View {
+                  Text(text)
+                      .font(.system(size: 11, weight: .semibold, design: .rounded))
+                      .foregroundColor(color).monospacedDigit()
+                      .padding(.horizontal, 10).padding(.vertical, 6)
+                      .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+                      .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
               }
 
               /// 触摸胎压时提示当季建议胎压：冬 2.6 / 夏 2.4 / 春秋 2.5（bar）
@@ -6978,21 +6984,6 @@ jobs:
                   default: season = "冬"; bar = "2.6"
                   }
                   return "当前是\(season)季，建议胎压加到 \(bar) bar"
-              }
-
-              private var tireTipOverlay: some View {
-                  Group {
-                      if let tip = tireTip {
-                          Text(tip)
-                              .font(.system(size: 9.5, weight: .semibold))
-                              .foregroundColor(.white)
-                              .padding(.horizontal, 9).padding(.vertical, 5)
-                              .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                              .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.border, lineWidth: 0.8))
-                              .onTapGesture { tireTip = nil }
-                              .transition(.opacity)
-                      }
-                  }
               }
 
               private func tirePairColor(_ a: Int?, _ b: Int?) -> Color {
