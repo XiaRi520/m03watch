@@ -519,21 +519,27 @@ jobs:
           /// iPhone「车型」在手表上的对应页（覆盖 24/25/26 款与商务版）
           struct WatchModelSettingsPage: View {
               @ObservedObject var model = CarModel.shared
-              private let models: [(id: String, title: String, capacity: Double, range: Int)] = [
-                  ("m03_24_515", "24款 M03 515", 51.8, 515),
-                  ("m03_24_620", "24款 M03 620", 62.2, 620),
-                  ("m03_25_515plus", "25款 M03 515Plus", 51.8, 515),
-                  ("m03_25_620plus", "25款 M03 620Plus", 62.2, 620),
-                  ("m03_25_502max", "25款 M03 502Max", 51.8, 502),
-                  ("m03_25_600max", "25款 M03 600Max", 62.2, 600),
-                  ("m03_26_540", "26款 M03 540Plus", 51.8, 540),
-                  ("m03_26_640plus", "26款 M03 640Plus", 62.2, 640),
-                  ("m03_26_510max", "26款 M03 510Max", 51.8, 510),
-                  ("m03_26_610max", "26款 M03 610Max", 61.6, 610),
-                  ("m03_26_510ultrase", "26款 M03 510Ultra", 51.8, 510),
-                  ("m03_26_610ultrase", "26款 M03 610Ultra", 61.6, 610),
-                  ("m03_biz_515", "M03 商务 515", 51.8, 515),
-                  ("m03_biz_620", "M03 商务 620", 62.2, 620)
+              private struct WatchModelOption: Identifiable {
+                  let id: String
+                  let title: String
+                  let capacity: Double
+                  let range: Int
+              }
+              private let models: [WatchModelOption] = [
+                  WatchModelOption(id: "m03_24_515", title: "24款 M03 515", capacity: 51.8, range: 515),
+                  WatchModelOption(id: "m03_24_620", title: "24款 M03 620", capacity: 62.2, range: 620),
+                  WatchModelOption(id: "m03_25_515plus", title: "25款 M03 515Plus", capacity: 51.8, range: 515),
+                  WatchModelOption(id: "m03_25_620plus", title: "25款 M03 620Plus", capacity: 62.2, range: 620),
+                  WatchModelOption(id: "m03_25_502max", title: "25款 M03 502Max", capacity: 51.8, range: 502),
+                  WatchModelOption(id: "m03_25_600max", title: "25款 M03 600Max", capacity: 62.2, range: 600),
+                  WatchModelOption(id: "m03_26_540", title: "26款 M03 540Plus", capacity: 51.8, range: 540),
+                  WatchModelOption(id: "m03_26_640plus", title: "26款 M03 640Plus", capacity: 62.2, range: 640),
+                  WatchModelOption(id: "m03_26_510max", title: "26款 M03 510Max", capacity: 51.8, range: 510),
+                  WatchModelOption(id: "m03_26_610max", title: "26款 M03 610Max", capacity: 61.6, range: 610),
+                  WatchModelOption(id: "m03_26_510ultrase", title: "26款 M03 510Ultra", capacity: 51.8, range: 510),
+                  WatchModelOption(id: "m03_26_610ultrase", title: "26款 M03 610Ultra", capacity: 61.6, range: 610),
+                  WatchModelOption(id: "m03_biz_515", title: "M03 商务 515", capacity: 51.8, range: 515),
+                  WatchModelOption(id: "m03_biz_620", title: "M03 商务 620", capacity: 62.2, range: 620)
               ]
 
               var body: some View {
@@ -7469,7 +7475,7 @@ jobs:
           }
 
           /// 皮肤 id 对应的中文名（手表设置页显示）
-          private func skinName(_ id: String) -> String {
+          func skinName(_ id: String) -> String {
               let map: [String: String] = [
                   "white": "冰川白", "black": "曜石黑", "blue": "星云蓝", "red": "烈焰红",
                   "green": "松林绿", "gold": "香槟金",
