@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.19"
-              CURRENT_PROJECT_VERSION: "59"
+              MARKETING_VERSION: "3.4.20"
+              CURRENT_PROJECT_VERSION: "60"
           targets:
             M03Watch:
               type: application
@@ -109,9 +109,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.19</string>
+            <string>3.4.20</string>
             <key>CFBundleVersion</key>
-            <string>59</string>
+            <string>60</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -137,9 +137,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.19</string>
+            <string>3.4.20</string>
             <key>CFBundleVersion</key>
-            <string>59</string>
+            <string>60</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -3042,8 +3042,11 @@ jobs:
                           carModelId = link.carModel.id
                           skinId = link.skinId
                           if let limit = carModel.status?.chargeLimit { chargeLimit = limit }
+                          // 先恢复本机已选哨兵设置，切页/重启都不会再丢；再向服务端核对
+                          restoreSentryLocally()
                           Task { await loadSentrySchedule() }
                       }
+                      .onDisappear { cacheSentryLocally() }
                       .onChange(of: urlText) { _, newValue in
                           var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                           while t.hasSuffix("/") { t.removeLast() }
@@ -3311,6 +3314,38 @@ jobs:
                   }
               }
 
+              /// 哨兵设置按车况地址做本机缓存，避免服务端读回默认值时把「一直持续」冲掉
+              private var sentryCacheKey: String { "sentry_schedule_cache_" + link.savedURL }
+
+              private func cacheSentryLocally() {
+                  UserDefaults.standard.set([
+                      "enabled": sentryEnabled,
+                      "mode": sentryMode,
+                      "intervalHours": sentryIntervalHours,
+                      "durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
+                      "alwaysOn": sentryAlwaysOn,
+                      "startHour": sentryStart,
+                      "endHour": sentryEnd,
+                      "autoOff": sentryAutoOff,
+                      "savedAt": Date().timeIntervalSince1970
+                  ], forKey: sentryCacheKey)
+              }
+
+              @discardableResult
+              private func restoreSentryLocally() -> Bool {
+                  guard let d = UserDefaults.standard.dictionary(forKey: sentryCacheKey) else { return false }
+                  sentryEnabled = d["enabled"] as? Bool ?? false
+                  sentryMode = d["mode"] as? String ?? "interval"
+                  sentryIntervalHours = d["intervalHours"] as? Int ?? 4
+                  let dm = d["durationMin"] as? Int ?? 0
+                  sentryAlwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
+                  sentryDurationMin = dm > 0 ? dm : 30
+                  sentryStart = d["startHour"] as? Int ?? 22
+                  sentryEnd = d["endHour"] as? Int ?? 8
+                  sentryAutoOff = d["autoOff"] as? Bool ?? true
+                  return true
+              }
+
               private func loadSentrySchedule() async {
                   guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else { return }
                   comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
@@ -3319,22 +3354,40 @@ jobs:
                       let (data, _) = try await URLSession.shared.data(from: url)
                       guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                             (obj["ok"] as? Bool) == true else { return }
-                      sentryEnabled = obj["enabled"] as? Bool ?? false
-                      sentryMode = obj["mode"] as? String ?? "interval"
-                      sentryIntervalHours = obj["intervalHours"] as? Int ?? 4
-                      let dm = obj["durationMin"] as? Int ?? 0
-                      sentryAlwaysOn = dm <= 0
-                      sentryDurationMin = dm > 0 ? dm : 30
-                      sentryStart = obj["startHour"] as? Int ?? 22
-                      sentryEnd = obj["endHour"] as? Int ?? 8
-                      sentryAutoOff = obj["autoOff"] as? Bool ?? true
+                      let svrEnabled = obj["enabled"] as? Bool ?? false
+                      let svrMode = obj["mode"] as? String ?? "interval"
+                      let svrInterval = obj["intervalHours"] as? Int ?? 4
+                      let svrDuration = obj["durationMin"] as? Int ?? 0
+                      let svrAlwaysOn = svrDuration <= 0
+                      let svrStart = obj["startHour"] as? Int ?? 22
+                      let svrEnd = obj["endHour"] as? Int ?? 8
+                      let svrAutoOff = obj["autoOff"] as? Bool ?? true
+                      // 首次进入（无本机缓存）采用服务端配置；已有本机保存则不再被服务端默认值覆盖
+                      if !restoreSentryLocally() {
+                          sentryEnabled = svrEnabled
+                          sentryMode = svrMode
+                          sentryIntervalHours = svrInterval
+                          sentryAlwaysOn = svrAlwaysOn
+                          sentryDurationMin = svrDuration > 0 ? svrDuration : 30
+                          sentryStart = svrStart
+                          sentryEnd = svrEnd
+                          sentryAutoOff = svrAutoOff
+                          cacheSentryLocally()
+                      } else if svrAlwaysOn != sentryAlwaysOn || svrEnabled != sentryEnabled || svrMode != sentryMode {
+                          scheduleStatus = "本机已保留「\(sentryAlwaysOn ? "一直持续" : "指定分钟")」；服务端读回「\(svrAlwaysOn ? "一直持续" : "\(svrDuration) 分钟")」"
+                      }
                   } catch {
                       scheduleStatus = "读取定时设置失败：\(error.localizedDescription)"
                   }
               }
 
               private func saveSentrySchedule() async {
-                  guard let url = URL(string: cleaned + "/sentry/schedule") else {
+                  guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else {
+                      scheduleStatus = "地址格式不对。"
+                      return
+                  }
+                  comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
+                  guard let url = comps.url else {
                       scheduleStatus = "地址格式不对。"
                       return
                   }
@@ -3347,6 +3400,7 @@ jobs:
                       "mode": sentryMode,
                       "intervalHours": sentryIntervalHours,
                       "durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
+                      "alwaysOn": sentryAlwaysOn,
                       "startHour": sentryStart,
                       "endHour": sentryEnd,
                       "autoOff": sentryAutoOff
@@ -3356,8 +3410,12 @@ jobs:
                       let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
                       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                       let okFlag = (obj?["ok"] as? Bool) ?? false
-                      scheduleStatus = code == 200 && okFlag
-                          ? "已保存，下一次轮询生效。" : "保存失败（HTTP \(code)）"
+                      if code == 200 && okFlag {
+                          cacheSentryLocally()
+                          scheduleStatus = "已保存，下一次轮询生效。"
+                      } else {
+                          scheduleStatus = "保存失败（HTTP \(code)）"
+                      }
                   } catch {
                       scheduleStatus = "保存失败：\(error.localizedDescription)"
                   }
@@ -3372,7 +3430,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.19").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.20").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -4812,6 +4870,7 @@ jobs:
                       .tabViewStyle(.page)
                       .animation(.easeInOut(duration: 0.25), value: tab)
                   }
+                  .ignoresSafeArea(edges: .top)
                   .background(Theme.bg)
                   .task { await CarModel.shared.runLoop() }
                   .onChange(of: scenePhase) { _, phase in
@@ -6050,7 +6109,7 @@ jobs:
               }
 
               var body: some View {
-                  // 主屏固定一屏显示，不滚动；全屏排版、顶部不留白
+                  // 主屏固定一屏显示，不滚动；全屏排版，仅避让系统时钟
                   VStack(spacing: 0) {
                       if model.needsSetup {
                           PageHeader(title: model.carTitle, right: ageText(model.status?.updatedAt),
@@ -6062,6 +6121,7 @@ jobs:
                           statusBody
                       }
                   }
+                  .padding(.top, 38)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                   .onReceive(chargeTimer) { _ in
                       if s.charging == true || isDriving { chargeFlow = chargeFlow >= 1 ? 0 : chargeFlow + 0.02 }
@@ -6097,14 +6157,12 @@ jobs:
               }
 
               private var topBar: some View {
+                  // 系统已显示时钟，这里不再重复时间，把空间让给车图与续航大字
                   HStack(alignment: .center, spacing: 4) {
                       Text(model.carTitle)
                           .font(.system(size: 9, weight: .semibold))
                           .foregroundColor(.white)
                           .lineLimit(1).minimumScaleFactor(0.7)
-                      Text(timeText)
-                          .font(.system(size: 8, weight: .medium, design: .rounded))
-                          .foregroundColor(.white.opacity(0.72))
                       Spacer(minLength: 0)
                       HStack(spacing: 1) {
                           Image(systemName: "bolt.fill").font(.system(size: 8, weight: .semibold))
@@ -6113,11 +6171,11 @@ jobs:
                               .foregroundColor(.white).monospacedDigit()
                       }
                   }
-                  .frame(height: 17)
+                  .frame(height: 14)
                   .padding(.horizontal, 8)
               }
 
-              /// 停车态：车图上移，续航大字压在车尾（画面右侧），底部保留哨兵/门锁状态
+              /// 停车态：官方白车撑满宽度，续航大字压车上方，底部保留胎压与哨兵/门锁状态
               private var parkedBody: some View {
                   ZStack(alignment: .bottom) {
                       RadialGradient(
@@ -6127,67 +6185,71 @@ jobs:
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                       .blur(radius: 8)
 
-                      CarArtLarge()
-                          .offset(y: -20)
-
-                      // 车头在左、车尾在右：续航数字贴车顶上方、靠车尾，不压住车身轮廓
-                      VStack {
-                          Spacer(minLength: 0)
+                      VStack(spacing: 0) {
+                          // 续航大字贴近顶部、靠右，不压住车身轮廓
                           HStack {
                               Spacer(minLength: 0)
-                              VStack(spacing: 0) {
+                              VStack(alignment: .trailing, spacing: 0) {
                                   Text("剩余续航")
-                                      .font(.system(size: 8.5, weight: .medium)).foregroundColor(Theme.dim2)
+                                      .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.dim2)
                                   HStack(alignment: .firstTextBaseline, spacing: 2) {
                                       Text("\(s.rangeKm ?? 0)")
-                                          .font(.system(size: 36, weight: .semibold, design: .rounded))
+                                          .font(.system(size: 44, weight: .semibold, design: .rounded))
                                           .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
                                           .shadow(color: .black.opacity(0.7), radius: 6, x: 0, y: 2)
-                                      Text("km").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.dim)
+                                      Text("km").font(.system(size: 12, weight: .medium)).foregroundColor(Theme.dim)
                                   }
                               }
-                              .padding(.trailing, 2)
+                              .padding(.trailing, 10)
                           }
-                          Spacer(minLength: 0)
-                      }
-                      .padding(.bottom, 125)
+                          .padding(.top, 4)
 
-                      // 胎压贴着轮子：前轮 / 后轮各一枚，异常暖金（不再用离车很远的横条）
-                      HStack {
-                          wheelBadge(label: "前轮", text: "\(s.tireTexts[0]) / \(s.tireTexts[1])",
-                                     color: tirePairColor(s.tires[0], s.tires[1]))
                           Spacer(minLength: 0)
-                          wheelBadge(label: "后轮", text: "\(s.tireTexts[2]) / \(s.tireTexts[3])",
-                                     color: tirePairColor(s.tires[2], s.tires[3]))
-                      }
-                      .padding(.horizontal, 10)
-                      .offset(y: 80) // 落在车图下方、贴轮子但不压车身
 
-                      // 守护条：悬浮玻璃胶囊，往中间收、离表盘圆角远一点，避免贴边被切
-                      HStack(spacing: 5) {
-                          Image(systemName: model.status?.sentryOn == true ? "shield.fill" : "shield")
-                              .font(.system(size: 11, weight: .semibold))
-                              .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
-                          Text(model.status?.sentryOn == true ? "哨兵已开启" : "哨兵已关闭")
-                              .font(.system(size: 9.5, weight: .medium))
-                              .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
+                          // 官方车图占满表盘宽度，无手势拦截，保证左滑直达车控
+                          CarArtLarge()
+                              .padding(.horizontal, -4)
+
                           Spacer(minLength: 0)
-                          Text(model.status?.charging == true ? "充电中"
-                               : (s.gearText == "P" ? "P 挡驻车"
-                                  : (s.gearText == "--" ? "车辆静止" : s.gearText)))
-                              .font(.system(size: 9, weight: .semibold))
-                              .foregroundColor(model.status?.charging == true ? Theme.mint : Theme.dim)
-                          Image(systemName: s.doorLocked == true ? "lock.fill" : "lock.open.fill")
-                              .font(.system(size: 10)).foregroundColor(s.doorLocked == true ? Theme.mint : Theme.danger)
-                          Image(systemName: s.doorsClosed == true && s.windowsClosed == true ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                              .font(.system(size: 10)).foregroundColor(s.doorsClosed == true && s.windowsClosed == true ? Theme.mint : Theme.danger)
+
+                          // 胎压贴着轮子：前轮 / 后轮各一枚，异常暖金
+                          HStack {
+                              wheelBadge(label: "前轮", text: "\(s.tireTexts[0]) / \(s.tireTexts[1])",
+                                         color: tirePairColor(s.tires[0], s.tires[1]))
+                              Spacer(minLength: 0)
+                              wheelBadge(label: "后轮", text: "\(s.tireTexts[2]) / \(s.tireTexts[3])",
+                                         color: tirePairColor(s.tires[2], s.tires[3]))
+                          }
+                          .padding(.horizontal, 10)
+                          .padding(.bottom, 8)
+
+                          // 守护条：悬浮玻璃胶囊，往中间收、离表盘圆角远一点，避免贴边被切
+                          HStack(spacing: 5) {
+                              Image(systemName: model.status?.sentryOn == true ? "shield.fill" : "shield")
+                                  .font(.system(size: 11, weight: .semibold))
+                                  .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
+                              Text(model.status?.sentryOn == true ? "哨兵已开启" : "哨兵已关闭")
+                                  .font(.system(size: 9.5, weight: .medium))
+                                  .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
+                              Spacer(minLength: 0)
+                              Text(model.status?.charging == true ? "充电中"
+                                   : (s.gearText == "P" ? "P 挡驻车"
+                                      : (s.gearText == "--" ? "车辆静止" : s.gearText)))
+                                  .font(.system(size: 9, weight: .semibold))
+                                  .foregroundColor(model.status?.charging == true ? Theme.mint : Theme.dim)
+                              Image(systemName: s.doorLocked == true ? "lock.fill" : "lock.open.fill")
+                                  .font(.system(size: 10)).foregroundColor(s.doorLocked == true ? Theme.mint : Theme.danger)
+                              Image(systemName: s.doorsClosed == true && s.windowsClosed == true ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                  .font(.system(size: 10)).foregroundColor(s.doorsClosed == true && s.windowsClosed == true ? Theme.mint : Theme.danger)
+                          }
+                          .padding(.horizontal, 12)
+                          .padding(.vertical, 6)
+                          .background(.ultraThinMaterial, in: Capsule())
+                          .overlay(Capsule().stroke(Theme.border, lineWidth: 0.8))
+                          .padding(.horizontal, 16)
+                          .padding(.bottom, 10)
                       }
-                      .padding(.horizontal, 12)
-                      .padding(.vertical, 6)
-                      .background(.ultraThinMaterial, in: Capsule())
-                      .overlay(Capsule().stroke(Theme.border, lineWidth: 0.8))
-                      .padding(.horizontal, 20)
-                      .padding(.bottom, 14)
+                      .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                   .layoutPriority(1)
@@ -6261,12 +6323,33 @@ jobs:
               }
           }
 
-          /// 主界面 3D 车模：watchOS 不支持 WKWebView，使用实时 3D 网格投影渲染，
-          /// 支持手指左右拖动 360° 旋转，车漆跟随皮肤，大灯/尾灯随状态发光。
+          /// 主界面官方车图：严格复用 assets/skins/skin_<id>.png（675×288 RGBA 透明底）。
+          /// 不使用自绘网格，也不挂任何 DragGesture，以免抢占 TabView 的左滑切页手势。
           struct CarArtLarge: View {
+              @ObservedObject var model = CarModel.shared
+
+              private static func officialImage(for id: String) -> UIImage? {
+                  if let p = Bundle.main.path(forResource: "skin_" + id, ofType: "png"),
+                     let img = UIImage(contentsOfFile: p) { return img }
+                  if let p = Bundle.main.path(forResource: "skin_white", ofType: "png") {
+                      return UIImage(contentsOfFile: p)
+                  }
+                  return nil
+              }
+
               var body: some View {
-                  WatchCar3D()
-                      .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  Group {
+                      if let ui = Self.officialImage(for: SkinStore.skinId) {
+                          Image(uiImage: ui)
+                              .resizable()
+                              .scaledToFit()
+                              .frame(maxWidth: .infinity)
+                              .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+                      } else {
+                          Color.clear
+                      }
+                  }
+                  .animation(.easeInOut(duration: 0.25), value: model.skinVersion)
               }
           }
 
@@ -6775,7 +6858,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.19").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.20").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -7799,12 +7882,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.19.ipa Payload
-          ls -lh M03Watch-v3.4.19.ipa
+          zip -q -r M03Watch-v3.4.20.ipa Payload
+          ls -lh M03Watch-v3.4.20.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.19-IPA
-          path: M03Watch-v3.4.19.ipa
+          name: M03Watch-v3.4.20-IPA
+          path: M03Watch-v3.4.20.ipa
           retention-days: 30
