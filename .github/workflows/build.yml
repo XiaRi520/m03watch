@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.20"
-              CURRENT_PROJECT_VERSION: "60"
+              MARKETING_VERSION: "3.4.21"
+              CURRENT_PROJECT_VERSION: "61"
           targets:
             M03Watch:
               type: application
@@ -103,15 +103,561 @@ jobs:
                   INFOPLIST_KEY_CFBundleDisplayName: M03助手
                   ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
           PROJECT_EOF
+
+          cat > WatchApp/WatchSettingsPages.swift <<'WATCH_SETTINGS_EOF'
+          import SwiftUI
+
+          /// 手表设置页：参考官方车控布局，并把 iPhone 端设置尽可能完整地搬进手表（可上下滚动）
+          struct WatchSettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              @ObservedObject var link = WatchLink.shared
+              @ObservedObject private var safety = WatchSafety.shared
+              @Binding var tab: Int
+
+              var body: some View {
+                  NavigationStack {
+                      ScrollView {
+                          VStack(spacing: 7) {
+                              primaryLinks
+                              settingsLinks
+                              infoCard
+                              quickActions
+                              if !link.controlFeedback.isEmpty {
+                                  Text(link.controlFeedback)
+                                      .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+                                      .lineLimit(2).multilineTextAlignment(.center)
+                              }
+                          }
+                          .padding(.horizontal, 8)
+                          .padding(.vertical, 4)
+                      }
+                      .navigationTitle("设置")
+                      .onAppear { model.reloadSettings() }
+                  }
+              }
+
+              /// 顶部三大入口（与官方参考一致：车控 / 充电管理 / 行程统计）
+              private var primaryLinks: some View {
+                  VStack(spacing: 6) {
+                      NavigationLink { ControlPage() } label: {
+                          SettingRow(icon: "lock.fill", title: "车控", color: Theme.mint)
+                      }.buttonStyle(.plain)
+                      NavigationLink { ChargePage() } label: {
+                          SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
+                      }.buttonStyle(.plain)
+                      NavigationLink { StatsDetailPage() } label: {
+                          SettingRow(icon: "chart.bar.fill", title: "行程统计", color: Theme.accent)
+                      }.buttonStyle(.plain)
+                  }
+              }
+
+              /// iPhone 端全部设置项在手表上的对应入口
+              private var settingsLinks: some View {
+                  VStack(spacing: 6) {
+                      NavigationLink { WatchServerSettingsPage() } label: {
+                          SettingRow(icon: "server.rack", title: "车况地址与自检", color: Theme.accent,
+                                     value: model.errorText == nil ? "正常" : "异常")
+                      }.buttonStyle(.plain)
+                      NavigationLink { WatchRemindersView() } label: {
+                          SettingRow(icon: "bell.badge.fill", title: "智能提醒", color:
+                                     safety.reminders.isEmpty ? Theme.mint : Theme.amber,
+                                     value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条")
+                      }.buttonStyle(.plain)
+                      NavigationLink { WatchSafetyView() } label: {
+                          SettingRow(icon: "shield.fill", title: "安全预警", color:
+                                     safety.alerts.isEmpty ? Theme.mint : Theme.danger,
+                                     value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条")
+                      }.buttonStyle(.plain)
+                      SettingRow(icon: "bell", title: "允许通知提醒", color: Theme.dim,
+                                 value: "iPhone 设置", chevron: false)
+                      NavigationLink { WatchSentrySettingsPage() } label: {
+                          SettingRow(icon: "shield.fill", title: "哨兵设置", color: Theme.mint,
+                                     value: watchSentrySummary())
+                      }.buttonStyle(.plain)
+                      NavigationLink { WatchChargeSettingsPage() } label: {
+                          SettingRow(icon: "bolt.fill", title: "充电上限与预约", color: Theme.accent,
+                                     value: "\(model.status?.chargeLimit ?? 100)%")
+                      }.buttonStyle(.plain)
+                      NavigationLink { WatchModelSettingsPage() } label: {
+                          SettingRow(icon: "car.fill", title: "车型", color: Theme.accent,
+                                     value: model.carTitle)
+                      }.buttonStyle(.plain)
+                      NavigationLink { WatchSkinSettingsPage() } label: {
+                          SettingRow(icon: "paintbrush.fill", title: "车机皮肤", color: Theme.accent,
+                                     value: skinName(model.skinId))
+                      }.buttonStyle(.plain)
+                      SettingRow(icon: "icloud.fill", title: "数据上传", color: Theme.accent,
+                                 value: "已开启", chevron: false)
+                      NavigationLink { WatchActionLogPage() } label: {
+                          SettingRow(icon: "list.bullet.rectangle", title: "操作日志", color: Theme.dim)
+                      }.buttonStyle(.plain)
+                      NavigationLink { AboutPage() } label: {
+                          SettingRow(icon: "info.circle.fill", title: "关于与帮助", color: Theme.dim)
+                      }.buttonStyle(.plain)
+                  }
+              }
+
+              private var infoCard: some View {
+                  VStack(alignment: .leading, spacing: 6) {
+                      RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
+                              color: model.errorText == nil ? Theme.mint : Theme.danger)
+                      RowView(title: "车型", value: model.carTitle)
+                      RowView(title: "皮肤", value: skinName(model.skinId), color: Theme.accent)
+                      RowView(title: "哨兵", value: model.status?.sentryText ?? "--",
+                              color: model.status?.sentryOn == true ? Theme.mint : .white)
+                      RowView(title: "哨兵设置", value: watchSentrySummary(), color: Theme.mint)
+                      RowView(title: "充电上限", value: "\(model.status?.chargeLimit ?? 100)%")
+                      RowView(title: "刷新", value: "每 3 秒")
+                  }
+                  .padding(10)
+                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
+              }
+
+              private var quickActions: some View {
+                  HStack(spacing: 6) {
+                      Button { runSentry() } label: {
+                          Label("哨兵", systemImage: "shield.fill")
+                              .font(.system(size: 12, weight: .semibold))
+                              .frame(maxWidth: .infinity).frame(height: 30)
+                      }
+                      .buttonStyle(.bordered).tint(Theme.mint)
+                      Button { Task { await model.refresh() } } label: {
+                          Label("刷新", systemImage: "arrow.clockwise")
+                              .font(.system(size: 12, weight: .semibold))
+                              .frame(maxWidth: .infinity).frame(height: 30)
+                      }
+                      .buttonStyle(.bordered).tint(Theme.accent)
+                  }
+              }
+
+              private func runSentry() {
+                  let willTurnOn = !(model.status?.sentryOn == true)
+                  let cmd = willTurnOn ? "sentryOn" : "sentryOff"
+                  link.sendControlDirect(cmd, label: willTurnOn ? "开哨兵" : "关哨兵")
+              }
+          }
+
+          /// 与 iPhone「车况地址 / 车控令牌 / 测试连接 / 车控自检」一一对应
+          struct WatchServerSettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              @ObservedObject var link = WatchLink.shared
+              @State private var urlText = SettingsStore.baseURL
+              @State private var token = WatchLink.shared.controlToken
+              @State private var result = ""
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          VStack(alignment: .leading, spacing: 4) {
+                              Text("车况地址").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+                              TextField("http://地址:8890", text: $urlText)
+                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                  .font(.system(size: 12))
+                                  .padding(8)
+                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                                  .onChange(of: urlText) { _, v in
+                                      let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                                      guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
+                                      SettingsStore.setBaseURL(t)
+                                      model.reloadSettings()
+                                      Task { await model.refresh() }
+                                  }
+                              Button("测试连接") { Task { await check(path: "/health") } }
+                                  .buttonStyle(.bordered).tint(Theme.accent)
+                                  .frame(maxWidth: .infinity)
+                          }
+                          VStack(alignment: .leading, spacing: 4) {
+                              Text("车控令牌").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+                              TextField("车控令牌", text: $token)
+                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                  .font(.system(size: 12))
+                                  .padding(8)
+                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                                  .onChange(of: token) { _, v in
+                                      let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                                      UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
+                                  }
+                              Button("车控自检") { Task { await check(path: "/control/status?token=" + token) } }
+                                  .buttonStyle(.bordered).tint(Theme.mint)
+                                  .frame(maxWidth: .infinity)
+                          }
+                          if !result.isEmpty {
+                              Text(result).font(.system(size: 10)).foregroundColor(Theme.dim)
+                                  .padding(8).background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                          }
+                          RowView(title: "连接状态", value: model.errorText == nil ? "正常" : "异常",
+                                  color: model.errorText == nil ? Theme.mint : Theme.danger)
+                          RowView(title: "刷新频率", value: "每 3 秒")
+                      }
+                      .padding(.vertical, 4)
+                  }
+                  .navigationTitle("地址与自检")
+              }
+
+              private func check(path: String) async {
+                  let base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+                      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard let url = URL(string: base + path) else {
+                      result = "地址格式不对"
+                      return
+                  }
+                  result = "正在自检…"
+                  var req = URLRequest(url: url)
+                  req.timeoutInterval = 12
+                  do {
+                      let (data, resp) = try await URLSession.shared.data(for: req)
+                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                      let raw = String(data: data, encoding: .utf8) ?? ""
+                      result = code == 200 ? "成功：\(String(raw.prefix(120)))" : "失败（\(code)）：\(String(raw.prefix(120)))"
+                  } catch {
+                      result = "连不上：\(error.localizedDescription)"
+                  }
+              }
+          }
+
+          /// 与 iPhone「哨兵设置」同源：支持一直持续（durationMin: 0）并本地持久化
+          struct WatchSentrySettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              @ObservedObject var link = WatchLink.shared
+              @State private var enabled = false
+              @State private var mode = "interval"
+              @State private var intervalHours = 4
+              @State private var alwaysOn = true
+              @State private var durationMin = 30
+              @State private var startHour = 22
+              @State private var endHour = 8
+              @State private var autoOff = true
+              @State private var status = ""
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          mainOptions
+                          timingOptions
+                          saveOptions
+                      }
+                      .padding(.vertical, 4)
+                  }
+                  .navigationTitle("哨兵设置")
+                  .onAppear { restoreLocal(); Task { await loadFromServer() } }
+              }
+
+              private var mainOptions: some View {
+                  VStack(alignment: .leading, spacing: 6) {
+                      Toggle("启用哨兵自动管理", isOn: $enabled)
+                          .font(.system(size: 12))
+                      Picker("方式", selection: $mode) {
+                          Text("每隔几小时").tag("interval")
+                          Text("固定时段").tag("window")
+                      }
+                      .font(.system(size: 12))
+                      if mode == "interval" {
+                          Stepper(value: $intervalHours, in: 1...72) {
+                              RowView(title: "每隔", value: "\(intervalHours) 小时")
+                          }
+                          Picker("持续", selection: $alwaysOn) {
+                              Text("一直持续").tag(true)
+                              Text("指定分钟").tag(false)
+                          }
+                          .font(.system(size: 12))
+                          if !alwaysOn {
+                              Stepper(value: $durationMin, in: 5...240, step: 5) {
+                                  RowView(title: "持续", value: "\(durationMin) 分钟")
+                              }
+                          }
+                      }
+                  }
+                  .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+              }
+
+              private var timingOptions: some View {
+                  VStack(alignment: .leading, spacing: 6) {
+                      if mode == "window" {
+                          Stepper(value: $startHour, in: 0...23) {
+                              RowView(title: "开启时间", value: "\(startHour):00")
+                          }
+                          Stepper(value: $endHour, in: 0...23) {
+                              RowView(title: "结束时间", value: "\(endHour):00")
+                          }
+                          Toggle("时段外自动关闭", isOn: $autoOff).font(.system(size: 12))
+                      } else {
+                          RowView(title: "当前哨兵", value: model.status?.sentryText ?? "--",
+                                  color: model.status?.sentryOn == true ? Theme.mint : .white)
+                          RowView(title: "持续方式", value: alwaysOn ? "一直持续" : "\(durationMin) 分钟",
+                                  color: Theme.mint)
+                      }
+                  }
+                  .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+              }
+
+              private var saveOptions: some View {
+                  VStack(alignment: .leading, spacing: 5) {
+                      Button("保存哨兵设置") { Task { await save() } }
+                          .buttonStyle(.borderedProminent).tint(Theme.mint)
+                          .frame(maxWidth: .infinity)
+                      if !status.isEmpty {
+                          Text(status).font(.system(size: 10)).foregroundColor(Theme.dim2)
+                      }
+                      Text("默认一直持续，到点只重新开启哨兵，不自动关闭。")
+                          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+                  }
+              }
+
+              private func cacheLocal() {
+                  UserDefaults.standard.set([
+                      "enabled": enabled, "mode": mode, "intervalHours": intervalHours,
+                      "durationMin": alwaysOn ? 0 : durationMin, "alwaysOn": alwaysOn,
+                      "startHour": startHour, "endHour": endHour, "autoOff": autoOff
+                  ], forKey: "watch_sentry_schedule")
+              }
+
+              private func restoreLocal() {
+                  guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else { return }
+                  enabled = d["enabled"] as? Bool ?? false
+                  mode = d["mode"] as? String ?? "interval"
+                  intervalHours = d["intervalHours"] as? Int ?? 4
+                  let dm = d["durationMin"] as? Int ?? 0
+                  alwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
+                  durationMin = dm > 0 ? dm : 30
+                  startHour = d["startHour"] as? Int ?? 22
+                  endHour = d["endHour"] as? Int ?? 8
+                  autoOff = d["autoOff"] as? Bool ?? true
+              }
+
+              private func loadFromServer() async {
+                  let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard let url = URL(string: base + "/sentry/schedule?token=" + link.controlToken) else { return }
+                  do {
+                      let (data, _) = try await URLSession.shared.data(from: url)
+                      guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                            (obj["ok"] as? Bool) == true else { return }
+                      // 本机已有保存时，不被服务端默认值覆盖「一直持续」
+                      guard UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") == nil else { return }
+                      enabled = obj["enabled"] as? Bool ?? false
+                      mode = obj["mode"] as? String ?? "interval"
+                      intervalHours = obj["intervalHours"] as? Int ?? 4
+                      let dm = obj["durationMin"] as? Int ?? 0
+                      alwaysOn = dm <= 0
+                      durationMin = dm > 0 ? dm : 30
+                      startHour = obj["startHour"] as? Int ?? 22
+                      endHour = obj["endHour"] as? Int ?? 8
+                      autoOff = obj["autoOff"] as? Bool ?? true
+                      cacheLocal()
+                  } catch { /* 静默：保留本机设置 */ }
+              }
+
+              private func save() async {
+                  let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard let url = URL(string: base + "/sentry/schedule") else {
+                      status = "地址格式不对"
+                      return
+                  }
+                  var req = URLRequest(url: url)
+                  req.httpMethod = "POST"
+                  req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                  req.timeoutInterval = 12
+                  req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                      "token": link.controlToken, "enabled": enabled, "mode": mode,
+                      "intervalHours": intervalHours, "durationMin": alwaysOn ? 0 : durationMin,
+                      "alwaysOn": alwaysOn, "startHour": startHour, "endHour": endHour, "autoOff": autoOff
+                  ])
+                  do {
+                      let (data, resp) = try await URLSession.shared.data(for: req)
+                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                      let ok = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["ok"] as? Bool) ?? false
+                      if code == 200 && ok {
+                          cacheLocal()
+                          status = "已保存，下一次轮询生效"
+                      } else {
+                          status = "保存失败（\(code)），已存在本机"
+                      }
+                  } catch {
+                      cacheLocal()
+                      status = "保存失败，已存在本机"
+                  }
+              }
+          }
+
+          /// iPhone「充电上限 / 预约充电」在手表上的对应页
+          struct WatchChargeSettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              @ObservedObject var link = WatchLink.shared
+              @State private var limit = 100
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          VStack(alignment: .leading, spacing: 6) {
+                              RowView(title: "充电上限", value: "\(limit)%", color: Theme.mint)
+                              Slider(value: Binding(get: { Double(limit) }, set: { limit = Int($0) }),
+                                     in: 50...100, step: 5)
+                              Button("保存充电上限") {
+                                  link.sendControlDirect("setChargeLimit", label: "充电上限设为 \(limit)%", value: limit)
+                              }
+                              .buttonStyle(.borderedProminent).tint(Theme.accent)
+                              .frame(maxWidth: .infinity)
+                          }
+                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                          VStack(alignment: .leading, spacing: 5) {
+                              RowView(title: "预约充电", value: model.status?.scheduleText ?? "--")
+                              RowView(title: "充电状态", value: model.status?.chargeStateText ?? "--")
+                              Text("充电上限下发给车辆，50–100% 每 5% 一档；预约充电请在小鹏汽车 App 设置。")
+                                  .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+                          }
+                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                          NavigationLink { ChargePage() } label: {
+                              SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
+                          }.buttonStyle(.plain)
+                      }
+                      .padding(.vertical, 4)
+                  }
+                  .navigationTitle("充电设置")
+                  .onAppear { limit = model.status?.chargeLimit ?? 100 }
+              }
+          }
+
+          /// iPhone「车型」在手表上的对应页（覆盖 24/25/26 款与商务版）
+          struct WatchModelSettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              private let models: [(id: String, title: String, capacity: Double, range: Int)] = [
+                  ("m03_24_515", "24款 M03 515", 51.8, 515),
+                  ("m03_24_620", "24款 M03 620", 62.2, 620),
+                  ("m03_25_515plus", "25款 M03 515Plus", 51.8, 515),
+                  ("m03_25_620plus", "25款 M03 620Plus", 62.2, 620),
+                  ("m03_25_502max", "25款 M03 502Max", 51.8, 502),
+                  ("m03_25_600max", "25款 M03 600Max", 62.2, 600),
+                  ("m03_26_540", "26款 M03 540Plus", 51.8, 540),
+                  ("m03_26_640plus", "26款 M03 640Plus", 62.2, 640),
+                  ("m03_26_510max", "26款 M03 510Max", 51.8, 510),
+                  ("m03_26_610max", "26款 M03 610Max", 61.6, 610),
+                  ("m03_26_510ultrase", "26款 M03 510Ultra", 51.8, 510),
+                  ("m03_26_610ultrase", "26款 M03 610Ultra", 61.6, 610),
+                  ("m03_biz_515", "M03 商务 515", 51.8, 515),
+                  ("m03_biz_620", "M03 商务 620", 62.2, 620)
+              ]
+
+              var body: some View {
+                  ScrollView {
+                      VStack(spacing: 5) {
+                          ForEach(models, id: \.id) { m in
+                              Button {
+                                  SettingsStore.setCarTitle(m.title)
+                                  SettingsStore.setCapacity(m.capacity)
+                                  SettingsStore.setNominalRange(Double(m.range))
+                                  UserDefaults.standard.set(m.id, forKey: "watch_car_model_id")
+                                  model.reloadSettings()
+                              } label: {
+                                  HStack {
+                                      Text(m.title).font(.system(size: 12, weight: .semibold))
+                                          .foregroundColor(.white)
+                                      Spacer(minLength: 0)
+                                      if model.carTitle == m.title {
+                                          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                                              .foregroundColor(Theme.mint)
+                                      }
+                                  }
+                                  .padding(.horizontal, 10).frame(height: 34)
+                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                              }.buttonStyle(.plain)
+                          }
+                      }
+                      .padding(.vertical, 3)
+                  }
+                  .navigationTitle("车型")
+              }
+          }
+
+          /// iPhone「车机皮肤」在手表上的对应页
+          struct WatchSkinSettingsPage: View {
+              @ObservedObject var model = CarModel.shared
+              private let skins: [String] = [
+                  "white", "black", "blue", "red", "green", "gold", "nadogray", "khakigreen",
+                  "glacierblue", "porcelainblue", "mirroskpink", "pepperwhite", "asagray",
+                  "sandyellow", "volcanogray", "alexsilver", "iceberry", "lavendergray",
+                  "blackknight", "chrome", "txt_m03_black", "txt_xpeng_gray", "txt_m03_silver",
+                  "txt_620_white", "txt_awd_green", "txt_elec_blue", "txt_max_vol", "txt_m03_porce",
+                  "grad_sky", "grad_sakura", "grad_mint", "grad_champagne", "grad_aurora",
+                  "grad_turquoise", "grad_coral", "grad_lavender", "grad_lemon", "grad_iceblue",
+                  "grad_rosegold", "grad_lime", "grad_violet", "grad_peach"
+              ]
+
+              var body: some View {
+                  ScrollView {
+                      VStack(spacing: 5) {
+                          ForEach(skins, id: \.self) { sid in
+                              Button {
+                                  SkinStore.apply(id: sid, r: 0.20, g: 0.78, b: 1.00)
+                                  model.reloadSettings()
+                                  model.skinVersion += 1
+                              } label: {
+                                  HStack {
+                                      Text(skinName(sid)).font(.system(size: 12, weight: .semibold))
+                                          .foregroundColor(.white)
+                                      Spacer(minLength: 0)
+                                      if model.skinId == sid {
+                                          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                                              .foregroundColor(Theme.mint)
+                                      }
+                                  }
+                                  .padding(.horizontal, 10).frame(height: 32)
+                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                              }.buttonStyle(.plain)
+                          }
+                      }
+                      .padding(.vertical, 3)
+                  }
+                  .navigationTitle("车机皮肤")
+              }
+          }
+
+          /// iPhone「操作日志」在手表上的对应页：显示最近一条车控回执
+          struct WatchActionLogPage: View {
+              @ObservedObject var link = WatchLink.shared
+              @ObservedObject var model = CarModel.shared
+              @ObservedObject private var safety = WatchSafety.shared
+
+              var body: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 8) {
+                          VStack(alignment: .leading, spacing: 5) {
+                              Text("最近车控回执").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+                              Text(link.controlFeedback.isEmpty ? "暂无车控指令" : link.controlFeedback)
+                                  .font(.system(size: 11)).foregroundColor(.white)
+                          }
+                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                          RowView(title: "智能提醒", value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条",
+                                  color: safety.reminders.isEmpty ? Theme.mint : Theme.amber)
+                          RowView(title: "安全预警", value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条",
+                                  color: safety.alerts.isEmpty ? Theme.mint : Theme.danger)
+                          RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
+                                  color: model.errorText == nil ? Theme.mint : Theme.danger)
+                          Text("完整操作日志可在 iPhone 端查看。")
+                              .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+                      }
+                      .padding(.vertical, 4)
+                  }
+                  .navigationTitle("操作日志")
+              }
+          }
+
+          private func watchSentrySummary() -> String {
+              guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else {
+                  return "一直持续"
+              }
+              let alwaysOn = d["alwaysOn"] as? Bool ?? true
+              let dm = d["durationMin"] as? Int ?? 0
+              return alwaysOn || dm <= 0 ? "一直持续" : "\(dm) 分钟"
+          }
+          WATCH_SETTINGS_EOF
           cat > M03Watch-Info.plist <<'IOS_PLIST_EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.20</string>
+            <string>3.4.21</string>
             <key>CFBundleVersion</key>
-            <string>60</string>
+            <string>61</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -137,9 +683,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.20</string>
+            <string>3.4.21</string>
             <key>CFBundleVersion</key>
-            <string>60</string>
+            <string>61</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1673,6 +2219,7 @@ jobs:
               @State private var chargePhase: CGFloat = 0
               @State private var forecastPulse = false   // 预测卡呼吸动画触发
               @State private var home3DReady = false
+              @State private var homeTireTip: String? = nil
               private let chargeTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
 
               private var accent: Color {
@@ -1724,7 +2271,7 @@ jobs:
                                   .padding(.horizontal, 16).padding(.top, 10)
 
                                   // 真 3D 车：加载前用静态车图占位，加载后透明底 GLB 车模（放大吃满车展台）
-                                  ZStack {
+                                  ZStack(alignment: .bottom) {
                                       if !home3DReady {
                                           if let ui = PhoneCarAssets.image(for: skin.skinId) {
                                               Image(uiImage: ui).resizable().scaledToFit()
@@ -1734,8 +2281,33 @@ jobs:
                                       Car3DView(carColor: CarSkins.paintColor(for: skin.skinId),
                                                 livery: CarModels.isLivery(skin.skinId),
                                                 liveryText: CarSkins.liveryText(for: skin.skinId), ready: $home3DReady)
+                                      // 车图两侧胎压：左侧前轮、右侧后轮，触摸显示当季建议胎压
+                                      HStack {
+                                          homeTirePill(title: "前轮",
+                                                       text: "\(phoneTireText(model.status?.tires[0])) / \(phoneTireText(model.status?.tires[1]))",
+                                                       warn: phoneTireWarn(model.status?.tires[0], model.status?.tires[1]))
+                                          Spacer(minLength: 0).allowsHitTesting(false)
+                                          homeTirePill(title: "后轮",
+                                                       text: "\(phoneTireText(model.status?.tires[2])) / \(phoneTireText(model.status?.tires[3]))",
+                                                       warn: phoneTireWarn(model.status?.tires[2], model.status?.tires[3]))
+                                      }
+                                      .padding(.horizontal, 14)
+                                      .padding(.bottom, 14)
+                                      if let tip = homeTireTip {
+                                          Text(tip)
+                                              .font(.system(size: 11, weight: .semibold))
+                                              .foregroundColor(PhoneTheme.ink)
+                                              .padding(.horizontal, 12).padding(.vertical, 7)
+                                              .background(Color.white, in: Capsule())
+                                              .overlay(Capsule().stroke(PhoneTheme.border, lineWidth: 1))
+                                              .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                                              .onTapGesture { homeTireTip = nil }
+                                              .transition(.opacity)
+                                              .zIndex(5)
+                                      }
                                   }
                                   .frame(height: 220)
+                                  .animation(.easeInOut(duration: 0.2), value: homeTireTip)
 
                                   // 8 项车控直接在首页展示：两行 4 格，无充电口、无额外「车控」入口
                                   VStack(spacing: 0) {
@@ -2150,6 +2722,49 @@ jobs:
                   case .info: return .blue
                   }
               }
+
+              private func phoneTireText(_ v: Int?) -> String {
+                  guard let v = v else { return "--" }
+                  return String(format: "%.2f", Double(v) / 100.0)
+              }
+
+              private func phoneTireWarn(_ a: Int?, _ b: Int?) -> Bool {
+                  let vals = [a, b].compactMap { $0 }
+                  guard !vals.isEmpty else { return false }
+                  return vals.contains { v in
+                      let bar = Double(v) / 100.0
+                      return bar < 2.1 || bar > 2.9
+                  }
+              }
+
+              /// 触摸胎压时提示当季建议胎压：冬 2.6 / 夏 2.4 / 春秋 2.5（bar）
+              private func phoneSeasonAdvice() -> String {
+                  let month = Calendar.current.component(.month, from: Date())
+                  let season: String
+                  let bar: String
+                  switch month {
+                  case 3...5: season = "春"; bar = "2.5"
+                  case 6...8: season = "夏"; bar = "2.4"
+                  case 9...11: season = "秋"; bar = "2.5"
+                  default: season = "冬"; bar = "2.6"
+                  }
+                  return "当前是\(season)季，建议胎压加到 \(bar) bar"
+              }
+
+              private func homeTirePill(title: String, text: String, warn: Bool) -> some View {
+                  VStack(spacing: 1) {
+                      Text(title).font(.system(size: 9.5, weight: .medium)).foregroundColor(PhoneTheme.ink.opacity(0.5))
+                      Text(text).font(.system(size: 12, weight: .semibold, design: .rounded))
+                          .foregroundColor(warn ? Color(red: 0.95, green: 0.30, blue: 0.27) : PhoneTheme.green)
+                          .monospacedDigit()
+                  }
+                  .padding(.horizontal, 10).padding(.vertical, 5)
+                  .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+                  .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
+                  .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                  .onTapGesture { homeTireTip = homeTireTip == nil ? phoneSeasonAdvice() : nil }
+              }
+
           }
 
           // 数据卡片
@@ -3430,7 +4045,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.20").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.21").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -6098,6 +6713,7 @@ jobs:
               @Binding var tab: Int
               @State private var chargeFlow: CGFloat = 0
               @State private var now = Date()
+              @State private var tireTip: String? = nil
               private let chargeTimer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
               private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -6244,9 +6860,11 @@ jobs:
                           HStack {
                               wheelBadge(label: "前轮", text: "\(s.tireTexts[0]) / \(s.tireTexts[1])",
                                          color: tirePairColor(s.tires[0], s.tires[1]))
+                                  .onTapGesture { tireTip = tireTip == nil ? seasonTireAdvice() : nil }
                               Spacer(minLength: 0)
                               wheelBadge(label: "后轮", text: "\(s.tireTexts[2]) / \(s.tireTexts[3])",
                                          color: tirePairColor(s.tires[2], s.tires[3]))
+                                  .onTapGesture { tireTip = tireTip == nil ? seasonTireAdvice() : nil }
                           }
                           .padding(.horizontal, 10)
                           .padding(.bottom, 8)
@@ -6280,6 +6898,8 @@ jobs:
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  .overlay(alignment: .top) { tireTipOverlay.padding(.top, 2) }
+                  .animation(.easeInOut(duration: 0.2), value: tireTip)
                   .layoutPriority(1)
                   .clipped()
               }
@@ -6338,6 +6958,35 @@ jobs:
                   .padding(.horizontal, 6).padding(.vertical, 3)
                   .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
                   .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
+              }
+
+              /// 触摸胎压时提示当季建议胎压：冬 2.6 / 夏 2.4 / 春秋 2.5（bar）
+              private func seasonTireAdvice() -> String {
+                  let month = Calendar.current.component(.month, from: Date())
+                  let season: String
+                  let bar: String
+                  switch month {
+                  case 3...5: season = "春"; bar = "2.5"
+                  case 6...8: season = "夏"; bar = "2.4"
+                  case 9...11: season = "秋"; bar = "2.5"
+                  default: season = "冬"; bar = "2.6"
+                  }
+                  return "当前是\(season)季，建议胎压加到 \(bar) bar"
+              }
+
+              private var tireTipOverlay: some View {
+                  Group {
+                      if let tip = tireTip {
+                          Text(tip)
+                              .font(.system(size: 9.5, weight: .semibold))
+                              .foregroundColor(.white)
+                              .padding(.horizontal, 9).padding(.vertical, 5)
+                              .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+                              .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.border, lineWidth: 0.8))
+                              .onTapGesture { tireTip = nil }
+                              .transition(.opacity)
+                      }
+                  }
               }
 
               private func tirePairColor(_ a: Int?, _ b: Int?) -> Color {
@@ -6767,86 +7416,10 @@ jobs:
 
           // 设置页：功能入口 + 车辆信息（车况地址一律不显示，避免外泄）
           struct SettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject var link = WatchLink.shared
-              @ObservedObject private var safety = WatchSafety.shared
-              @Environment(\.openURL) private var openURL
               @Binding var tab: Int
 
               var body: some View {
-                  NavigationStack {
-                      ScrollView {
-                          VStack(spacing: 8) {
-                              // 设置页只放设置项：车控/充电/统计已有独立页面，不再重复
-                              NavigationLink { StatsDetailPage() } label: {
-                                  SettingRow(icon: "chart.bar.fill", title: "行程统计", color: Theme.accent)
-                              }.buttonStyle(.plain)
-                              NavigationLink { WatchRemindersView() } label: {
-                                  SettingRow(icon: "bell.badge.fill", title: "智能提醒", color:
-                                             safety.reminders.isEmpty ? Theme.mint : Theme.amber)
-                              }.buttonStyle(.plain)
-                              NavigationLink { WatchSafetyView() } label: {
-                                  SettingRow(icon: "shield.fill", title: "安全预警", color:
-                                             safety.alerts.isEmpty ? Theme.mint : Theme.danger)
-                              }.buttonStyle(.plain)
-                              NavigationLink { AboutPage() } label: {
-                                  SettingRow(icon: "info.circle.fill", title: "关于与帮助", color: Theme.dim)
-                              }.buttonStyle(.plain)
-
-                              // 周期哨兵 / 数据上传：设置项（车况数据上传更新服务用于统计）
-                              SettingRow(icon: "shield.fill", title: "哨兵设置", color: Theme.mint,
-                                         value: model.status?.sentryOn == true ? "已开启" : "已关闭",
-                                         chevron: false)
-                              SettingRow(icon: "icloud.fill", title: "数据上传", color: Theme.accent,
-                                         value: "已开启", chevron: false)
-
-                              // 车辆信息
-                              VStack(alignment: .leading, spacing: 7) {
-                                  RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
-                                          color: model.errorText == nil ? Theme.mint : Theme.danger)
-                                  RowView(title: "车型", value: model.carTitle)
-                                  RowView(title: "皮肤", value: skinName(model.skinId), color: Theme.accent)
-                                  RowView(title: "哨兵", value: model.status?.sentryText ?? "--",
-                                          color: model.status?.sentryOn == true ? Theme.mint : .white)
-                                  RowView(title: "刷新", value: "每 3 秒")
-                              }
-                              .padding(10)
-                              .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
-
-                              // 快捷操作
-                              HStack(spacing: 6) {
-                                  Button { runSentry() } label: {
-                                      Label("哨兵", systemImage: "shield.fill")
-                                          .font(.system(size: 12, weight: .semibold))
-                                          .frame(maxWidth: .infinity).frame(height: 30)
-                                  }
-                                  .buttonStyle(.bordered).tint(Theme.mint)
-                                  Button { Task { await model.refresh() } } label: {
-                                      Label("刷新", systemImage: "arrow.clockwise")
-                                          .font(.system(size: 12, weight: .semibold))
-                                          .frame(maxWidth: .infinity).frame(height: 30)
-                                  }
-                                  .buttonStyle(.bordered).tint(Theme.accent)
-                              }
-
-                              if !link.controlFeedback.isEmpty {
-                                  Text(link.controlFeedback)
-                                      .font(.system(size: 10)).foregroundColor(Theme.dim2)
-                                      .lineLimit(2).multilineTextAlignment(.center)
-                              }
-                          }
-                          .padding(.vertical, 2)
-                      }
-                      .navigationTitle("设置")
-                      .onAppear { model.reloadSettings() }
-                  }
-              }
-
-              private func runSentry() {
-                  // 根据当前哨兵状态选开/关，直连 NAS
-                  let willTurnOn = !(model.status?.sentryOn == true)
-                  let cmd = willTurnOn ? "sentryOn" : "sentryOff"
-                  link.sendControlDirect(cmd, label: willTurnOn ? "开哨兵" : "关哨兵")
+                  WatchSettingsPage(tab: tab)
               }
           }
 
@@ -6886,7 +7459,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.20").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.21").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -7910,12 +8483,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.20.ipa Payload
-          ls -lh M03Watch-v3.4.20.ipa
+          zip -q -r M03Watch-v3.4.21.ipa Payload
+          ls -lh M03Watch-v3.4.21.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.20-IPA
-          path: M03Watch-v3.4.20.ipa
+          name: M03Watch-v3.4.21-IPA
+          path: M03Watch-v3.4.21.ipa
           retention-days: 30
