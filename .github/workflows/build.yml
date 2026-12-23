@@ -7420,7 +7420,7 @@ jobs:
               @Binding var tab: Int
 
               var body: some View {
-                  WatchSettingsPage(tab: )
+                  WatchSettingsPage(tab: $tab)
               }
           }
 
