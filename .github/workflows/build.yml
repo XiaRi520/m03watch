@@ -2068,7 +2068,7 @@ jobs:
                   case "sentry":
                       ZStack(alignment: .top) {
                           Path { p in
-                              p.addArc(withCenter: CGPoint(x: 12, y: 13.5), radius: 7,
+                              p.addArc(center: CGPoint(x: 12, y: 13.5), radius: 7,
                                        startAngle: .degrees(180), endAngle: .degrees(360), clockwise: true)
                           }
                           .stroke(c, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
@@ -2219,9 +2219,13 @@ jobs:
           /// 100km 是保护电池的建议下限——长期低于会加速衰减，所以提前提醒、不要开到见底。
           struct ChargeForecast {
               let days: Int            // 预计几天后跌至 100km
+              let hours: Int           // 不足一天时的剩余小时数
               let headroomKm: Int      // 当前续航距 100km 还有多少
               let driveKmPerDay: Double
               let idleKmPerDay: Double // 停放 + 哨兵折算的续航/天
+              let tomorrow9Range: Int  // 预计明日 9 点续航
+              let isUrgent: Bool       // 24 小时内临近 100km
+              var tagText: String { isUrgent ? "建议充电" : "无需焦虑" }
               var shortText: String { "约 \(days) 天后跌至 100km，请及时充电" }
               var detailText: String {
                   String(format: "按日均行驶 %.0f km、停放与哨兵约 %.0f km 估算，约 %d 天后降至 100km。建议在此之前补电，尽量避免低于 100km 以保护电池。",
@@ -2259,9 +2263,25 @@ jobs:
                   let perDay = driveKmPerDay + idleKmPerDay
                   guard perDay > 0 else { return nil }
 
-                  let days = max(0, Int((Double(headroom) / perDay).rounded(.down)))
-                  return ChargeForecast(days: days, headroomKm: headroom,
-                                        driveKmPerDay: driveKmPerDay, idleKmPerDay: idleKmPerDay)
+                  let totalHours = Double(headroom) / perDay * 24.0
+                  let days = max(1, Int((totalHours / 24.0).rounded(.down)))
+                  let hours = max(0, Int((totalHours - Double(days) * 24.0).rounded(.down)))
+                  let isUrgent = totalHours <= 24.0
+
+                  // 预计明日 9 点续航：按当前每小时平均消耗折算，不展示推算依据
+                  let cal = Calendar.current
+                  var comps = DateComponents()
+                  comps.hour = 9
+                  comps.minute = 0
+                  let now = Date()
+                  let tomorrow9 = cal.nextDate(after: now, matching: comps, matchingPolicy: .nextTime)
+                      ?? now.addingTimeInterval(86400)
+                  let hoursTo9 = max(0, tomorrow9.timeIntervalSince(now) / 3600.0)
+                  let tomorrow9Range = max(0, Int((Double(range) - perDay / 24.0 * hoursTo9).rounded()))
+
+                  return ChargeForecast(days: days, hours: hours, headroomKm: headroom,
+                                        driveKmPerDay: driveKmPerDay, idleKmPerDay: idleKmPerDay,
+                                        tomorrow9Range: tomorrow9Range, isUrgent: isUrgent)
               }
           }
 
