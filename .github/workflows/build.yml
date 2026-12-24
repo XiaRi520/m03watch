@@ -7195,7 +7195,7 @@ jobs:
                           Image(uiImage: ui)
                               .resizable()
                               .scaledToFit()
-                              .frame(maxWidth: .infinity, height: 72)
+                              .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 72)
                               .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
                       } else {
                           Color.clear
@@ -8245,7 +8245,7 @@ jobs:
                       DispatchQueue.main.async {
                           if let error = error {
                               self.showFeedback(label: label, ok: false, msg: "连接失败：\(error.localizedDescription)", key: key)
-                              CarModel.shared.refresh()
+                              Task { await CarModel.shared.refresh() }
                               return
                           }
                           let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
@@ -8269,7 +8269,7 @@ jobs:
                               ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
                               : msg
                           self.showFeedback(label: label, ok: ok, msg: finalMsg, key: key)
-                          CarModel.shared.refresh()
+                          Task { await CarModel.shared.refresh() }
                       }
                   }.resume()
               }
