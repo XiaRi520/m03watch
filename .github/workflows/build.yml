@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.25"
-              CURRENT_PROJECT_VERSION: "65"
+              MARKETING_VERSION: "3.4.26"
+              CURRENT_PROJECT_VERSION: "66"
           targets:
             M03Watch:
               type: application
@@ -734,9 +734,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.25</string>
+            <string>3.4.26</string>
             <key>CFBundleVersion</key>
-            <string>65</string>
+            <string>66</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -762,9 +762,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.25</string>
+            <string>3.4.26</string>
             <key>CFBundleVersion</key>
-            <string>65</string>
+            <string>66</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4194,7 +4194,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.25").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.26").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -6359,7 +6359,7 @@ jobs:
               static func forAction(_ key: String, msg: String) -> String {
                   if msg.contains("未设置车况地址") { return "在 iPhone App 设置里填车况地址，会自动同步到手表" }
                   if msg.contains("连接失败") || msg.contains("请求超时") || msg.contains("响应异常") {
-                      return "手表连不上更新服务，确认手表已连家里的 Wi-Fi"
+                      return "连接失败，请确认车况地址可访问后重试"
                   }
                   if msg.contains("token") || msg.contains("令牌") { return "车控令牌与手机设置里的不一致，请重新同步" }
                   if msg.contains("MQTT") || msg.contains("broker") { return "车控通道未连上车辆，稍后重试" }
@@ -7195,7 +7195,7 @@ jobs:
                           Image(uiImage: ui)
                               .resizable()
                               .scaledToFit()
-                              .frame(maxWidth: .infinity)
+                              .frame(maxWidth: .infinity, height: 72)
                               .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
                       } else {
                           Color.clear
@@ -7348,7 +7348,6 @@ jobs:
               @ObservedObject var link = WatchLink.shared
               @ObservedObject var model = CarModel.shared
               @State private var showMore = false
-              @State private var toastText = ""
 
               private var locked: Bool { model.status?.doorLocked ?? true }
               private var sentryOn: Bool { model.status?.sentryOn ?? false }
@@ -7421,24 +7420,20 @@ jobs:
                       }
                       .padding(.vertical, 2)
                   }
-                  .overlay(alignment: .top) {
-                      if !toastText.isEmpty {
-                          Text(toastText)
-                              .font(.system(size: 9.5, weight: .semibold)).foregroundColor(.white)
-                              .padding(.horizontal, 10).padding(.vertical, 5)
-                              .background(Color.black.opacity(0.86), in: Capsule())
-                              .transition(.move(edge: .top).combined(with: .opacity))
-                              .animation(.spring(response: 0.3, dampingFraction: 0.8), value: toastText)
-                      }
-                  }
               }
 
               private func cell(action: ControlAction, name: String, on: Bool) -> some View {
                   Button { run(action) } label: {
                       VStack(spacing: 3) {
-                          Image(systemName: action.icon)
-                              .font(.system(size: 17, weight: .regular))
-                              .foregroundColor(action == .sentry && sentryOn ? Theme.amber : Theme.mint)
+                          if let ui = Self.officialIcon(for: action) {
+                              Image(uiImage: ui)
+                                  .resizable().scaledToFit()
+                                  .frame(height: 18)
+                          } else {
+                              Image(systemName: "arrow.clockwise")
+                                  .font(.system(size: 16, weight: .regular))
+                                  .foregroundColor(Theme.dim)
+                          }
                           Text(name)
                               .font(.system(size: 10, weight: .semibold))
                               .foregroundColor(.white)
@@ -7454,26 +7449,43 @@ jobs:
                   .buttonStyle(.plain)
               }
 
-              private func showToast(_ text: String) {
-                  toastText = text
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { self.toastText = "" }
+              /// 车控图标 100% 复用官方截图抠图白色线稿（assets/icons/*_w.png），严禁手绘 SF Symbol 近似替代
+              private static func officialIconName(for action: ControlAction) -> String? {
+                  switch action {
+                  case .lock, .unlock: return "off_door_w"
+                  case .windowOpen, .windowClose: return "off_window_w"
+                  case .trunk, .trunkClose: return "off_trunk_w"
+                  case .chargePort, .chargePortClose: return "port_white"
+                  case .sentry: return "off_sentry_w"
+                  case .acOn, .acOff: return "off_ac_w"
+                  case .flash: return "off_flash_w"
+                  case .honk: return "off_horn_w"
+                  case .startCharge, .stopCharge: return "off_charge_mgmt_w"
+                  case .batteryWarmOn, .batteryWarmOff: return "off_heat_w"
+                  case .defrostOn, .defrostOff: return "off_defrost_w"
+                  case .powerOn, .powerOff: return "off_start_w"
+                  case .refresh: return nil
+                  }
+              }
+
+              private static func officialIcon(for action: ControlAction) -> UIImage? {
+                  guard let name = officialIconName(for: action),
+                        let path = Bundle.main.path(forResource: name, ofType: "png") else { return nil }
+                  return UIImage(contentsOfFile: path)
               }
 
               private func run(_ action: ControlAction) {
                   if action == .refresh {
                       Task { await CarModel.shared.refresh() }
-                      showToast("车况已刷新")
                       return
                   }
                   if action == .sentry {
                       let willTurnOn = !sentryOn
                       link.sendControlDirect(willTurnOn ? "sentryOn" : "sentryOff",
                                              label: willTurnOn ? "开哨兵" : "关哨兵")
-                      showToast(willTurnOn ? "哨兵已开启" : "哨兵已关闭")
                       return
                   }
                   link.sendControlDirect(action.rawValue, label: action.label)
-                  showToast("\(action.label) · 已下发")
               }
           }
 
@@ -7635,7 +7647,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.25").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.26").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8208,7 +8220,7 @@ jobs:
               }
 
               /// 手表 → NAS /control → daemon 发 MQTT 命令到车
-              func sendControlDirect(_ key: String, label: String, value: Int? = nil) {
+              func sendControlDirect(_ key: String, label: String, value: Int? = nil, retry: Bool = true) {
                   let base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                   guard !base.isEmpty,
                         var comps = URLComponents(string: base + "/control") else {
@@ -8233,6 +8245,7 @@ jobs:
                       DispatchQueue.main.async {
                           if let error = error {
                               self.showFeedback(label: label, ok: false, msg: "连接失败：\(error.localizedDescription)", key: key)
+                              CarModel.shared.refresh()
                               return
                           }
                           let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
@@ -8243,14 +8256,27 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? ""
-                          self.showFeedback(label: label, ok: ok, msg: msg, key: key)
+                          // 车机休眠导致首条指令无 MQTT 回执：稍等车机唤醒后自动重发一次
+                          if !ok && retry && msg.contains("未收到车辆确认") {
+                              self.showFeedback(label: label, ok: true, msg: "车机休眠，正在唤醒并重发\(label)…",
+                                                key: key, autoDismiss: false)
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                  self.sendControlDirect(key, label: label, value: value, retry: false)
+                              }
+                              return
+                          }
+                          let finalMsg = (!ok && msg.contains("未收到车辆确认"))
+                              ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
+                              : msg
+                          self.showFeedback(label: label, ok: ok, msg: finalMsg, key: key)
+                          CarModel.shared.refresh()
                       }
                   }.resume()
               }
 
               private func showFeedback(label: String, ok: Bool, msg: String, key: String, autoDismiss: Bool? = nil) {
                   let dismiss = autoDismiss ?? true   // 成功/失败都自动消失，避免失败弹窗常驻挡住车况页
-                  let hint = ok ? "" : FeedbackHint.forAction(key, msg: msg)
+                  let hint = (ok || msg.contains("请唤醒车机")) ? "" : FeedbackHint.forAction(key, msg: msg)
                   let fb = Feedback(label: label, ok: ok, msg: msg, hint: hint)
                   controlFeedback = msg
                   DispatchQueue.main.async {
@@ -8613,6 +8639,7 @@ jobs:
               sips -s format png "$f" --out "_pngnorm/$(basename "$f")" >/dev/null 2>&1 && cp "_pngnorm/$(basename "$f")" "$f" || true
             done
             cp assets/icons/*.png iPhoneApp/Resources/
+            cp assets/icons/*.png WatchApp/Resources/
             echo "=== 官方图标已就位：$(ls iPhoneApp/Resources/*.png | grep -c -E 'off_|port_dark|bell.png|charge.png') 枚 ==="
           fi
           # 3D 车模网页资源：复制到 iPhoneApp/Resources（拍平到 bundle 根，相对路径可互引）
@@ -8688,12 +8715,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.25.ipa Payload
-          ls -lh M03Watch-v3.4.25.ipa
+          zip -q -r M03Watch-v3.4.26.ipa Payload
+          ls -lh M03Watch-v3.4.26.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.25-IPA
-          path: M03Watch-v3.4.25.ipa
+          name: M03Watch-v3.4.26-IPA
+          path: M03Watch-v3.4.26.ipa
           retention-days: 30
