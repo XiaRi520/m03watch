@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.21"
-              CURRENT_PROJECT_VERSION: "61"
+              MARKETING_VERSION: "3.4.22"
+              CURRENT_PROJECT_VERSION: "62"
           targets:
             M03Watch:
               type: application
@@ -665,9 +665,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.21</string>
+            <string>3.4.22</string>
             <key>CFBundleVersion</key>
-            <string>61</string>
+            <string>62</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -693,9 +693,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.21</string>
+            <string>3.4.22</string>
             <key>CFBundleVersion</key>
-            <string>61</string>
+            <string>62</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1878,7 +1878,8 @@ jobs:
               }
 
               /// 发送车控命令。label 用于反馈文案，value 用于带参数的命令（充电上限）。
-              func send(_ cmd: String, label: String, value: Int? = nil) {
+              /// 车机休眠时首条 MQTT 指令常无回执，自动重发一次；仍无确认则提示唤醒车机与自检。
+              func send(_ cmd: String, label: String, value: Int? = nil, retry: Bool = true) {
                   guard !baseURL.isEmpty,
                         var comps = URLComponents(string: baseURL + "/control") else {
                       flash("未设置车况地址", ok: false)
@@ -1908,6 +1909,7 @@ jobs:
                                   ? "车控等待超时，请在设置中检查令牌并做车控自检"
                                   : "连接失败：\(error.localizedDescription)"
                               self.flash(msg, ok: false)
+                              PhoneCarModel.shared.refresh()
                               return
                           }
                           let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
@@ -1918,9 +1920,20 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? (ok ? "\(label)成功" : "\(label)失败")
-                          self.flash(msg, ok: ok)
-                          // 车控成功后触发一次车况刷新，让状态尽快回到真实值
-                          if ok { PhoneCarModel.shared.refresh() }
+                          // 车机休眠导致首条指令无回执：稍等车机唤醒后自动重发一次
+                          if !ok && retry && msg.contains("未收到车辆确认") {
+                              self.flash("车机休眠，正在唤醒并重发\(label)…", ok: true, stick: true)
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                  self.send(cmd, label: label, value: value, retry: false)
+                              }
+                              return
+                          }
+                          let finalMsg = (!ok && msg.contains("未收到车辆确认"))
+                              ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
+                              : msg
+                          self.flash(finalMsg, ok: ok)
+                          // 无论成功失败都刷新一次车况，让状态尽快回到真实值
+                          PhoneCarModel.shared.refresh()
                       }
                   }.resume()
               }
@@ -4053,7 +4066,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.21").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.22").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -7460,7 +7473,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.21").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.22").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8484,12 +8497,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.21.ipa Payload
-          ls -lh M03Watch-v3.4.21.ipa
+          zip -q -r M03Watch-v3.4.22.ipa Payload
+          ls -lh M03Watch-v3.4.22.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.21-IPA
-          path: M03Watch-v3.4.21.ipa
+          name: M03Watch-v3.4.22-IPA
+          path: M03Watch-v3.4.22.ipa
           retention-days: 30
