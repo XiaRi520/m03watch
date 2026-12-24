@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.23"
-              CURRENT_PROJECT_VERSION: "63"
+              MARKETING_VERSION: "3.4.24"
+              CURRENT_PROJECT_VERSION: "64"
           targets:
             M03Watch:
               type: application
@@ -665,9 +665,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.23</string>
+            <string>3.4.24</string>
             <key>CFBundleVersion</key>
-            <string>63</string>
+            <string>64</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -693,9 +693,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.23</string>
+            <string>3.4.24</string>
             <key>CFBundleVersion</key>
-            <string>63</string>
+            <string>64</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -2752,12 +2752,23 @@ jobs:
                   return String(format: "%.2f", Double(v) / 100.0)
               }
 
+              /// 当季建议胎压（bar）：冬 2.6 / 夏 2.4 / 春秋 2.5
+              private func phoneSuggestedBar() -> Double {
+                  let month = Calendar.current.component(.month, from: Date())
+                  switch month {
+                  case 3...5, 9...11: return 2.5
+                  case 6...8: return 2.4
+                  default: return 2.6
+                  }
+              }
+
               private func phoneTireWarn(_ a: Int?, _ b: Int?) -> Bool {
                   let vals = [a, b].compactMap { $0 }
                   guard !vals.isEmpty else { return false }
+                  let suggested = phoneSuggestedBar()
                   return vals.contains { v in
                       let bar = Double(v) / 100.0
-                      return bar < 2.1 || bar > 2.9
+                      return bar < suggested || bar > suggested + 0.4
                   }
               }
 
@@ -4084,7 +4095,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.23").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.24").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -7043,12 +7054,23 @@ jobs:
                   return "当前是\(season)季，建议胎压加到 \(bar) bar"
               }
 
+              /// 当季建议胎压（bar）：冬 2.6 / 夏 2.4 / 春秋 2.5
+              private func seasonSuggestedBar() -> Double {
+                  let month = Calendar.current.component(.month, from: Date())
+                  switch month {
+                  case 3...5, 9...11: return 2.5
+                  case 6...8: return 2.4
+                  default: return 2.6
+                  }
+              }
+
               private func tirePairColor(_ a: Int?, _ b: Int?) -> Color {
                   let vals = [a, b].compactMap { $0 }
                   if vals.isEmpty { return Theme.dim2 }
+                  let suggested = seasonSuggestedBar()
                   let abnormal = vals.contains { v in
                       let bar = Double(v) / 100.0
-                      return bar < 2.1 || bar > 2.9
+                      return bar < suggested || bar > suggested + 0.4
                   }
                   return abnormal ? Theme.danger : Theme.mint
               }
@@ -7513,7 +7535,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.23").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.24").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8548,12 +8570,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.23.ipa Payload
-          ls -lh M03Watch-v3.4.23.ipa
+          zip -q -r M03Watch-v3.4.24.ipa Payload
+          ls -lh M03Watch-v3.4.24.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.23-IPA
-          path: M03Watch-v3.4.23.ipa
+          name: M03Watch-v3.4.24-IPA
+          path: M03Watch-v3.4.24.ipa
           retention-days: 30
