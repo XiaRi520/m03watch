@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.29"
-              CURRENT_PROJECT_VERSION: "69"
+              MARKETING_VERSION: "3.4.30"
+              CURRENT_PROJECT_VERSION: "70"
           targets:
             M03Watch:
               type: application
@@ -786,9 +786,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.29</string>
+            <string>3.4.30</string>
             <key>CFBundleVersion</key>
-            <string>69</string>
+            <string>70</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -814,9 +814,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.29</string>
+            <string>3.4.30</string>
             <key>CFBundleVersion</key>
-            <string>69</string>
+            <string>70</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4346,7 +4346,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.29").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.30").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -5799,6 +5799,9 @@ jobs:
 
               var body: some View {
                   ZStack {
+                      // 仅背景铺满整块表盘；TabView 与各子页保留系统安全区，
+                      // 否则 watchOS 分页容器会让 ScrollView 失去安全区 inset 而无法滚动
+                      Theme.bg.ignoresSafeArea(edges: .all)
                       TabView(selection: $tab) {
                           StatusPage(tab: $tab).tag(0)
                           ControlPage().tag(1)
@@ -5808,9 +5811,6 @@ jobs:
                       .tabViewStyle(.page(indexDisplayMode: .never))
                       .animation(.easeInOut(duration: 0.25), value: tab)
                   }
-                  // 背景铺满整块表盘；主页 StatusPage 再单独忽略四边安全区实现真全屏，
-                  // 其余页面保留系统安全区，避免被系统时钟与表盘圆角裁切
-                  .ignoresSafeArea(edges: .all)
                   .background(Theme.bg)
                   .task { await CarModel.shared.runLoop() }
                   .onChange(of: scenePhase) { _, phase in
@@ -7063,7 +7063,8 @@ jobs:
                           statusBody
                       }
                   }
-                  // 四边忽略安全区让背景与内容真正铺满表盘；顶部留 34pt 只避开系统时钟
+                  // 背景铺满整块表盘，顶部留 34pt 只避开系统时钟；
+                  // 其余页面不忽略安全区，保证 ScrollView 可正常纵向滚动
                   .padding(.top, 34)
                   .ignoresSafeArea(edges: .all)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -7132,7 +7133,7 @@ jobs:
                               .foregroundColor(.white).monospacedDigit()
                       }
                   }
-                  .frame(height: 14)
+                  .frame(height: 12)
                   .padding(.horizontal, 8)
               }
 
@@ -7171,7 +7172,7 @@ jobs:
                                       .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.dim2)
                                   HStack(alignment: .firstTextBaseline, spacing: 2) {
                                       Text("\(s.rangeKm ?? 0)")
-                                          .font(.system(size: 48, weight: .semibold, design: .rounded))
+                                          .font(.system(size: 44, weight: .semibold, design: .rounded))
                                           .foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
                                           .shadow(color: .black.opacity(0.7), radius: 6, x: 0, y: 2)
                                       Text("km").font(.system(size: 12, weight: .medium)).foregroundColor(Theme.dim)
@@ -7211,7 +7212,7 @@ jobs:
                                       .onTapGesture { tireTip = seasonTireAdvice() }
                               }
                               .padding(.horizontal, 10)
-                              .padding(.bottom, 4)
+                              .padding(.bottom, 2)
                           }
 
                           // 守护条：悬浮玻璃胶囊，往中间收、离表盘圆角远一点，避免贴边被切
@@ -7234,11 +7235,11 @@ jobs:
                                   .font(.system(size: 10)).foregroundColor(s.doorsClosed == true && s.windowsClosed == true ? Theme.mint : Theme.danger)
                           }
                           .padding(.horizontal, 12)
-                          .padding(.vertical, 5)
+                          .padding(.vertical, 4)
                           .background(.ultraThinMaterial, in: Capsule())
                           .overlay(Capsule().stroke(Theme.border, lineWidth: 0.8))
                           .padding(.horizontal, 16)
-                          .padding(.bottom, 6)
+                          .padding(.bottom, 3)
                       }
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
@@ -7357,7 +7358,7 @@ jobs:
                           Image(uiImage: ui)
                               .resizable()
                               .scaledToFit()
-                              .frame(maxWidth: .infinity, minHeight: 112, maxHeight: 112)
+                              .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96)
                               .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
                       } else {
                           Color.clear
@@ -7809,7 +7810,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.29").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.30").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -7905,12 +7906,16 @@ jobs:
               @Binding var tab: Int
 
               var body: some View {
-                  PageCanvas {
-                      VStack(spacing: 0) {
+                  // 统计内容超过一屏，必须用真正的纵向 ScrollView；
+                  // 顶部留白避开系统时钟，底部留白避免最后一行被表盘圆角裁切
+                  ScrollView(.vertical, showsIndicators: false) {
+                      VStack(spacing: 6) {
                           PageHeader(title: "行程统计", right: "累计采样",
                                      actionIcon: "gearshape.fill") { tab = 3 }
                           StatsContent()
                       }
+                      .padding(.top, 28)
+                      .padding(.bottom, 16)
                   }
               }
           }
@@ -8963,12 +8968,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.29.ipa Payload
-          ls -lh M03Watch-v3.4.29.ipa
+          zip -q -r M03Watch-v3.4.30.ipa Payload
+          ls -lh M03Watch-v3.4.30.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.29-IPA
-          path: M03Watch-v3.4.29.ipa
+          name: M03Watch-v3.4.30-IPA
+          path: M03Watch-v3.4.30.ipa
           retention-days: 30
