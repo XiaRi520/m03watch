@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.27"
-              CURRENT_PROJECT_VERSION: "67"
+              MARKETING_VERSION: "3.4.28"
+              CURRENT_PROJECT_VERSION: "68"
           targets:
             M03Watch:
               type: application
@@ -315,7 +315,7 @@ jobs:
                                       let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
                                       UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
                                   }
-                              Button("车控自检") { Task { await check(path: "/control/status?token=" + token) } }
+                              Button("车控自检") { Task { await checkControl() } }
                                   .buttonStyle(.bordered).tint(Theme.mint)
                                   .frame(maxWidth: .infinity)
                           }
@@ -344,11 +344,63 @@ jobs:
                           requested = true
                           link.requestConfigFromPhone()
                       }
+                      if !savedBase.isEmpty {
+                          Task {
+                              if let found = await link.autoDetectToken() { token = found }
+                          }
+                      }
                   }
                   .onChange(of: model.baseURL) { _, v in
                       if urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !v.isEmpty {
                           urlText = v
                       }
+                  }
+              }
+
+              /// 先自动识别令牌，再检查 MQTT 通道，直接给出人话结论
+              private func checkControl() async {
+                  var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+                  if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+                  base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard !base.isEmpty else {
+                      result = "未设置车况地址：请在 iPhone「设置 → 车况地址」填写保存，或在上方输入地址"
+                      return
+                  }
+                  guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
+                      result = "地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:8890"
+                      return
+                  }
+                  result = "正在自动识别令牌并自检…"
+                  if let found = await link.autoDetectToken() {
+                      token = found
+                  }
+                  guard var comps = URLComponents(string: base + "/control/status"),
+                        comps.scheme != nil, comps.host != nil else {
+                      result = "地址格式不对，请检查主机名与端口"
+                      return
+                  }
+                  comps.queryItems = [URLQueryItem(name: "token", value: token)]
+                  guard let url = comps.url else {
+                      result = "地址格式不对"
+                      return
+                  }
+                  var req = URLRequest(url: url)
+                  req.timeoutInterval = 12
+                  do {
+                      let (data, resp) = try await URLSession.shared.data(for: req)
+                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                      guard code == 200,
+                            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                          result = "自检失败（\(code)）"
+                          return
+                      }
+                      let connected = obj["connected"] as? Bool ?? false
+                      let err = obj["error"] as? String ?? ""
+                      result = connected
+                          ? "自检通过：令牌正确，车控已连接，可以控车。"
+                          : "令牌正确，但车控未连接：\(err.isEmpty ? "请唤醒车机" : err)"
+                  } catch {
+                      result = "自检连不上：\(error.localizedDescription)"
                   }
               }
 
@@ -734,9 +786,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.27</string>
+            <string>3.4.28</string>
             <key>CFBundleVersion</key>
-            <string>67</string>
+            <string>68</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -762,9 +814,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.27</string>
+            <string>3.4.28</string>
             <key>CFBundleVersion</key>
-            <string>67</string>
+            <string>68</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1925,6 +1977,29 @@ jobs:
           import Foundation
           import SwiftUI
 
+          // 无害令牌探测：/control 先校验 token 再查命令表，
+          // 因此 cmd=__ping__ 在令牌正确时只会返回「未知命令」，绝不触发任何真实车控。
+          func probeControlToken(base: String, candidate: String) async -> Bool {
+              let root = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+              guard var comps = URLComponents(string: root + "/control") else { return false }
+              comps.queryItems = [
+                  URLQueryItem(name: "cmd", value: "__ping__"),
+                  URLQueryItem(name: "token", value: candidate)
+              ]
+              guard let url = comps.url else { return false }
+              var req = URLRequest(url: url)
+              req.timeoutInterval = 5
+              do {
+                  let (data, resp) = try await URLSession.shared.data(for: req)
+                  guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+                  guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+                  let msg = obj["msg"] as? String ?? ""
+                  return msg.contains("未知命令") || msg.contains("unknown")
+              } catch {
+                  return false
+              }
+          }
+
           // MARK: - iPhone 端车控客户端
           // 链路与手表完全一致：iPhone → NAS /control?cmd=&token= → xpeng_daemon.py → MQTT → 车
           // 不经过快捷指令、不经过手表转发。
@@ -1956,6 +2031,27 @@ jobs:
               var token: String {
                   let v = UserDefaults.standard.string(forKey: "control_token") ?? ""
                   return v.isEmpty ? "m03watch" : v
+              }
+
+              /// 自动识别服务端令牌：优先当前值，其次默认值 m03watch；命中后自动保存并同步到手表。
+              /// 只发不存在的 __ping__ 命令，零副作用，不需要用户去服务端查 token。
+              @discardableResult
+              func autoDetectToken() async -> String? {
+                  let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard !base.isEmpty else { return nil }
+                  let current = token
+                  let candidates = current == "m03watch" ? ["m03watch"] : [current, "m03watch"]
+                  for c in candidates {
+                      if await probeControlToken(base: base, candidate: c) {
+                          if c != current {
+                              UserDefaults.standard.set(c, forKey: "control_token")
+                              PhoneLink.shared.syncToWatch()
+                          }
+                          UserDefaults.standard.set(true, forKey: "token_auto_detected")
+                          return c
+                      }
+                  }
+                  return nil
               }
 
               /// 发送车控命令。label 用于反馈文案，value 用于带参数的命令（充电上限）。
@@ -2004,6 +2100,18 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? (ok ? "\(label)成功" : "\(label)失败")
+                          // 令牌不匹配：自动探测一次，识别成功不自动重发真实指令，等用户再点
+                          if code == 403 || msg.contains("token 错误") {
+                              self.flash("令牌与服务端不一致，正在自动识别…", ok: false)
+                              Task {
+                                  if let found = await self.autoDetectToken() {
+                                      self.flash("令牌已自动识别（\(found)）并同步，请再点一次\(label)", ok: true)
+                                  } else {
+                                      self.flash("令牌自动识别未命中，请在服务端 config.json 中查看 control_token", ok: false)
+                                  }
+                              }
+                              return
+                          }
                           // 车机休眠：首条仅等待 8s 就立刻释放界面，3s 后在后台唤醒重发一次
                           // （不再同步阻塞等待第二次 8s，体感耗时减半，且给车机足够唤醒时间）
                           if !ok && retry && msg.contains("未收到车辆确认") {
@@ -3824,6 +3932,13 @@ jobs:
                           // 先恢复本机已选哨兵设置，切页/重启都不会再丢；再向服务端核对
                           restoreSentryLocally()
                           Task { await loadSentrySchedule() }
+                          if !cleaned.isEmpty {
+                              Task {
+                                  if let found = await PhoneControl.shared.autoDetectToken(), found != controlToken {
+                                      controlToken = found
+                                  }
+                              }
+                          }
                       }
                       .onDisappear { cacheSentryLocally() }
                       .onChange(of: urlText) { _, newValue in
@@ -3883,7 +3998,7 @@ jobs:
                   } header: {
                       Text("车控令牌")
                   } footer: {
-                      Text("手表直连更新服务控车用的令牌，需与服务端 control_token 一致。车控不经过手机。")
+                      Text("自动识别服务端令牌并同步到手表，无需手动填写；车控不经过手机。")
                   }
 
               }
@@ -4068,26 +4183,39 @@ jobs:
                   }
               }
 
-              /// 自检 /control/status：直接显示令牌校验与 MQTT 通道状态，便于定位车控无响应原因
+              /// 自检：先用无害 __ping__ 自动识别令牌，再查 MQTT 通道，直接给出人话结论
               private func checkControlStatus() async {
                   guard var comps = URLComponents(string: cleaned + "/control/status") else {
                       controlCheckResult = "地址格式不对。"
                       return
+                  }
+                  controlCheckResult = "正在自动识别令牌并自检…"
+                  if let found = await PhoneControl.shared.autoDetectToken(), found != controlToken {
+                      controlToken = found
                   }
                   comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
                   guard let url = comps.url else {
                       controlCheckResult = "车控自检地址无效。"
                       return
                   }
-                  controlCheckResult = "正在自检…"
                   var req = URLRequest(url: url)
                   req.timeoutInterval = 12
                   do {
                       let (data, resp) = try await URLSession.shared.data(for: req)
                       let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                      let raw = String(data: data, encoding: .utf8) ?? ""
-                      let text = raw.count > 260 ? String(raw.prefix(260)) + "…" : raw
-                      controlCheckResult = code == 200 ? "自检结果：\(text)" : "自检失败（HTTP \(code)）：\(text)"
+                      guard code == 200,
+                            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                          let raw = String(data: data, encoding: .utf8) ?? ""
+                          controlCheckResult = "自检失败（HTTP \(code)）：\(String(raw.prefix(160)))"
+                          return
+                      }
+                      let connected = obj["connected"] as? Bool ?? false
+                      let err = obj["error"] as? String ?? ""
+                      if connected {
+                          controlCheckResult = "自检通过：令牌正确，车控通道已连接，可以控车。"
+                      } else {
+                          controlCheckResult = "令牌正确，但车控未连接车辆：\(err.isEmpty ? "请唤醒车机" : err)。请唤醒车机或检查服务端 MQTT 凭据。"
+                      }
                   } catch {
                       controlCheckResult = "自检连不上：\(error.localizedDescription)"
                   }
@@ -4209,7 +4337,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.27").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.28").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -7663,7 +7791,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.27").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.28").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8142,6 +8270,29 @@ jobs:
           import Combine
           import WatchConnectivity
 
+          /// 无害令牌探测：/control 先校验 token 再查命令表，
+          /// 因此 cmd=__ping__ 在令牌正确时只会返回「未知命令」，绝不触发任何真实车控。
+          func probeControlToken(base: String, candidate: String) async -> Bool {
+              let root = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+              guard var comps = URLComponents(string: root + "/control") else { return false }
+              comps.queryItems = [
+                  URLQueryItem(name: "cmd", value: "__ping__"),
+                  URLQueryItem(name: "token", value: candidate)
+              ]
+              guard let url = comps.url else { return false }
+              var req = URLRequest(url: url)
+              req.timeoutInterval = 5
+              do {
+                  let (data, resp) = try await URLSession.shared.data(for: req)
+                  guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+                  guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+                  let msg = obj["msg"] as? String ?? ""
+                  return msg.contains("未知命令") || msg.contains("unknown")
+              } catch {
+                  return false
+              }
+          }
+
           /// 与 iPhone 通信：接收 NAS 地址 / 车控令牌 / 车型 / 皮肤。
           /// 车控由手表直连 NAS，不再经过 iPhone、快捷指令或通知。
           final class WatchLink: NSObject, WCSessionDelegate, ObservableObject {
@@ -8211,6 +8362,26 @@ jobs:
               var controlToken: String {
                   let v = UserDefaults.standard.string(forKey: Self.tokenKey) ?? ""
                   return v.isEmpty ? "m03watch" : v
+              }
+
+              /// 自动识别服务端令牌：优先当前值，其次默认值 m03watch；命中后写入本地。
+              /// 只发不存在的 __ping__ 命令，零副作用，不需要用户去服务端查 token。
+              @discardableResult
+              func autoDetectToken() async -> String? {
+                  let base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                      .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                  guard !base.isEmpty else { return nil }
+                  let current = controlToken
+                  let candidates = current == "m03watch" ? ["m03watch"] : [current, "m03watch"]
+                  for c in candidates {
+                      if await probeControlToken(base: base, candidate: c) {
+                          if c != current {
+                              UserDefaults.standard.set(c, forKey: Self.tokenKey)
+                          }
+                          return c
+                      }
+                  }
+                  return nil
               }
 
               /// 主动向 iPhone 请求一次最新配置（地址/令牌/车型/皮肤/车况快照）
@@ -8293,6 +8464,18 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? ""
+                          // 令牌不匹配：自动探测一次，识别成功不自动重发真实指令，等用户再点
+                          if code == 403 || msg.contains("token 错误") {
+                              self.showFeedback(label: label, ok: false, msg: "令牌不一致，正在自动识别…", key: key)
+                              Task {
+                                  if let found = await self.autoDetectToken() {
+                                      self.showFeedback(label: label, ok: true, msg: "令牌已自动识别，请再点一次\(label)", key: key)
+                                  } else {
+                                      self.showFeedback(label: label, ok: false, msg: "令牌未命中，请在服务端 config.json 中查看", key: key)
+                                  }
+                              }
+                              return
+                          }
                           // 车机休眠：首条仅等待 8s 就立刻释放界面，3s 后在后台唤醒重发一次
                           // （不再同步阻塞等待第二次 8s，体感耗时减半，且给车机足够唤醒时间）
                           if !ok && retry && msg.contains("未收到车辆确认") {
@@ -8752,12 +8935,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.27.ipa Payload
-          ls -lh M03Watch-v3.4.27.ipa
+          zip -q -r M03Watch-v3.4.28.ipa Payload
+          ls -lh M03Watch-v3.4.28.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.27-IPA
-          path: M03Watch-v3.4.27.ipa
+          name: M03Watch-v3.4.28-IPA
+          path: M03Watch-v3.4.28.ipa
           retention-days: 30
