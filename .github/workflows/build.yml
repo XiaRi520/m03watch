@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.26"
-              CURRENT_PROJECT_VERSION: "66"
+              MARKETING_VERSION: "3.4.27"
+              CURRENT_PROJECT_VERSION: "67"
           targets:
             M03Watch:
               type: application
@@ -734,9 +734,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.26</string>
+            <string>3.4.27</string>
             <key>CFBundleVersion</key>
-            <string>66</string>
+            <string>67</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -762,9 +762,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.26</string>
+            <string>3.4.27</string>
             <key>CFBundleVersion</key>
-            <string>66</string>
+            <string>67</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1937,6 +1937,17 @@ jobs:
               @Published var busy = false
 
               private var feedbackWork: DispatchWorkItem?
+              private var inFlight = Set<String>()
+
+              /// 独立短超时会话：服务端等待 MQTT 回执最长 8s，客户端 10s 内必有结果；
+              /// 关闭 waitsForConnectivity，网络断开时立刻失败，不再长时间卡住。
+              private static let controlSession: URLSession = {
+                  let cfg = URLSessionConfiguration.ephemeral
+                  cfg.timeoutIntervalForRequest = 10
+                  cfg.timeoutIntervalForResource = 12
+                  cfg.waitsForConnectivity = false
+                  return URLSession(configuration: cfg)
+              }()
 
               var baseURL: String {
                   UserDefaults.standard.string(forKey: "base_url")?
@@ -1965,18 +1976,21 @@ jobs:
                       flash("车控地址无效", ok: false)
                       return
                   }
-                  flash("正在执行\(label)…", ok: true, stick: true)
+                  // 同一命令在等待回执期间不重复下发，避免连点排队与状态来回翻转
+                  guard !inFlight.contains(cmd) else { return }
+                  inFlight.insert(cmd)
+                  flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
                   var req = URLRequest(url: url)
-                  // 服务端等待 MQTT 回执最长 8s，客户端必须留足余量，否则总是先超时
-                  req.timeoutInterval = 20
+                  req.timeoutInterval = 10
                   busy = true
-                  URLSession.shared.dataTask(with: req) { data, resp, error in
+                  Self.controlSession.dataTask(with: req) { data, resp, error in
                       DispatchQueue.main.async {
-                          self.busy = false
+                          self.inFlight.remove(cmd)
+                          self.busy = !self.inFlight.isEmpty
                           if let error = error {
                               let timedOut = (error as? URLError)?.code == .timedOut
                               let msg = timedOut
-                                  ? "车控等待超时，请在设置中检查令牌并做车控自检"
+                                  ? "\(label)等待超时，请在设置中做车控自检"
                                   : "连接失败：\(error.localizedDescription)"
                               self.flash(msg, ok: false)
                               PhoneCarModel.shared.refresh()
@@ -1990,10 +2004,11 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? (ok ? "\(label)成功" : "\(label)失败")
-                          // 车机休眠导致首条指令无回执：稍等车机唤醒后自动重发一次
+                          // 车机休眠：首条仅等待 8s 就立刻释放界面，3s 后在后台唤醒重发一次
+                          // （不再同步阻塞等待第二次 8s，体感耗时减半，且给车机足够唤醒时间）
                           if !ok && retry && msg.contains("未收到车辆确认") {
-                              self.flash("车机休眠，正在唤醒并重发\(label)…", ok: true, stick: true)
-                              DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                              self.flash("车机休眠，3 秒后自动唤醒重发…", ok: true)
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
                                   self.send(cmd, label: label, value: value, retry: false)
                               }
                               return
@@ -4194,7 +4209,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.26").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.27").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -5653,7 +5668,7 @@ jobs:
                           StatsPage(tab: $tab).tag(2)
                           SettingsPage(tab: $tab).tag(3)
                       }
-                      .tabViewStyle(.page)
+                      .tabViewStyle(.page(indexDisplayMode: .never))
                       .animation(.easeInOut(duration: 0.25), value: tab)
                   }
                   .ignoresSafeArea(edges: .top)
@@ -5883,19 +5898,20 @@ jobs:
                               .font(.system(size: 11, weight: .semibold))
                               .foregroundColor(.white)
                           Text(feedback.msg)
-                              .font(.system(size: 10))
+                              .font(.system(size: 9.5))
                               .foregroundColor(.white.opacity(0.82))
-                              .lineLimit(2)
+                              .lineLimit(1)
+                              .minimumScaleFactor(0.8)
                           if !feedback.ok && !feedback.hint.isEmpty {
                               Text(feedback.hint)
                                   .font(.system(size: 9))
                                   .foregroundColor(Theme.amber)
-                                  .lineLimit(2)
+                                  .lineLimit(1)
                           }
                       }
                       Spacer(minLength: 0)
                   }
-                  .padding(.horizontal, 10).padding(.vertical, 7)
+                  .padding(.horizontal, 10).padding(.vertical, 5)
                   .background(Color(red: 0.10, green: 0.12, blue: 0.14).opacity(0.96))
                   .overlay(RoundedRectangle(cornerRadius: 12)
                       .stroke(feedback.ok ? Theme.mint.opacity(0.4) : Theme.danger.opacity(0.5), lineWidth: 1))
@@ -6908,7 +6924,7 @@ jobs:
                           statusBody
                       }
                   }
-                  .padding(.top, 38)
+                  .padding(.top, 24)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                   .onReceive(chargeTimer) { _ in
                       if s.charging == true || isDriving { chargeFlow = chargeFlow >= 1 ? 0 : chargeFlow + 0.02 }
@@ -6983,11 +6999,11 @@ jobs:
               private var parkedBody: some View {
                   ZStack(alignment: .bottom) {
                       RadialGradient(
-                          gradient: Gradient(colors: [Theme.accent.opacity(0.22), Theme.violet.opacity(0.12), Color.clear]),
-                          center: .top, startRadius: 8, endRadius: 170
+                          gradient: Gradient(colors: [Theme.accent.opacity(0.16), Theme.violet.opacity(0.08), Color.clear]),
+                          center: .top, startRadius: 4, endRadius: 220
                       )
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
-                      .blur(radius: 8)
+                      .blur(radius: 2)
 
                       VStack(spacing: 0) {
                           // 左上两行「预计可使用 / 6天8小时」绿色大字，右上「剩余续航 380 km」
@@ -7017,13 +7033,13 @@ jobs:
                               }
                               .padding(.trailing, 10)
                           }
-                          .padding(.top, 4)
+                          .padding(.top, 0)
 
                           Spacer(minLength: 0)
 
-                          // 官方车图占满表盘宽度，无手势拦截，保证左滑直达车控
+                          // 官方车图尽量占满表盘宽度，无手势拦截，保证左滑直达车控
                           CarArtLarge()
-                              .padding(.horizontal, -4)
+                              .padding(.horizontal, -8)
 
                           Spacer(minLength: 0)
 
@@ -7049,7 +7065,7 @@ jobs:
                                       .onTapGesture { tireTip = seasonTireAdvice() }
                               }
                               .padding(.horizontal, 10)
-                              .padding(.bottom, 8)
+                              .padding(.bottom, 4)
                           }
 
                           // 守护条：悬浮玻璃胶囊，往中间收、离表盘圆角远一点，避免贴边被切
@@ -7072,11 +7088,11 @@ jobs:
                                   .font(.system(size: 10)).foregroundColor(s.doorsClosed == true && s.windowsClosed == true ? Theme.mint : Theme.danger)
                           }
                           .padding(.horizontal, 12)
-                          .padding(.vertical, 6)
+                          .padding(.vertical, 5)
                           .background(.ultraThinMaterial, in: Capsule())
                           .overlay(Capsule().stroke(Theme.border, lineWidth: 0.8))
                           .padding(.horizontal, 16)
-                          .padding(.bottom, 10)
+                          .padding(.bottom, 4)
                       }
                       .frame(maxWidth: .infinity, maxHeight: .infinity)
                   }
@@ -7134,7 +7150,7 @@ jobs:
                   Text(text)
                       .font(.system(size: 11, weight: .semibold, design: .rounded))
                       .foregroundColor(color).monospacedDigit()
-                      .padding(.horizontal, 10).padding(.vertical, 6)
+                      .padding(.horizontal, 10).padding(.vertical, 5)
                       .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                       .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
               }
@@ -7195,8 +7211,8 @@ jobs:
                           Image(uiImage: ui)
                               .resizable()
                               .scaledToFit()
-                              .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 72)
-                              .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+                              .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96)
+                              .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
                       } else {
                           Color.clear
                       }
@@ -7647,7 +7663,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.26").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.27").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8134,6 +8150,17 @@ jobs:
               @Published var controlFeedback: String = ""
               @Published var feedback: Feedback?
 
+              /// 独立短超时会话：服务端等待 MQTT 回执最长 8s，客户端 10s 内必有结果；
+              /// 关闭 waitsForConnectivity，Wi-Fi 断开时立刻失败，不再长时间卡住。
+              private static let controlSession: URLSession = {
+                  let cfg = URLSessionConfiguration.ephemeral
+                  cfg.timeoutIntervalForRequest = 10
+                  cfg.timeoutIntervalForResource = 12
+                  cfg.waitsForConnectivity = false
+                  return URLSession(configuration: cfg)
+              }()
+              private var inFlight = Set<String>()
+
               func activate() {
                   guard WCSession.isSupported() else { return }
                   WCSession.default.delegate = self
@@ -8221,6 +8248,10 @@ jobs:
 
               /// 手表 → NAS /control → daemon 发 MQTT 命令到车
               func sendControlDirect(_ key: String, label: String, value: Int? = nil, retry: Bool = true) {
+                  if !Thread.isMainThread {
+                      DispatchQueue.main.async { self.sendControlDirect(key, label: label, value: value, retry: retry) }
+                      return
+                  }
                   let base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                   guard !base.isEmpty,
                         var comps = URLComponents(string: base + "/control") else {
@@ -8237,14 +8268,20 @@ jobs:
                       showFeedback(label: label, ok: false, msg: "车控地址无效", key: key)
                       return
                   }
-                  showFeedback(label: label, ok: true, msg: "正在执行\(label)…", key: key, autoDismiss: false)
+                  // 同一命令在等待回执期间不重复下发，避免连点排队与状态来回翻转
+                  guard !inFlight.contains(key) else { return }
+                  inFlight.insert(key)
+                  showFeedback(label: label, ok: true, msg: "已发出\(label)，等待车辆确认…", key: key, autoDismiss: false)
                   var req = URLRequest(url: url)
-                  // 服务端等待 MQTT 回执最长 8s，客户端必须留足余量
-                  req.timeoutInterval = 20
-                  URLSession.shared.dataTask(with: req) { data, resp, error in
+                  req.timeoutInterval = 10
+                  Self.controlSession.dataTask(with: req) { data, resp, error in
                       DispatchQueue.main.async {
+                          self.inFlight.remove(key)
                           if let error = error {
-                              self.showFeedback(label: label, ok: false, msg: "连接失败：\(error.localizedDescription)", key: key)
+                              let timedOut = (error as? URLError)?.code == .timedOut
+                              self.showFeedback(label: label, ok: false,
+                                                msg: timedOut ? "\(label)等待超时，请稍后重试" : "连接失败：\(error.localizedDescription)",
+                                                key: key)
                               Task { await CarModel.shared.refresh() }
                               return
                           }
@@ -8256,11 +8293,11 @@ jobs:
                           }
                           let ok = obj["ok"] as? Bool ?? false
                           let msg = obj["msg"] as? String ?? ""
-                          // 车机休眠导致首条指令无 MQTT 回执：稍等车机唤醒后自动重发一次
+                          // 车机休眠：首条仅等待 8s 就立刻释放界面，3s 后在后台唤醒重发一次
+                          // （不再同步阻塞等待第二次 8s，体感耗时减半，且给车机足够唤醒时间）
                           if !ok && retry && msg.contains("未收到车辆确认") {
-                              self.showFeedback(label: label, ok: true, msg: "车机休眠，正在唤醒并重发\(label)…",
-                                                key: key, autoDismiss: false)
-                              DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                              self.showFeedback(label: label, ok: true, msg: "车机休眠，3 秒后自动唤醒重发…", key: key)
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
                                   self.sendControlDirect(key, label: label, value: value, retry: false)
                               }
                               return
@@ -8283,7 +8320,7 @@ jobs:
                       self.feedback = fb
                   }
                   if dismiss {
-                      DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 2 : 4)) { [weak self] in
+                      DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 1.4 : 3.5)) { [weak self] in
                           if self?.feedback?.id == fb.id { self?.feedback = nil }
                       }
                   }
@@ -8715,12 +8752,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.26.ipa Payload
-          ls -lh M03Watch-v3.4.26.ipa
+          zip -q -r M03Watch-v3.4.27.ipa Payload
+          ls -lh M03Watch-v3.4.27.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.26-IPA
-          path: M03Watch-v3.4.26.ipa
+          name: M03Watch-v3.4.27-IPA
+          path: M03Watch-v3.4.27.ipa
           retention-days: 30
