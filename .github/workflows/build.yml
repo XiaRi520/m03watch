@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.32"
-              CURRENT_PROJECT_VERSION: "72"
+              MARKETING_VERSION: "3.4.33"
+              CURRENT_PROJECT_VERSION: "73"
           targets:
             M03Watch:
               type: application
@@ -738,11 +738,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.32</string>
+            <string>3.4.33</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>72</string>
+            <string>73</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -768,9 +768,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.32</string>
+            <string>3.4.33</string>
             <key>CFBundleVersion</key>
-            <string>72</string>
+            <string>73</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -3939,7 +3939,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.32").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.33").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -4691,6 +4691,13 @@ jobs:
               var monthKm = 0
               var dailyAvgKm: Double?
               var avgConsumption: Double?
+              var energyTotalKWh: Double = 0
+              var energyTodayKWh: Double = 0
+              var energyWeekKWh: Double = 0
+              var energy7dKWh: Double = 0
+              var parkedEnergyTotalKWh: Double = 0
+              var dailyAvgKWh: Double = 0
+              var rangeEfficiency: Double?
               var parkedEnergy: Double = 0
               var chargeCount = 0
               var sentryHours: Double = 0
@@ -4748,6 +4755,7 @@ jobs:
                   if dayOfMonth > 0 {
                       st.dailyAvgKm = Double(st.monthKm) / Double(dayOfMonth)
                   }
+                  let start7d = startToday - 6 * 86400
                   var energy = 0.0, distance = 0
                   var speedParts: [Double] = []
                   if arr.count >= 2 {
@@ -4771,8 +4779,12 @@ jobs:
                               let kwh = Double(dSoc) / 100.0 * capacity
                               if dOdo > 0 {
                                   energy += kwh; distance += dOdo
-                              } else if b.t >= startToday {
-                                  st.parkedEnergy += kwh
+                                  if b.t >= startToday { st.energyTodayKWh += kwh }
+                                  if b.t >= startWeek { st.energyWeekKWh += kwh }
+                                  if b.t >= start7d { st.energy7dKWh += kwh }
+                              } else {
+                                  st.parkedEnergyTotalKWh += kwh
+                                  if b.t >= startToday { st.parkedEnergy += kwh }
                               }
                               if b.sentry {
                                   st.sentryEnergyKWh += kwh
@@ -4783,7 +4795,12 @@ jobs:
                           }
                       }
                   }
-                  if distance > 0 { st.avgConsumption = energy / Double(distance) * 100 }
+                  st.energyTotalKWh = energy
+                  st.dailyAvgKWh = (st.energy7dKWh + st.parkedEnergyTotalKWh) / 7.0
+                  if distance > 0 {
+                      st.avgConsumption = energy / Double(distance) * 100
+                      if energy > 0 { st.rangeEfficiency = Double(distance) / energy }
+                  }
                   if !speedParts.isEmpty { st.avgSpeedKmh = speedParts.reduce(0, +) / Double(speedParts.count) }
                   if energy + st.parkedEnergy > 0 {
                       st.parkedEnergyRatio = st.parkedEnergy / (energy + st.parkedEnergy) * 100
@@ -5021,29 +5038,55 @@ jobs:
                                         value: "\(st.tripCount)", unit: "段")
                           PhoneStatCard(icon: "arrow.left.and.right", title: "最长单程",
                                         value: "\(st.longestTripKm)", unit: "km")
+                          PhoneStatCard(icon: "car.fill", title: "平均单程",
+                                        value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
+                          PhoneStatCard(icon: "speedometer", title: "平均车速",
+                                        value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
                           PhoneStatCard(icon: "moon.stars.fill", title: "夜间里程",
                                         value: "\(st.nightKm)", unit: "km")
                           PhoneStatCard(icon: "calendar", title: "周末里程",
                                         value: "\(st.weekendKm)", unit: "km")
-                          PhoneStatCard(icon: "speedometer", title: "平均车速",
-                                        value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
-                          PhoneStatCard(icon: "car.fill", title: "平均单程",
-                                        value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
+                      }
+                      sectionTitle("行驶效率", icon: "bolt.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
+                                        value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
+                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
+                                        value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
                       }
                   }
               }
               private var energyContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("能耗分析", icon: "bolt.fill")
+                      sectionTitle("能耗核心", icon: "bolt.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
                                         value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
-                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "满电续航",
+                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
+                                        value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
+                          PhoneStatCard(icon: "gauge.fill", title: "满电续航",
                                         value: st.fullRange.map(String.init) ?? "—", unit: "km")
-                          PhoneStatCard(icon: "gauge.fill", title: "累计采样",
+                          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
                                         value: "\(st.sampleCount)", unit: "条")
                       }
+                      sectionTitle("分段耗电", icon: "battery.25")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "sun.max.fill", title: "今日耗电",
+                                        value: String(format: "%.2f", st.energyTodayKWh), unit: "kWh")
+                          PhoneStatCard(icon: "calendar.badge.clock", title: "本周耗电",
+                                        value: String(format: "%.1f", st.energyWeekKWh), unit: "kWh")
+                          PhoneStatCard(icon: "chart.line.uptrend.xyaxis", title: "近7天日均",
+                                        value: String(format: "%.2f", st.dailyAvgKWh), unit: "kWh/天")
+                          PhoneStatCard(icon: "bolt.circle.fill", title: "累计行驶耗电",
+                                        value: String(format: "%.1f", st.energyTotalKWh), unit: "kWh")
+                      }
                       sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "parkingsign.circle.fill", title: "累计停放耗电",
+                                        value: String(format: "%.1f", st.parkedEnergyTotalKWh), unit: "kWh")
+                          PhoneStatCard(icon: "percent", title: "停放占比",
+                                        value: st.parkedEnergyRatio.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+                      }
                       parkedDetailCard
                   }
               }
@@ -5053,7 +5096,7 @@ jobs:
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
                                         value: "\(st.chargeCount)", unit: "次")
-                          PhoneStatCard(icon: "battery.plus.fill", title: "累计补能",
+                          PhoneStatCard(icon: "bolt.fill", title: "累计补能",
                                         value: String(format: "%.1f", st.chargeEnergyKWh), unit: "kWh")
                           PhoneStatCard(icon: "percent", title: "平均单次补能",
                                         value: st.avgChargeGain.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
@@ -5061,20 +5104,33 @@ jobs:
                                         value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
                           PhoneStatCard(icon: "battery.25", title: "低电量次数",
                                         value: "\(st.lowBatteryCount)", unit: "次")
-                          PhoneStatCard(icon: "bolt.fill", title: "大幅补能次数",
+                          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
                                         value: "\(st.highChargeCount)", unit: "次")
+                      }
+                      sectionTitle("订单汇总", icon: "yuan.sign.circle.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "doc.text.fill", title: "充电订单",
+                                        value: "\(PhoneChargeOrderStore.orders.count)", unit: "笔")
+                          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
+                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount), unit: "")
+                          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
+                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh), unit: "kWh")
                       }
                       chargeOrdersLink
                   }
               }
               private var sentryContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("哨兵与停放", icon: "shield.fill")
+                      sectionTitle("哨兵与守护", icon: "shield.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
                                         value: String(format: "%.1f", st.sentryHours), unit: "小时")
+                          PhoneStatCard(icon: "shield.fill", title: "哨兵耗电",
+                                        value: String(format: "%.2f", st.sentryEnergyKWh), unit: "kWh")
                           PhoneStatCard(icon: "hourglass", title: "最长静置",
                                         value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+                          PhoneStatCard(icon: "parkingsign.circle.fill", title: "连续停放",
+                                        value: String(format: "%.1f", st.parkedDays), unit: "天")
                       }
                       sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
                       parkedDetailCard
@@ -5120,6 +5176,15 @@ jobs:
                               .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
                               .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
                       }
+                      sectionTitle("订单明细", icon: "doc.text.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "doc.text.fill", title: "订单笔数",
+                                        value: "\(PhoneChargeOrderStore.orders.count)", unit: "笔")
+                          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
+                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount), unit: "")
+                          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
+                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh), unit: "kWh")
+                      }
                       chargeOrdersLink
                   }
               }
@@ -5135,6 +5200,14 @@ jobs:
                                         value: st.avgSoc.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
                           PhoneStatCard(icon: "hourglass", title: "最长静置",
                                         value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+                          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
+                                        value: "\(st.sampleCount)", unit: "条")
+                          PhoneStatCard(icon: "battery.25", title: "低电量次数",
+                                        value: "\(st.lowBatteryCount)", unit: "次")
+                          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
+                                        value: "\(st.highChargeCount)", unit: "次")
+                          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
+                                        value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
                       }
                       NavigationLink {
                           PhoneRemindersView()
@@ -7353,7 +7426,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.32").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.33").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8372,12 +8445,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.32.ipa Payload
-          ls -lh M03Watch-v3.4.32.ipa
+          zip -q -r M03Watch-v3.4.33.ipa Payload
+          ls -lh M03Watch-v3.4.33.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.32-IPA
-          path: M03Watch-v3.4.32.ipa
+          name: M03Watch-v3.4.33-IPA
+          path: M03Watch-v3.4.33.ipa
           retention-days: 30
