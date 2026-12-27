@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.42"
-              CURRENT_PROJECT_VERSION: "82"
+              MARKETING_VERSION: "3.4.43"
+              CURRENT_PROJECT_VERSION: "83"
           targets:
             M03Watch:
               type: application
@@ -729,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.42</string>
+            <string>3.4.43</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>82</string>
+            <string>83</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.42</string>
+            <string>3.4.43</string>
             <key>CFBundleVersion</key>
-            <string>82</string>
+            <string>83</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -2440,7 +2440,17 @@ jobs:
           }
           .padding(.horizontal, 16).padding(.top, 12)
           ZStack(alignment: .bottom) {
-          if let ui = PhoneCarAssets.image(for: skin.skinId) {
+          Car3DView(
+          carColor: CarSkins.paintColor(for: skin.skinId),
+          livery: CarModels.isLivery(skin.skinId),
+          liveryText: CarSkins.liveryText(for: skin.skinId),
+          ready: $home3DReady,
+          parts: nil,
+          lights: nil,
+          view: nil,
+          night: true
+          )
+          if !home3DReady, let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit()
           .frame(width: 282, height: 120)
           .shadow(color: Color.black.opacity(0.45), radius: 12, y: 8)
@@ -2470,7 +2480,7 @@ jobs:
           .padding(.bottom, 8)
           }
           }
-          .frame(height: 138)
+          .frame(height: 150)
           .animation(.easeInOut(duration: 0.2), value: homeTireTip)
           VStack(spacing: 0) {
           HStack(spacing: 0) {
@@ -2942,14 +2952,14 @@ jobs:
           }
           }
           private struct PhoneNightSky: View {
-          private static let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<64).map { i in
+          private static let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<20).map { i in
           let a = sin(Double(i) * 12.9898) * 43758.5453
           let b = sin(Double(i) * 78.233 + 1.7) * 24634.6345
           let fx = a - floor(a)
           let fy = b - floor(b)
-          let s: CGFloat = (i % 11 == 0) ? 2.4 : ((i % 3 == 0) ? 1.5 : 1.0)
-          let op = 0.22 + 0.62 * ((Double(i) * 0.371).truncatingRemainder(dividingBy: 1.0))
-          return (CGFloat(fx), CGFloat(fy * 0.70), s, op)
+          let s: CGFloat = (i % 7 == 0) ? 2.0 : 1.2
+          let op = 0.14 + 0.22 * ((Double(i) * 0.371).truncatingRemainder(dividingBy: 1.0))
+          return (CGFloat(fx), CGFloat(fy * 0.72), s, op)
           }
           var body: some View {
           GeometryReader { g in
@@ -2969,10 +2979,17 @@ jobs:
           )
           RadialGradient(
           gradient: Gradient(stops: [
-          .init(color: Color(red: 0.28, green: 0.40, blue: 0.62).opacity(0.35), location: 0.0),
+          .init(color: Color(red: 0.34, green: 0.46, blue: 0.70).opacity(0.20), location: 0.0),
           .init(color: Color.clear, location: 1.0)
           ]),
-          center: UnitPoint(x: 0.78, y: 0.24), startRadius: 0, endRadius: 180
+          center: UnitPoint(x: 0.74, y: 0.18), startRadius: 0, endRadius: 190
+          )
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.41, green: 0.37, blue: 0.59).opacity(0.12), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.28, y: 0.44), startRadius: 0, endRadius: 150
           )
           ForEach(0..<Self.stars.count, id: \.self) { i in
           let st = Self.stars[i]
@@ -4261,7 +4278,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.42").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.43").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -4778,202 +4795,207 @@ jobs:
           import SwiftUI
           import WebKit
           struct PhoneSkinGalleryView: View {
-              @ObservedObject private var skin = SkinStorePhone.shared
-              @State private var selectedId = SkinStorePhone.shared.skinId
-              @State private var carReady = false
-              @Environment(\.dismiss) private var dismiss
-              private let groups: [(String, [CarSkin])] = {
-                  let all = CarSkins.all
-                  return [
-                      ("原车车漆", Array(all[0..<6])),
-                      ("莫兰迪改色膜", Array(all[6..<20])),
-                      ("英文拉花", Array(all[20..<28])),
-                      ("明亮渐变", Array(all[28..<42])),
-                  ]
-              }()
-              var body: some View {
-                  ScrollView {
-                      VStack(spacing: 16) {
-                          ZStack {
-                              if !carReady {
-                                  Image(systemName: "car.fill")
-                                      .font(.system(size: 90))
-                                      .foregroundColor(.white.opacity(0.35))
-                                  Text("3D 车模加载中…")
-                                      .font(.caption)
-                                      .foregroundColor(.white.opacity(0.5))
-                                      .offset(y: 76)
-                              }
-                              Car3DView(carColor: CarSkins.paintColor(for: selectedId),
-                                        livery: CarModels.isLivery(selectedId),
-                                        liveryText: CarSkins.liveryText(for: selectedId), ready: $carReady)
-                          }
-                              .frame(height: 260)
-                              .background(Color(red: 0.96, green: 0.97, blue: 0.98))
-                              .clipShape(RoundedRectangle(cornerRadius: 20))
-                              .padding(.horizontal, 16)
-                          VStack(spacing: 4) {
-                              Text(CarSkins.find(selectedId).name)
-                                  .font(.title2.bold())
-                              Text("拖动上方车模旋转 · 点下方皮肤实时换漆")
-                                  .font(.caption).foregroundColor(.secondary)
-                          }
-                          ForEach(groups, id: \.0) { title, skins in
-                              VStack(alignment: .leading, spacing: 10) {
-                                  Text(title).font(.headline).padding(.horizontal, 20)
-                                  LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                      ForEach(skins) { s in
-                                          skinCard(s)
-                                      }
-                                  }
-                                  .padding(.horizontal, 16)
-                              }
-                          }
-                      }
-                      .padding(.vertical)
-                  }
-                  .navigationTitle("车机皮肤")
-                  .navigationBarTitleDisplayMode(.inline)
-                  .toolbar {
-                      ToolbarItem(placement: .topBarTrailing) {
-                          Button("完成") { dismiss() }
-                      }
-                  }
-                  .onAppear { selectedId = skin.skinId }
-              }
-              private func skinCard(_ s: CarSkin) -> some View {
-                  let tint = Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2)
-                  return Button {
-                      selectedId = s.id
-                      apply(s)
-                  } label: {
-                      VStack(spacing: 6) {
-                          ZStack {
-                              if let ui = PhoneCarAssets.image(for: s.id) {
-                                  Image(uiImage: ui).resizable().scaledToFit().frame(height: 62)
-                              } else {
-                                  Image(systemName: "car.fill").font(.system(size: 40)).foregroundColor(tint)
-                              }
-                          }
-                          .frame(maxWidth: .infinity)
-                          .frame(height: 74)
-                          .background(tint.opacity(selectedId == s.id ? 0.20 : 0.07))
-                          .clipShape(RoundedRectangle(cornerRadius: 12))
-                          Text(s.name).font(.caption.weight(selectedId == s.id ? .bold : .regular))
-                              .foregroundColor(selectedId == s.id ? tint : .primary)
-                      }
-                      .padding(8)
-                      .background(Color(.secondarySystemBackground))
-                      .clipShape(RoundedRectangle(cornerRadius: 14))
-                      .overlay(
-                          RoundedRectangle(cornerRadius: 14)
-                              .stroke(selectedId == s.id ? tint : Color.clear, lineWidth: 2)
-                      )
-                  }
-                  .buttonStyle(.plain)
-              }
-              private func apply(_ s: CarSkin) {
-                  skin.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
-                  PhoneLink.shared.skinId = s.id
-                  PhoneLink.shared.syncToWatch()
-              }
+          @ObservedObject private var skin = SkinStorePhone.shared
+          @State private var selectedId = SkinStorePhone.shared.skinId
+          @State private var carReady = false
+          @Environment(\.dismiss) private var dismiss
+          private let groups: [(String, [CarSkin])] = {
+          let all = CarSkins.all
+          return [
+          ("原车车漆", Array(all[0..<6])),
+          ("莫兰迪改色膜", Array(all[6..<20])),
+          ("英文拉花", Array(all[20..<28])),
+          ("明亮渐变", Array(all[28..<42])),
+          ]
+          }()
+          var body: some View {
+          ScrollView {
+          VStack(spacing: 16) {
+          ZStack {
+          if !carReady {
+          Image(systemName: "car.fill")
+          .font(.system(size: 90))
+          .foregroundColor(.white.opacity(0.35))
+          Text("3D 车模加载中…")
+          .font(.caption)
+          .foregroundColor(.white.opacity(0.5))
+          .offset(y: 76)
+          }
+          Car3DView(carColor: CarSkins.paintColor(for: selectedId),
+          livery: CarModels.isLivery(selectedId),
+          liveryText: CarSkins.liveryText(for: selectedId), ready: $carReady)
+          }
+          .frame(height: 260)
+          .background(Color(red: 0.96, green: 0.97, blue: 0.98))
+          .clipShape(RoundedRectangle(cornerRadius: 20))
+          .padding(.horizontal, 16)
+          VStack(spacing: 4) {
+          Text(CarSkins.find(selectedId).name)
+          .font(.title2.bold())
+          Text("拖动上方车模旋转 · 点下方皮肤实时换漆")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          ForEach(groups, id: \.0) { title, skins in
+          VStack(alignment: .leading, spacing: 10) {
+          Text(title).font(.headline).padding(.horizontal, 20)
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          ForEach(skins) { s in
+          skinCard(s)
+          }
+          }
+          .padding(.horizontal, 16)
+          }
+          }
+          }
+          .padding(.vertical)
+          }
+          .navigationTitle("车机皮肤")
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+          ToolbarItem(placement: .topBarTrailing) {
+          Button("完成") { dismiss() }
+          }
+          }
+          .onAppear { selectedId = skin.skinId }
+          }
+          private func skinCard(_ s: CarSkin) -> some View {
+          let tint = Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2)
+          return Button {
+          selectedId = s.id
+          apply(s)
+          } label: {
+          VStack(spacing: 6) {
+          ZStack {
+          if let ui = PhoneCarAssets.image(for: s.id) {
+          Image(uiImage: ui).resizable().scaledToFit().frame(height: 62)
+          } else {
+          Image(systemName: "car.fill").font(.system(size: 40)).foregroundColor(tint)
+          }
+          }
+          .frame(maxWidth: .infinity)
+          .frame(height: 74)
+          .background(tint.opacity(selectedId == s.id ? 0.20 : 0.07))
+          .clipShape(RoundedRectangle(cornerRadius: 12))
+          Text(s.name).font(.caption.weight(selectedId == s.id ? .bold : .regular))
+          .foregroundColor(selectedId == s.id ? tint : .primary)
+          }
+          .padding(8)
+          .background(Color(.secondarySystemBackground))
+          .clipShape(RoundedRectangle(cornerRadius: 14))
+          .overlay(
+          RoundedRectangle(cornerRadius: 14)
+          .stroke(selectedId == s.id ? tint : Color.clear, lineWidth: 2)
+          )
+          }
+          .buttonStyle(.plain)
+          }
+          private func apply(_ s: CarSkin) {
+          skin.apply(id: s.id, r: s.accent.0, g: s.accent.1, b: s.accent.2)
+          PhoneLink.shared.skinId = s.id
+          PhoneLink.shared.syncToWatch()
+          }
           }
           struct Car3DView: UIViewRepresentable {
-              let carColor: (Double, Double, Double)
-              var livery: Bool = false
-              var liveryText: String = ""
-              @Binding var ready: Bool
-              var parts: [String: Bool]? = nil
-              var lights: [String: Bool]? = nil
-              var view: String? = nil
-              func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
-              func makeUIView(context: Context) -> WKWebView {
-                  let config = WKWebViewConfiguration()
-                  config.allowsInlineMediaPlayback = false
-                  config.userContentController.add(context.coordinator, name: "carReady")
-                  config.userContentController.add(context.coordinator, name: "carFail")
-                  let web = WKWebView(frame: .zero, configuration: config)
-                  web.navigationDelegate = context.coordinator
-                  web.isOpaque = false
-                  web.backgroundColor = .clear
-                  web.scrollView.isScrollEnabled = false
-                  web.scrollView.bounces = false
-                  web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                  if let url = Bundle.main.url(forResource: "car3d-official", withExtension: "html") {
-                      web.loadFileURL(url, allowingReadAccessTo: url)
-                  }
-                  return web
-              }
-              func updateUIView(_ web: WKWebView, context: Context) {
-                  let c = context.coordinator
-                  c.carColor = carColor
-                  c.livery = livery
-                  c.liveryText = liveryText
-                  c.parts = parts
-                  c.lights = lights
-                  c.view = view
-                  c.apply(to: web)
-              }
-              final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
-                  var carColor: (Double, Double, Double) = (0.93, 0.94, 0.96)
-                  var livery: Bool = false
-                  var liveryText: String = ""
-                  var parts: [String: Bool]?
-                  var lights: [String: Bool]?
-                  var view: String?
-                  var ready: Binding<Bool>
-                  private var lastParts: [String: Bool]?
-                  private var lastLights: [String: Bool]?
-                  private var lastView: String?
-                  private var lastColor: (Double, Double, Double)?
-                  private var lastLivery: Bool?
-                  private var lastLiveryText: String?
-                  init(ready: Binding<Bool>) { self.ready = ready }
-                  func userContentController(_ userContentController: WKUserContentController,
-                                             didReceive message: WKScriptMessage) {
-                      if message.name == "carFail" {
-                          ready.wrappedValue = false
-                          return
-                      }
-                      ready.wrappedValue = true
-                      if let web = message.webView { apply(to: web, force: true) }
-                  }
-                  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { apply(to: webView, force: true) }
-                  func apply(to web: WKWebView, force: Bool = false) {
-                      let c = carColor
-                      let colorChanged = lastColor == nil || lastColor!.0 != c.0 || lastColor!.1 != c.1 || lastColor!.2 != c.2
-                      let liveryChanged = lastLivery == nil || lastLivery! != livery
-                      let textChanged = lastLiveryText == nil || lastLiveryText! != liveryText
-                      var cmds: [String] = []
-                      if force || colorChanged || liveryChanged || textChanged {
-                          let safeText = liveryText.replacingOccurrences(of: "\\", with: "")
-                              .replacingOccurrences(of: "\"", with: "")
-                          cmds.append("window.M03.colorRGB(\(c.0),\(c.1),\(c.2),\(livery ? "true" : "false"),\"\(safeText)\");")
-                          lastColor = c
-                          lastLivery = livery
-                          lastLiveryText = liveryText
-                      }
-                      if let parts = parts, force || parts != lastParts {
-                          for (id, open) in parts {
-                              cmds.append("window.M03.part('\(id)',\(open ? "true" : "false"));")
-                          }
-                          lastParts = parts
-                      }
-                      if let lights = lights, force || lights != lastLights {
-                          for (id, on) in lights {
-                              cmds.append("window.M03.light('\(id)',\(on ? "true" : "false"));")
-                          }
-                          lastLights = lights
-                      }
-                      if let view = view, force || view != lastView {
-                          cmds.append("window.M03.view('\(view)');")
-                          lastView = view
-                      }
-                      guard !cmds.isEmpty else { return }
-                      let js = "(function(){if(!window.M03)return false;" + cmds.joined() + "return true})()"
-                      web.evaluateJavaScript(js, completionHandler: nil)
-                  }
-              }
+          let carColor: (Double, Double, Double)
+          var livery: Bool = false
+          var liveryText: String = ""
+          @Binding var ready: Bool
+          var parts: [String: Bool]? = nil
+          var lights: [String: Bool]? = nil
+          var view: String? = nil
+          var night: Bool = false
+          func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
+          func makeUIView(context: Context) -> WKWebView {
+          let config = WKWebViewConfiguration()
+          config.allowsInlineMediaPlayback = false
+          config.userContentController.add(context.coordinator, name: "carReady")
+          config.userContentController.add(context.coordinator, name: "carFail")
+          let web = WKWebView(frame: .zero, configuration: config)
+          web.navigationDelegate = context.coordinator
+          web.isOpaque = false
+          web.backgroundColor = .clear
+          if night { web.evaluateJavaScript("document.body.classList.add('night');", completionHandler: nil) }
+          web.scrollView.isScrollEnabled = false
+          web.scrollView.bounces = false
+          web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          if let url = Bundle.main.url(forResource: "car3d-official", withExtension: "html") {
+          web.loadFileURL(url, allowingReadAccessTo: url)
+          }
+          return web
+          }
+          func updateUIView(_ web: WKWebView, context: Context) {
+          let c = context.coordinator
+          c.carColor = carColor
+          c.livery = livery
+          c.liveryText = liveryText
+          c.parts = parts
+          c.lights = lights
+          c.view = view
+          c.night = night
+          c.apply(to: web)
+          }
+          final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+          var carColor: (Double, Double, Double) = (0.93, 0.94, 0.96)
+          var livery: Bool = false
+          var liveryText: String = ""
+          var parts: [String: Bool]?
+          var lights: [String: Bool]?
+          var view: String?
+          var night: Bool = false
+          var ready: Binding<Bool>
+          private var lastParts: [String: Bool]?
+          private var lastLights: [String: Bool]?
+          private var lastView: String?
+          private var lastColor: (Double, Double, Double)?
+          private var lastLivery: Bool?
+          private var lastLiveryText: String?
+          init(ready: Binding<Bool>) { self.ready = ready }
+          func userContentController(_ userContentController: WKUserContentController,
+          didReceive message: WKScriptMessage) {
+          if message.name == "carFail" {
+          ready.wrappedValue = false
+          return
+          }
+          ready.wrappedValue = true
+          if let web = message.webView { apply(to: web, force: true) }
+          }
+          func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { apply(to: webView, force: true) }
+          func apply(to web: WKWebView, force: Bool = false) {
+          let c = carColor
+          let colorChanged = lastColor == nil || lastColor!.0 != c.0 || lastColor!.1 != c.1 || lastColor!.2 != c.2
+          let liveryChanged = lastLivery == nil || lastLivery! != livery
+          let textChanged = lastLiveryText == nil || lastLiveryText! != liveryText
+          var cmds: [String] = []
+          if force || colorChanged || liveryChanged || textChanged {
+          let safeText = liveryText.replacingOccurrences(of: "\\", with: "")
+          .replacingOccurrences(of: "\"", with: "")
+          cmds.append("window.M03.colorRGB(\(c.0),\(c.1),\(c.2),\(livery ? "true" : "false"),\"\(safeText)\");")
+          lastColor = c
+          lastLivery = livery
+          lastLiveryText = liveryText
+          }
+          if let parts = parts, force || parts != lastParts {
+          for (id, open) in parts {
+          cmds.append("window.M03.part('\(id)',\(open ? "true" : "false"));")
+          }
+          lastParts = parts
+          }
+          if let lights = lights, force || lights != lastLights {
+          for (id, on) in lights {
+          cmds.append("window.M03.light('\(id)',\(on ? "true" : "false"));")
+          }
+          lastLights = lights
+          }
+          if let view = view, force || view != lastView {
+          cmds.append("window.M03.view('\(view)');")
+          lastView = view
+          }
+          if night { cmds.append("window.M03.night(true);") }
+          guard !cmds.isEmpty else { return }
+          let js = "(function(){if(!window.M03)return false;" + cmds.joined() + "return true})()"
+          web.evaluateJavaScript(js, completionHandler: nil)
+          }
+          }
           }
           IOS_PHONESKINGALLERYVIEW_EOF
           cat > iPhoneApp/PhoneStatsStore.swift <<'IOS_PHONESTATSSTORE_EOF'
@@ -7292,12 +7314,12 @@ jobs:
           Spacer(minLength: 0)
           if let tip = tireTip {
           Text(tip)
-          .font(.system(size: 9, weight: .semibold))
-          .foregroundColor(Theme.mint)
-          .lineLimit(1).minimumScaleFactor(0.75)
+          .font(.system(size: 8, weight: .medium))
+          .foregroundColor(Theme.mint.opacity(0.85))
+          .lineLimit(1).minimumScaleFactor(0.7)
           .frame(maxWidth: .infinity, alignment: .center)
-          .padding(.horizontal, 8)
-          .padding(.bottom, 9)
+          .padding(.horizontal, 6)
+          .padding(.bottom, 3)
           .contentShape(Rectangle())
           .onTapGesture { tireTip = nil }
           } else {
@@ -7310,8 +7332,8 @@ jobs:
           color: tirePairColor(s.tires[2], s.tires[3]))
           .onTapGesture { tireTip = seasonTireAdvice() }
           }
-          .padding(.horizontal, 10)
-          .padding(.bottom, 2)
+          .padding(.horizontal, 4)
+          .padding(.bottom, 0)
           }
           HStack(spacing: 5) {
           Image(systemName: model.status?.sentryOn == true ? "shield.fill" : "shield")
@@ -7387,11 +7409,9 @@ jobs:
           }
           private func wheelBadge(text: String, color: Color) -> some View {
           Text(text)
-          .font(.system(size: 11, weight: .semibold, design: .rounded))
-          .foregroundColor(color).monospacedDigit()
-          .padding(.horizontal, 10).padding(.vertical, 5)
-          .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-          .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
+          .font(.system(size: 8, weight: .medium, design: .rounded))
+          .foregroundColor(color.opacity(0.78)).monospacedDigit()
+          .padding(.horizontal, 2).padding(.vertical, 1)
           }
           private func seasonTireAdvice() -> String {
           "小鹏官方标准：舒适 2.5 bar，经济/满载 2.8 bar，无需区分冬夏"
@@ -7822,7 +7842,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.42").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.43").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -8891,12 +8911,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.42.ipa Payload
-          ls -lh M03Watch-v3.4.42.ipa
+          zip -q -r M03Watch-v3.4.43.ipa Payload
+          ls -lh M03Watch-v3.4.43.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.42-IPA
-          path: M03Watch-v3.4.42.ipa
+          name: M03Watch-v3.4.43-IPA
+          path: M03Watch-v3.4.43.ipa
           retention-days: 30
