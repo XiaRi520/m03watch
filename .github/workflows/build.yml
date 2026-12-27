@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.39"
-              CURRENT_PROJECT_VERSION: "79"
+              MARKETING_VERSION: "3.4.40"
+              CURRENT_PROJECT_VERSION: "80"
           targets:
             M03Watch:
               type: application
@@ -729,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.39</string>
+            <string>3.4.40</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>79</string>
+            <string>80</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.39</string>
+            <string>3.4.40</string>
             <key>CFBundleVersion</key>
-            <string>79</string>
+            <string>80</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1307,6 +1307,7 @@ jobs:
           cat > iPhoneApp/PhoneCarModel.swift <<'IOS_PHONECARMODEL_EOF'
           import Foundation
           import Combine
+          import WatchConnectivity
           @MainActor
           final class PhoneCarModel: ObservableObject {
           static let shared = PhoneCarModel()
@@ -1319,6 +1320,7 @@ jobs:
           @Published var loading = false
           private var timer: AnyCancellable?
           private var lastStatsUpload: Date = .distantPast
+          private var lastStatsSync: Date = .distantPast
           private static let cacheKey = "m03_last_status"
           private var refreshInFlight = false
           private var stateHoldUntil: Date = .distantPast
@@ -1356,6 +1358,7 @@ jobs:
           }
           func startLoop() {
           refresh()
+          syncStatsFromServer()
           timer?.cancel()
           timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
           .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
@@ -1410,12 +1413,34 @@ jobs:
           speed: st.speedKmh ?? 0,
           charging: st.charging ?? false, sentry: st.sentryOn ?? false)
           let now = Date()
+          if now.timeIntervalSince(self.lastStatsSync) >= 600 {
+          self.lastStatsSync = now
+          self.syncStatsFromServer()
+          }
           if now.timeIntervalSince(self.lastStatsUpload) >= 600 {
           self.lastStatsUpload = now
           self.uploadStats()
           }
           }
           }
+          }.resume()
+          }
+          private func syncStatsFromServer() {
+          let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !base.isEmpty, let url = URL(string: base + "/stats?days=7&limit=20000") else { return }
+          URLSession.shared.dataTask(with: url) { data, _, _ in
+          guard let data = data,
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let rows = obj["samples"] as? [[String: Any]], !rows.isEmpty else { return }
+          PhoneStatsStore.mergeServerSamples(rows)
+          let compact = PhoneStatsStore.samples.suffix(600).map { s -> [String: Any] in
+          ["t": s.t, "soc": s.soc, "odo": s.odo, "range": s.range,
+          "charging": s.charging, "sentry": s.sentry]
+          }
+          guard !compact.isEmpty, WCSession.isSupported() else { return }
+          guard let json = try? JSONSerialization.data(withJSONObject: compact),
+          let txt = String(data: json, encoding: .utf8) else { return }
+          WCSession.default.transferUserInfo(["stats_json": txt])
           }.resume()
           }
           private func uploadStats() {
@@ -2970,122 +2995,136 @@ jobs:
           cat > iPhoneApp/PhoneInsights.swift <<'IOS_PHONEINSIGHTS_EOF'
           import SwiftUI
           struct PhoneInsight {
-              let icon: String
-              let title: String
-              let detail: String
-              let tone: InsightTone
-              enum InsightTone { case good, warn, charge, info }
+          let icon: String
+          let title: String
+          let detail: String
+          let tone: InsightTone
+          enum InsightTone { case good, warn, charge, info }
           }
           struct ChargeForecast {
-              let days: Int            // 预计几天后跌至 100km
-              let hours: Int           // 不足一天时的剩余小时数
-              let headroomKm: Int      // 当前续航距 100km 还有多少
-              let driveKmPerDay: Double
-              let idleKmPerDay: Double // 停放 + 哨兵折算的续航/天
-              let tomorrow9Range: Int  // 预计明日 9 点续航
-              let isUrgent: Bool       // 24 小时内临近 100km
-              var tagText: String { isUrgent ? "建议充电" : "无需焦虑" }
-              var shortText: String { "约 \(days) 天后跌至 100km，请及时充电" }
-              var detailText: String {
-                  String(format: "按日均行驶 %.0f km、停放与哨兵约 %.0f km 估算，约 %d 天后降至 100km。建议在此之前补电，尽量避免低于 100km 以保护电池。",
-                         driveKmPerDay, idleKmPerDay, days)
-              }
+          let days: Int
+          let hours: Int
+          let headroomKm: Int
+          let driveKmPerDay: Double
+          let idleKmPerDay: Double
+          let tomorrow9Range: Int
+          let isUrgent: Bool
+          var tagText: String { isUrgent ? "建议充电" : "无需焦虑" }
+          var shortText: String { "约 \(days) 天后跌至 100km，请及时充电" }
+          var detailText: String {
+          String(format: "按近 7 天实测日均下降约 %.0f km（停放与哨兵）估算，约 %d 天后降至 100km。建议在此之前补电，尽量避免低于 100km 以保护电池。",
+          idleKmPerDay + driveKmPerDay, days)
+          }
           }
           enum PhoneChargeForecast {
-              static func estimate(status: PhoneStatus?, stats: PhoneDriveStats,
-                                   capacity: Double, nominalRange: Double) -> ChargeForecast? {
-                  guard let s = status, s.ok, let range = s.rangeKm, range > 100, s.charging != true else { return nil }
-                  let headroom = range - 100
-                  let samples = PhoneStatsStore.samples
-                  let spanDays = samples.count >= 2
-                      ? max(1.0, (samples.last!.t - samples.first!.t) / 86400.0)
-                      : 1.0
-                  let active = stats.dailyKm.filter { $0.km > 0 }
-                  let driveKmPerDay: Double
-                  if !active.isEmpty {
-                      driveKmPerDay = Double(active.reduce(0) { $0 + $1.km }) / Double(active.count)
-                  } else if stats.weekKm > 0 {
-                      driveKmPerDay = Double(stats.weekKm) / 7.0
-                  } else {
-                      driveKmPerDay = 0
-                  }
-                  let idleKWhPerDay = (stats.parkedEnergy + stats.sentryEnergyKWh) / spanDays
-                  let idleKmPerDay = capacity > 0 ? idleKWhPerDay / capacity * nominalRange : 0
-                  let rawPerDay = driveKmPerDay + idleKmPerDay
-                  let perDay: Double
-                  var outDrive = driveKmPerDay
-                  var outIdle = idleKmPerDay
-                  if rawPerDay > 0 {
-                      perDay = rawPerDay
-                  } else {
-                      outDrive = 0
-                      outIdle = max(6.0, nominalRange * 0.015)
-                      perDay = outIdle
-                  }
-                  let totalHours = Double(headroom) / perDay * 24.0
-                  let days = max(1, Int((totalHours / 24.0).rounded(.down)))
-                  let hours = max(0, Int((totalHours - Double(days) * 24.0).rounded(.down)))
-                  let isUrgent = totalHours <= 24.0
-                  let cal = Calendar.current
-                  var comps = DateComponents()
-                  comps.hour = 9
-                  comps.minute = 0
-                  let now = Date()
-                  let tomorrow9 = cal.nextDate(after: now, matching: comps, matchingPolicy: .nextTime)
-                      ?? now.addingTimeInterval(86400)
-                  let hoursTo9 = max(0, tomorrow9.timeIntervalSince(now) / 3600.0)
-                  let tomorrow9Range = max(0, Int((Double(range) - perDay / 24.0 * hoursTo9).rounded()))
-                  return ChargeForecast(days: days, hours: hours, headroomKm: headroom,
-                                        driveKmPerDay: outDrive, idleKmPerDay: outIdle,
-                                        tomorrow9Range: tomorrow9Range, isUrgent: isUrgent)
-              }
+          private static let dayFmt: DateFormatter = {
+          let f = DateFormatter()
+          f.dateFormat = "yyyy-MM-dd"
+          f.locale = Locale(identifier: "en_US_POSIX")
+          return f
+          }()
+          static func dailyRangeDrop(samples: [PhoneDriveSample], fallback: Double) -> Double {
+          let arr = samples.filter { $0.range > 0 }
+          guard arr.count >= 2 else { return fallback }
+          var byDay: [String: PhoneDriveSample] = [:]
+          for s in arr {
+          let key = dayFmt.string(from: Date(timeIntervalSince1970: s.t))
+          byDay[key] = s
+          }
+          let keys = byDay.keys.sorted()
+          guard keys.count >= 2 else { return fallback }
+          var drop = 0.0, days = 0.0
+          for i in 1..<keys.count {
+          guard let a = byDay[keys[i - 1]], let b = byDay[keys[i]], !b.charging else { continue }
+          let dt = (b.t - a.t) / 86400.0
+          guard dt > 0 else { continue }
+          let d = Double(a.range - b.range)
+          if d > 0 { drop += d; days += dt }
+          }
+          let rate = days > 0 ? drop / days : 0
+          return rate >= 5 ? rate : fallback
+          }
+          static func estimate(status: PhoneStatus?, stats: PhoneDriveStats,
+          capacity: Double, nominalRange: Double) -> ChargeForecast? {
+          guard let s = status, s.ok, let range = s.rangeKm, range > 100, s.charging != true else { return nil }
+          let headroom = range - 100
+          let samples = PhoneStatsStore.samples
+          let perDay = dailyRangeDrop(samples: samples, fallback: max(25.0, nominalRange * 0.04))
+          let active = stats.dailyKm.filter { $0.km > 0 }
+          let driveKmPerDay: Double
+          if !active.isEmpty {
+          driveKmPerDay = Double(active.reduce(0) { $0 + $1.km }) / Double(active.count)
+          } else if stats.weekKm > 0 {
+          driveKmPerDay = Double(stats.weekKm) / 7.0
+          } else {
+          driveKmPerDay = 0
+          }
+          let outDrive = driveKmPerDay
+          let outIdle = max(0, perDay - outDrive)
+          let totalHours = Double(headroom) / max(5.0, perDay) * 24.0
+          let days = max(1, Int((totalHours / 24.0).rounded(.down)))
+          let hours = max(0, Int((totalHours - Double(days) * 24.0).rounded(.down)))
+          let isUrgent = totalHours <= 24.0
+          let cal = Calendar.current
+          var comps = DateComponents()
+          comps.hour = 9
+          comps.minute = 0
+          let now = Date()
+          let tomorrow9 = cal.nextDate(after: now, matching: comps, matchingPolicy: .nextTime)
+          ?? now.addingTimeInterval(86400)
+          let hoursTo9 = max(0, tomorrow9.timeIntervalSince(now) / 3600.0)
+          let tomorrow9Range = max(0, Int((Double(range) - perDay / 24.0 * hoursTo9).rounded()))
+          return ChargeForecast(days: days, hours: hours, headroomKm: headroom,
+          driveKmPerDay: outDrive, idleKmPerDay: outIdle,
+          tomorrow9Range: tomorrow9Range, isUrgent: isUrgent)
+          }
           }
           enum PhoneInsights {
-              static func current(status: PhoneStatus?, stats: PhoneDriveStats) -> PhoneInsight? {
-                  guard let s = status, s.ok else { return nil }
-                  let soc = s.soc ?? 0
-                  let range = s.rangeKm ?? 0
-                  let hour = Calendar.current.component(.hour, from: Date())
-                  if s.charging == true {
-                      let limit = s.chargeLimit ?? 90
-                      let left = s.chargeLeftMinutes ?? 0
-                      if soc >= limit - 2 {
-                          return PhoneInsight(icon: "battery.100.bolt", title: "即将充到设定上限",
-                              detail: "已到 \(limit)% 上限，日常建议停在 90% 更护电池。", tone: .charge)
-                      }
-                      if limit > 90 {
-                          return PhoneInsight(icon: "leaf.fill", title: "电池养护提醒",
-                              detail: "当前上限 \(limit)%，长期满充会加速衰减，建议调到 90%。", tone: .warn)
-                      }
-                      let t = left > 0 ? (left >= 60 ? "约 \(left/60) 小时 \(left%60) 分充满" : "约 \(left) 分钟充满") : "正在充电"
-                      return PhoneInsight(icon: "bolt.fill", title: "充电中 · \(soc)%",
-                          detail: "\(t)，当前续航 \(range) km。", tone: .charge)
-                  }
-                  if soc <= 15 || range <= 80 {
-                      return PhoneInsight(icon: "battery.25", title: "电量偏低 · 建议充电",
-                          detail: "剩 \(soc)% / 约 \(range) km，够日常通勤但建议尽快补电。", tone: .warn)
-                  }
-                  if s.gunConnected == true {
-                      return PhoneInsight(icon: "bolt.slash", title: "充电枪已连接",
-                          detail: "当前未在充电，检查是否设置了预约充电。", tone: .info)
-                  }
-                  if (hour >= 21 || hour < 6) && soc <= 45 {
-                      return PhoneInsight(icon: "moon.stars.fill", title: "夜间补电好时机",
-                          detail: "现在 \(soc)%，睡前插枪，明早满电出发。", tone: .info)
-                  }
-                  if s.sentryOn == true, let speed = s.speedKmh, speed == 0 {
-                      return PhoneInsight(icon: "shield.fill", title: "哨兵模式守护中",
-                          detail: "车辆静止，哨兵约每小时耗电 1–2%，当前 \(soc)%。", tone: .info)
-                  }
-                  if stats.sampleCount >= 3, let cons = stats.avgConsumption {
-                      let tag = cons <= 13 ? "很省" : (cons <= 16 ? "正常" : "偏高")
-                      let fr = stats.fullRange.map { String($0) } ?? "505"
-                      return PhoneInsight(icon: "chart.axes.fill", title: "电耗表现 · \(tag)",
-                          detail: "近期平均 \(String(format: "%.1f", cons)) kWh/100km，满电约 \(fr) km。", tone: .good)
-                  }
-                  return PhoneInsight(icon: "checkmark.circle.fill", title: "车况良好",
-                      detail: "电量 \(soc)%，续航 \(range) km，一切正常。", tone: .good)
-              }
+          static func current(status: PhoneStatus?, stats: PhoneDriveStats) -> PhoneInsight? {
+          guard let s = status, s.ok else { return nil }
+          let soc = s.soc ?? 0
+          let range = s.rangeKm ?? 0
+          let hour = Calendar.current.component(.hour, from: Date())
+          if s.charging == true {
+          let limit = s.chargeLimit ?? 90
+          let left = s.chargeLeftMinutes ?? 0
+          if soc >= limit - 2 {
+          return PhoneInsight(icon: "battery.100.bolt", title: "即将充到设定上限",
+          detail: "已到 \(limit)% 上限，日常建议停在 90% 更护电池。", tone: .charge)
+          }
+          if limit > 90 {
+          return PhoneInsight(icon: "leaf.fill", title: "电池养护提醒",
+          detail: "当前上限 \(limit)%，长期满充会加速衰减，建议调到 90%。", tone: .warn)
+          }
+          let t = left > 0 ? (left >= 60 ? "约 \(left/60) 小时 \(left%60) 分充满" : "约 \(left) 分钟充满") : "正在充电"
+          return PhoneInsight(icon: "bolt.fill", title: "充电中 · \(soc)%",
+          detail: "\(t)，当前续航 \(range) km。", tone: .charge)
+          }
+          if soc <= 15 || range <= 80 {
+          return PhoneInsight(icon: "battery.25", title: "电量偏低 · 建议充电",
+          detail: "剩 \(soc)% / 约 \(range) km，够日常通勤但建议尽快补电。", tone: .warn)
+          }
+          if s.gunConnected == true {
+          return PhoneInsight(icon: "bolt.slash", title: "充电枪已连接",
+          detail: "当前未在充电，检查是否设置了预约充电。", tone: .info)
+          }
+          if (hour >= 21 || hour < 6) && soc <= 45 {
+          return PhoneInsight(icon: "moon.stars.fill", title: "夜间补电好时机",
+          detail: "现在 \(soc)%，睡前插枪，明早满电出发。", tone: .info)
+          }
+          if s.sentryOn == true, let speed = s.speedKmh, speed == 0 {
+          return PhoneInsight(icon: "shield.fill", title: "哨兵模式守护中",
+          detail: "车辆静止，哨兵约每小时耗电 1–2%，当前 \(soc)%。", tone: .info)
+          }
+          if stats.sampleCount >= 3, let cons = stats.avgConsumption {
+          let tag = cons <= 13 ? "很省" : (cons <= 16 ? "正常" : "偏高")
+          let fr = stats.fullRange.map { String($0) } ?? "505"
+          return PhoneInsight(icon: "chart.axes.fill", title: "电耗表现 · \(tag)",
+          detail: "近期平均 \(String(format: "%.1f", cons)) kWh/100km，满电约 \(fr) km。", tone: .good)
+          }
+          return PhoneInsight(icon: "checkmark.circle.fill", title: "车况良好",
+          detail: "电量 \(soc)%，续航 \(range) km，一切正常。", tone: .good)
+          }
           }
           IOS_PHONEINSIGHTS_EOF
           cat > iPhoneApp/PhoneLink.swift <<'IOS_PHONELINK_EOF'
@@ -4176,7 +4215,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.39").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.40").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -4894,320 +4933,337 @@ jobs:
           cat > iPhoneApp/PhoneStatsStore.swift <<'IOS_PHONESTATSSTORE_EOF'
           import Foundation
           enum PhoneStatsPeriod: String, CaseIterable, Identifiable {
-              case d7 = "7天内"
-              case d30 = "30天内"
-              case month = "当月"
-              case quarter = "当季"
-              case year = "当年"
-              var id: String { rawValue }
-              static let key = "m03_stats_period"
-              static var saved: PhoneStatsPeriod {
-                  get { PhoneStatsPeriod(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .d7 }
-                  set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
-              }
-              var startDate: Date {
-                  let cal = Calendar.current
-                  let now = Date()
-                  switch self {
-                  case .d7: return cal.startOfDay(for: now).addingTimeInterval(-6 * 86400)
-                  case .d30: return cal.startOfDay(for: now).addingTimeInterval(-29 * 86400)
-                  case .month:
-                      return cal.dateInterval(of: .month, for: now)?.start ?? cal.startOfDay(for: now)
-                  case .quarter:
-                      let m = cal.component(.month, from: now)
-                      let y = cal.component(.year, from: now)
-                      var c = DateComponents()
-                      c.year = y; c.month = ((m - 1) / 3) * 3 + 1; c.day = 1
-                      return cal.date(from: c) ?? cal.startOfDay(for: now)
-                  case .year:
-                      let y = cal.component(.year, from: now)
-                      var c = DateComponents()
-                      c.year = y; c.month = 1; c.day = 1
-                      return cal.date(from: c) ?? cal.startOfDay(for: now)
-                  }
-              }
-              var daySpan: Double { max(1.0, Date().timeIntervalSince(startDate) / 86400.0) }
+          case d7 = "7天内"
+          case d30 = "30天内"
+          case month = "当月"
+          case quarter = "当季"
+          case year = "当年"
+          var id: String { rawValue }
+          static let key = "m03_stats_period"
+          static var saved: PhoneStatsPeriod {
+          get { PhoneStatsPeriod(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .d7 }
+          set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+          }
+          var startDate: Date {
+          let cal = Calendar.current
+          let now = Date()
+          switch self {
+          case .d7: return cal.startOfDay(for: now).addingTimeInterval(-6 * 86400)
+          case .d30: return cal.startOfDay(for: now).addingTimeInterval(-29 * 86400)
+          case .month:
+          return cal.dateInterval(of: .month, for: now)?.start ?? cal.startOfDay(for: now)
+          case .quarter:
+          let m = cal.component(.month, from: now)
+          let y = cal.component(.year, from: now)
+          var c = DateComponents()
+          c.year = y; c.month = ((m - 1) / 3) * 3 + 1; c.day = 1
+          return cal.date(from: c) ?? cal.startOfDay(for: now)
+          case .year:
+          let y = cal.component(.year, from: now)
+          var c = DateComponents()
+          c.year = y; c.month = 1; c.day = 1
+          return cal.date(from: c) ?? cal.startOfDay(for: now)
+          }
+          }
+          var daySpan: Double { max(1.0, Date().timeIntervalSince(startDate) / 86400.0) }
           }
           struct PhoneDriveSample: Codable {
-              let t: TimeInterval
-              let soc: Int
-              let odo: Int
-              let range: Int
-              let speed: Int
-              let charging: Bool
-              let sentry: Bool
+          let t: TimeInterval
+          let soc: Int
+          let odo: Int
+          let range: Int
+          let speed: Int
+          let charging: Bool
+          let sentry: Bool
           }
           enum PhoneStatsStore {
-              private static let key = "phone_drive_samples_v2"
-              private static let maxCount = 2000
-              static var samples: [PhoneDriveSample] {
-                  get {
-                      guard let data = UserDefaults.standard.data(forKey: key),
-                            let arr = try? JSONDecoder().decode([PhoneDriveSample].self, from: data) else { return [] }
-                      return arr
-                  }
-                  set {
-                      let trimmed = Array(newValue.suffix(maxCount))
-                      if let data = try? JSONEncoder().encode(trimmed) {
-                          UserDefaults.standard.set(data, forKey: key)
-                      }
-                  }
-              }
-              static func record(soc: Int, odo: Int, range: Int, speed: Int, charging: Bool, sentry: Bool) {
-                  let now = Date().timeIntervalSince1970
-                  var arr = samples
-                  if let last = arr.last, last.soc == soc, last.odo == odo, last.speed == speed,
-                     last.charging == charging, last.sentry == sentry, now - last.t < 300 {
-                      arr[arr.count - 1] = PhoneDriveSample(t: now, soc: soc, odo: odo, range: range,
-                                                            speed: speed, charging: charging, sentry: sentry)
-                  } else {
-                      arr.append(PhoneDriveSample(t: now, soc: soc, odo: odo, range: range,
-                                                  speed: speed, charging: charging, sentry: sentry))
-                  }
-                  samples = arr
-              }
-              static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+          private static let key = "phone_drive_samples_v2"
+          private static let maxCount = 2000
+          static var samples: [PhoneDriveSample] {
+          get {
+          guard let data = UserDefaults.standard.data(forKey: key),
+          let arr = try? JSONDecoder().decode([PhoneDriveSample].self, from: data) else { return [] }
+          return arr
+          }
+          set {
+          let trimmed = Array(newValue.suffix(maxCount))
+          if let data = try? JSONEncoder().encode(trimmed) {
+          UserDefaults.standard.set(data, forKey: key)
+          }
+          }
+          }
+          static func record(soc: Int, odo: Int, range: Int, speed: Int, charging: Bool, sentry: Bool) {
+          let now = Date().timeIntervalSince1970
+          var arr = samples
+          if let last = arr.last, last.soc == soc, last.odo == odo, last.speed == speed,
+          last.charging == charging, last.sentry == sentry, now - last.t < 300 {
+          arr[arr.count - 1] = PhoneDriveSample(t: now, soc: soc, odo: odo, range: range,
+          speed: speed, charging: charging, sentry: sentry)
+          } else {
+          arr.append(PhoneDriveSample(t: now, soc: soc, odo: odo, range: range,
+          speed: speed, charging: charging, sentry: sentry))
+          }
+          samples = arr
+          }
+          static func mergeServerSamples(_ rows: [[String: Any]]) {
+          guard !rows.isEmpty else { return }
+          var map: [TimeInterval: PhoneDriveSample] = [:]
+          for s in samples { map[s.t] = s }
+          for r in rows {
+          guard let t = (r["t"] as? NSNumber)?.doubleValue ?? (r["t"] as? Double),
+          let soc = (r["soc"] as? NSNumber)?.intValue ?? (r["soc"] as? Int),
+          let odo = (r["odo"] as? NSNumber)?.intValue ?? (r["odo"] as? Int) else { continue }
+          let range = (r["range"] as? NSNumber)?.intValue ?? (r["range"] as? Int) ?? 0
+          let speed = (r["speed"] as? NSNumber)?.intValue ?? (r["speed"] as? Int) ?? 0
+          let charging = (r["charging"] as? Bool) ?? false
+          let sentry = (r["sentry"] as? Bool) ?? false
+          map[t] = PhoneDriveSample(t: t, soc: soc, odo: odo, range: range,
+          speed: speed, charging: charging, sentry: sentry)
+          }
+          samples = map.values.sorted { $0.t < $1.t }
+          }
+          static func clear() { UserDefaults.standard.removeObject(forKey: key) }
           }
           struct PhoneDayKm: Identifiable {
-              let date: Date
-              let km: Int
-              var id: Date { date }
+          let date: Date
+          let km: Int
+          var id: Date { date }
           }
           struct PhoneDriveStats {
-              var dailyKm: [PhoneDayKm] = []
-              var todayKm = 0
-              var weekKm = 0
-              var monthKm = 0
-              var dailyAvgKm: Double?
-              var avgConsumption: Double?
-              var energyTotalKWh: Double = 0
-              var energyTodayKWh: Double = 0
-              var energyWeekKWh: Double = 0
-              var energy7dKWh: Double = 0
-              var parkedEnergyTotalKWh: Double = 0
-              var dailyAvgKWh: Double = 0
-              var rangeEfficiency: Double?
-              var parkedEnergy: Double = 0
-              var chargeCount = 0
-              var sentryHours: Double = 0
-              var fullRange: Int?
-              var sampleCount = 0
-              var tripCount = 0
-              var longestTripKm = 0
-              var nightKm = 0
-              var weekendKm = 0
-              var avgTripKm: Double?
-              var avgSpeedKmh: Double?
-              var chargeEnergyKWh: Double = 0
-              var avgChargeGain: Double?
-              var avgChargeGapHours: Double?
-              var sentryEnergyKWh: Double = 0
-              var lowBatteryCount = 0
-              var rangeAchievement: Double?
-              var activeDays = 0
-              var parkedEnergyRatio: Double?
-              var highChargeCount = 0
-              var avgSoc: Double?
-              var longestIdleHours: Double?
-              var parkedDays: Double = 0
-              var parkedSegmentKWh: Double = 0
-              var parkedAvgKWhPerDay: Double?
-              var parkedSocDrop: Int = 0
-              var parkedSentryKWh: Double = 0
-              var parkedSentryShare: Double?
-              var periodLabel = "7天内"
-              var periodKm = 0
-              static func compute(capacity: Double, nominalRange: Double,
-                                  period: PhoneStatsPeriod = .d7) -> PhoneDriveStats {
-                  let arr = PhoneStatsStore.samples
-                  var st = PhoneDriveStats()
-                  st.sampleCount = arr.count
-                  st.periodLabel = period.rawValue
-                  guard !arr.isEmpty else { return st }
-                  let periodStart = period.startDate.timeIntervalSince1970
-                  let baseIdx = arr.lastIndex { $0.t < periodStart } ?? -1
-                  let win = Array(arr[max(0, baseIdx)..<arr.count])
-                  st.periodKm = win.count >= 2 ? max(0, win.last!.odo - win.first!.odo) : 0
-                  let cal = Calendar.current
-                  let now = Date()
-                  let startToday = cal.startOfDay(for: now).timeIntervalSince1970
-                  let startWeek = cal.dateInterval(of: .weekOfYear, for: now)?.start.timeIntervalSince1970 ?? startToday
-                  let startMonth = cal.dateInterval(of: .month, for: now)?.start.timeIntervalSince1970 ?? startWeek
-                  let beforeToday = arr.last { $0.t < startToday }
-                  let beforeWeek = arr.last { $0.t < startWeek }
-                  let beforeMonth = arr.last { $0.t < startMonth }
-                  let today = arr.filter { $0.t >= startToday }
-                  let week = arr.filter { $0.t >= startWeek }
-                  let month = arr.filter { $0.t >= startMonth }
-                  if let last = today.last {
-                      st.todayKm = max(0, last.odo - (beforeToday?.odo ?? today.first?.odo ?? last.odo))
-                  }
-                  if let last = week.last {
-                      st.weekKm = max(0, last.odo - (beforeWeek?.odo ?? week.first?.odo ?? last.odo))
-                  }
-                  if let last = month.last {
-                      st.monthKm = max(0, last.odo - (beforeMonth?.odo ?? month.first?.odo ?? last.odo))
-                  }
-                  st.dailyAvgKm = Double(st.periodKm) / period.daySpan
-                  let start7d = startToday - 6 * 86400
-                  var energy = 0.0, distance = 0
-                  var speedParts: [Double] = []
-                  if win.count >= 2 {
-                      for i in 1..<win.count {
-                          let a = win[i - 1], b = win[i]
-                          let dOdo = max(0, b.odo - a.odo)
-                          let dSoc = a.soc - b.soc
-                          let hours = min(max(b.t - a.t, 0), 3600)
-                          if b.sentry { st.sentryHours += hours / 3600 }
-                          if b.charging, !a.charging { st.chargeCount += 1 }
-                          if dOdo > 0 {
-                              let dDate = Date(timeIntervalSince1970: b.t)
-                              let hour = cal.component(.hour, from: dDate)
-                              let weekday = cal.component(.weekday, from: dDate)
-                              if hour >= 22 || hour < 6 { st.nightKm += dOdo }
-                              if weekday == 1 || weekday == 7 { st.weekendKm += dOdo }
-                              let h = Double(b.t - a.t) / 3600.0
-                              if h > 0 { speedParts.append(Double(dOdo) / h) }
-                          }
-                          if dSoc > 0, !b.charging {
-                              let kwh = Double(dSoc) / 100.0 * capacity
-                              if dOdo > 0 {
-                                  energy += kwh; distance += dOdo
-                                  if b.t >= startToday { st.energyTodayKWh += kwh }
-                                  if b.t >= startWeek { st.energyWeekKWh += kwh }
-                                  if b.t >= start7d { st.energy7dKWh += kwh }
-                              } else {
-                                  st.parkedEnergyTotalKWh += kwh
-                                  if b.t >= startToday { st.parkedEnergy += kwh }
-                              }
-                              if b.sentry {
-                                  st.sentryEnergyKWh += kwh
-                              }
-                          }
-                          if b.soc <= 15, a.soc > 15 {
-                              st.lowBatteryCount += 1
-                          }
-                      }
-                  }
-                  st.energyTotalKWh = energy
-                  st.dailyAvgKWh = (energy + st.parkedEnergyTotalKWh) / period.daySpan
-                  if distance > 0 {
-                      st.avgConsumption = energy / Double(distance) * 100
-                      if energy > 0 { st.rangeEfficiency = Double(distance) / energy }
-                  }
-                  if !speedParts.isEmpty { st.avgSpeedKmh = speedParts.reduce(0, +) / Double(speedParts.count) }
-                  if energy + st.parkedEnergy > 0 {
-                      st.parkedEnergyRatio = st.parkedEnergy / (energy + st.parkedEnergy) * 100
-                  }
-                  st.avgSoc = Double(win.reduce(0) { $0 + $1.soc }) / Double(win.count)
-                  if win.count >= 2 {
-                      var idle: [Double] = []
-                      for i in 1..<win.count where win[i].odo == win[i - 1].odo {
-                          idle.append((win[i].t - win[i - 1].t) / 3600.0)
-                      }
-                      st.longestIdleHours = idle.max()
-                  }
-                  var tripKm = 0
-                  var lastMoving: TimeInterval?
-                  for i in 1..<win.count {
-                      let a = win[i - 1], b = win[i]
-                      let d = max(0, b.odo - a.odo)
-                      if d > 0 {
-                          if let last = lastMoving, b.t - last > 1200 {
-                              st.tripCount += 1
-                              st.longestTripKm = max(st.longestTripKm, tripKm)
-                              tripKm = 0
-                          }
-                          tripKm += d
-                          lastMoving = b.t
-                      }
-                  }
-                  if tripKm > 0 {
-                      st.tripCount += 1
-                      st.longestTripKm = max(st.longestTripKm, tripKm)
-                  }
-                  if st.tripCount > 0 { st.avgTripKm = Double(st.periodKm) / Double(st.tripCount) }
-                  var chargeStartSoc: Int?
-                  var chargeStarts: [TimeInterval] = []
-                  var gains: [Double] = []
-                  for i in 0..<win.count {
-                      let p = win[i]
-                      if p.charging, chargeStartSoc == nil {
-                          chargeStartSoc = p.soc
-                          chargeStarts.append(p.t)
-                      } else if !p.charging, let start = chargeStartSoc {
-                          gains.append(Double(max(0, p.soc - start)))
-                          chargeStartSoc = nil
-                      }
-                  }
-                  if !gains.isEmpty {
-                      st.avgChargeGain = gains.reduce(0, +) / Double(gains.count)
-                      st.chargeEnergyKWh = gains.reduce(0, +) / 100.0 * capacity
-                      st.highChargeCount = gains.filter { $0 >= 30 }.count
-                  }
-                  if chargeStarts.count >= 2 {
-                      var gaps: [Double] = []
-                      for i in 1..<chargeStarts.count {
-                          gaps.append((chargeStarts[i] - chargeStarts[i - 1]) / 3600.0)
-                      }
-                      st.avgChargeGapHours = gaps.reduce(0, +) / Double(gaps.count)
-                  }
-                  if nominalRange > 0 {
-                      let high = win.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
-                      if high > 0 { st.rangeAchievement = Double(high) / nominalRange * 100 }
-                  }
-                  if st.fullRange == nil, let last = win.last, last.soc > 5, last.range > 0 {
-                      st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
-                  } else if nominalRange > 0 {
-                      st.fullRange = Int(nominalRange)
-                  }
-                  let todayStart = cal.startOfDay(for: now)
-                  for offset in (0..<7).reversed() {
-                      guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
-                            let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
-                      let s = day.timeIntervalSince1970
-                      let e = next.timeIntervalSince1970
-                      let pts = arr.filter { $0.t >= s && $0.t < e }
-                      guard let last = pts.last else {
-                          st.dailyKm.append(PhoneDayKm(date: day, km: 0))
-                          continue
-                      }
-                      let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
-                      st.dailyKm.append(PhoneDayKm(date: day, km: max(0, last.odo - base)))
-                  }
-                  st.activeDays = st.dailyKm.filter { $0.km > 0 }.count
-                  if win.count >= 2, let last = win.last {
-                      var startIdx = 0
-                      for i in stride(from: win.count - 1, through: 1, by: -1) {
-                          let a = win[i - 1], b = win[i]
-                          if b.odo > a.odo || b.charging {
-                              startIdx = i
-                              break
-                          }
-                      }
-                      let start = win[startIdx]
-                      let hours = (last.t - start.t) / 3600.0
-                      if hours >= 1 {
-                          let drop = max(0, start.soc - last.soc)
-                          let kwh = Double(drop) / 100.0 * capacity
-                          var sentrySeconds = 0.0
-                          for i in (startIdx + 1)..<win.count {
-                              let a = win[i - 1], b = win[i]
-                              if b.sentry {
-                                  sentrySeconds += min(max(b.t - a.t, 0), 21600)
-                              }
-                          }
-                          let share = min(100, sentrySeconds / (hours * 3600.0) * 100)
-                          st.parkedDays = hours / 24.0
-                          st.parkedSegmentKWh = kwh
-                          st.parkedSocDrop = drop
-                          st.parkedAvgKWhPerDay = kwh / (hours / 24.0)
-                          st.parkedSentryKWh = kwh * share / 100.0
-                          st.parkedSentryShare = share
-                      }
-                  }
-                  return st
-              }
+          var dailyKm: [PhoneDayKm] = []
+          var todayKm = 0
+          var weekKm = 0
+          var monthKm = 0
+          var dailyAvgKm: Double?
+          var avgConsumption: Double?
+          var energyTotalKWh: Double = 0
+          var energyTodayKWh: Double = 0
+          var energyWeekKWh: Double = 0
+          var energy7dKWh: Double = 0
+          var parkedEnergyTotalKWh: Double = 0
+          var dailyAvgKWh: Double = 0
+          var rangeEfficiency: Double?
+          var parkedEnergy: Double = 0
+          var chargeCount = 0
+          var sentryHours: Double = 0
+          var fullRange: Int?
+          var sampleCount = 0
+          var tripCount = 0
+          var longestTripKm = 0
+          var nightKm = 0
+          var weekendKm = 0
+          var avgTripKm: Double?
+          var avgSpeedKmh: Double?
+          var chargeEnergyKWh: Double = 0
+          var avgChargeGain: Double?
+          var avgChargeGapHours: Double?
+          var sentryEnergyKWh: Double = 0
+          var lowBatteryCount = 0
+          var rangeAchievement: Double?
+          var activeDays = 0
+          var parkedEnergyRatio: Double?
+          var highChargeCount = 0
+          var avgSoc: Double?
+          var longestIdleHours: Double?
+          var parkedDays: Double = 0
+          var parkedSegmentKWh: Double = 0
+          var parkedAvgKWhPerDay: Double?
+          var parkedSocDrop: Int = 0
+          var parkedSentryKWh: Double = 0
+          var parkedSentryShare: Double?
+          var periodLabel = "7天内"
+          var periodKm = 0
+          static func compute(capacity: Double, nominalRange: Double,
+          period: PhoneStatsPeriod = .d7) -> PhoneDriveStats {
+          let arr = PhoneStatsStore.samples
+          var st = PhoneDriveStats()
+          st.sampleCount = arr.count
+          st.periodLabel = period.rawValue
+          guard !arr.isEmpty else { return st }
+          let periodStart = period.startDate.timeIntervalSince1970
+          let baseIdx = arr.lastIndex { $0.t < periodStart } ?? -1
+          let win = Array(arr[max(0, baseIdx)..<arr.count])
+          st.periodKm = win.count >= 2 ? max(0, win.last!.odo - win.first!.odo) : 0
+          let cal = Calendar.current
+          let now = Date()
+          let startToday = cal.startOfDay(for: now).timeIntervalSince1970
+          let startWeek = cal.dateInterval(of: .weekOfYear, for: now)?.start.timeIntervalSince1970 ?? startToday
+          let startMonth = cal.dateInterval(of: .month, for: now)?.start.timeIntervalSince1970 ?? startWeek
+          let beforeToday = arr.last { $0.t < startToday }
+          let beforeWeek = arr.last { $0.t < startWeek }
+          let beforeMonth = arr.last { $0.t < startMonth }
+          let today = arr.filter { $0.t >= startToday }
+          let week = arr.filter { $0.t >= startWeek }
+          let month = arr.filter { $0.t >= startMonth }
+          if let last = today.last {
+          st.todayKm = max(0, last.odo - (beforeToday?.odo ?? today.first?.odo ?? last.odo))
+          }
+          if let last = week.last {
+          st.weekKm = max(0, last.odo - (beforeWeek?.odo ?? week.first?.odo ?? last.odo))
+          }
+          if let last = month.last {
+          st.monthKm = max(0, last.odo - (beforeMonth?.odo ?? month.first?.odo ?? last.odo))
+          }
+          st.dailyAvgKm = Double(st.periodKm) / period.daySpan
+          let start7d = startToday - 6 * 86400
+          var energy = 0.0, distance = 0
+          var speedParts: [Double] = []
+          if win.count >= 2 {
+          for i in 1..<win.count {
+          let a = win[i - 1], b = win[i]
+          let dOdo = max(0, b.odo - a.odo)
+          let dSoc = a.soc - b.soc
+          let hours = min(max(b.t - a.t, 0), 3600)
+          if b.sentry { st.sentryHours += hours / 3600 }
+          if b.charging, !a.charging { st.chargeCount += 1 }
+          if dOdo > 0 {
+          let dDate = Date(timeIntervalSince1970: b.t)
+          let hour = cal.component(.hour, from: dDate)
+          let weekday = cal.component(.weekday, from: dDate)
+          if hour >= 22 || hour < 6 { st.nightKm += dOdo }
+          if weekday == 1 || weekday == 7 { st.weekendKm += dOdo }
+          let h = Double(b.t - a.t) / 3600.0
+          if h > 0 { speedParts.append(Double(dOdo) / h) }
+          }
+          if dSoc > 0, !b.charging {
+          let kwh = Double(dSoc) / 100.0 * capacity
+          if dOdo > 0 {
+          energy += kwh; distance += dOdo
+          if b.t >= startToday { st.energyTodayKWh += kwh }
+          if b.t >= startWeek { st.energyWeekKWh += kwh }
+          if b.t >= start7d { st.energy7dKWh += kwh }
+          } else {
+          st.parkedEnergyTotalKWh += kwh
+          if b.t >= startToday { st.parkedEnergy += kwh }
+          }
+          if b.sentry {
+          st.sentryEnergyKWh += kwh
+          }
+          }
+          if b.soc <= 15, a.soc > 15 {
+          st.lowBatteryCount += 1
+          }
+          }
+          }
+          st.energyTotalKWh = energy
+          st.dailyAvgKWh = (energy + st.parkedEnergyTotalKWh) / period.daySpan
+          if distance > 0 {
+          st.avgConsumption = energy / Double(distance) * 100
+          if energy > 0 { st.rangeEfficiency = Double(distance) / energy }
+          }
+          if !speedParts.isEmpty { st.avgSpeedKmh = speedParts.reduce(0, +) / Double(speedParts.count) }
+          if energy + st.parkedEnergy > 0 {
+          st.parkedEnergyRatio = st.parkedEnergy / (energy + st.parkedEnergy) * 100
+          }
+          st.avgSoc = Double(win.reduce(0) { $0 + $1.soc }) / Double(win.count)
+          if win.count >= 2 {
+          var idle: [Double] = []
+          for i in 1..<win.count where win[i].odo == win[i - 1].odo {
+          idle.append((win[i].t - win[i - 1].t) / 3600.0)
+          }
+          st.longestIdleHours = idle.max()
+          }
+          var tripKm = 0
+          var lastMoving: TimeInterval?
+          for i in 1..<win.count {
+          let a = win[i - 1], b = win[i]
+          let d = max(0, b.odo - a.odo)
+          if d > 0 {
+          if let last = lastMoving, b.t - last > 1200 {
+          st.tripCount += 1
+          st.longestTripKm = max(st.longestTripKm, tripKm)
+          tripKm = 0
+          }
+          tripKm += d
+          lastMoving = b.t
+          }
+          }
+          if tripKm > 0 {
+          st.tripCount += 1
+          st.longestTripKm = max(st.longestTripKm, tripKm)
+          }
+          if st.tripCount > 0 { st.avgTripKm = Double(st.periodKm) / Double(st.tripCount) }
+          var chargeStartSoc: Int?
+          var chargeStarts: [TimeInterval] = []
+          var gains: [Double] = []
+          for i in 0..<win.count {
+          let p = win[i]
+          if p.charging, chargeStartSoc == nil {
+          chargeStartSoc = p.soc
+          chargeStarts.append(p.t)
+          } else if !p.charging, let start = chargeStartSoc {
+          gains.append(Double(max(0, p.soc - start)))
+          chargeStartSoc = nil
+          }
+          }
+          if !gains.isEmpty {
+          st.avgChargeGain = gains.reduce(0, +) / Double(gains.count)
+          st.chargeEnergyKWh = gains.reduce(0, +) / 100.0 * capacity
+          st.highChargeCount = gains.filter { $0 >= 30 }.count
+          }
+          if chargeStarts.count >= 2 {
+          var gaps: [Double] = []
+          for i in 1..<chargeStarts.count {
+          gaps.append((chargeStarts[i] - chargeStarts[i - 1]) / 3600.0)
+          }
+          st.avgChargeGapHours = gaps.reduce(0, +) / Double(gaps.count)
+          }
+          if nominalRange > 0 {
+          let high = win.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
+          if high > 0 { st.rangeAchievement = Double(high) / nominalRange * 100 }
+          }
+          if st.fullRange == nil, let last = win.last, last.soc > 5, last.range > 0 {
+          st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
+          } else if nominalRange > 0 {
+          st.fullRange = Int(nominalRange)
+          }
+          let todayStart = cal.startOfDay(for: now)
+          for offset in (0..<7).reversed() {
+          guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
+          let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
+          let s = day.timeIntervalSince1970
+          let e = next.timeIntervalSince1970
+          let pts = arr.filter { $0.t >= s && $0.t < e }
+          guard let last = pts.last else {
+          st.dailyKm.append(PhoneDayKm(date: day, km: 0))
+          continue
+          }
+          let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
+          st.dailyKm.append(PhoneDayKm(date: day, km: max(0, last.odo - base)))
+          }
+          st.activeDays = st.dailyKm.filter { $0.km > 0 }.count
+          if win.count >= 2, let last = win.last {
+          var startIdx = 0
+          for i in stride(from: win.count - 1, through: 1, by: -1) {
+          let a = win[i - 1], b = win[i]
+          if b.odo > a.odo || b.charging {
+          startIdx = i
+          break
+          }
+          }
+          let start = win[startIdx]
+          let hours = (last.t - start.t) / 3600.0
+          if hours >= 1 {
+          let drop = max(0, start.soc - last.soc)
+          let kwh = Double(drop) / 100.0 * capacity
+          var sentrySeconds = 0.0
+          for i in (startIdx + 1)..<win.count {
+          let a = win[i - 1], b = win[i]
+          if b.sentry {
+          sentrySeconds += min(max(b.t - a.t, 0), 21600)
+          }
+          }
+          let share = min(100, sentrySeconds / (hours * 3600.0) * 100)
+          st.parkedDays = hours / 24.0
+          st.parkedSegmentKWh = kwh
+          st.parkedSocDrop = drop
+          st.parkedAvgKWhPerDay = kwh / (hours / 24.0)
+          st.parkedSentryKWh = kwh * share / 100.0
+          st.parkedSentryShare = share
+          }
+          }
+          return st
+          }
           }
           IOS_PHONESTATSSTORE_EOF
           cat > iPhoneApp/PhoneStatsView.swift <<'IOS_PHONESTATSVIEW_EOF'
@@ -7105,7 +7161,7 @@ jobs:
           let range = Double(s.rangeKm ?? 0)
           guard range > 0 else { return 0 }
           let stats = DriveStats.compute(capacity: model.capacity)
-          let perDay = stats.avgDayKm > 0 ? max(20.0, Double(stats.avgDayKm) + 12.0) : 60.0
+          let perDay = max(5.0, stats.dailyRangeDropKmPerDay)
           return range / perDay * 24.0
           }
           private var usableDaysHours: String {
@@ -7720,7 +7776,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.39").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.40").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -7964,171 +8020,214 @@ jobs:
           cat > WatchApp/StatsStore.swift <<'WATCH_STATSSTORE_EOF'
           import Foundation
           struct DriveSample: Codable {
-              let t: TimeInterval
-              let soc: Int
-              let odo: Int
-              let range: Int
-              let charging: Bool
-              let sentry: Bool
+          let t: TimeInterval
+          let soc: Int
+          let odo: Int
+          let range: Int
+          let charging: Bool
+          let sentry: Bool
           }
           enum StatsStore {
-              private static let key = "drive_samples_v1"
-              private static let maxCount = 600
-              static var samples: [DriveSample] {
-                  get {
-                      guard let data = UserDefaults.standard.data(forKey: key),
-                            let arr = try? JSONDecoder().decode([DriveSample].self, from: data) else { return [] }
-                      return arr
-                  }
-                  set {
-                      let trimmed = Array(newValue.suffix(maxCount))
-                      if let data = try? JSONEncoder().encode(trimmed) {
-                          UserDefaults.standard.set(data, forKey: key)
-                      }
-                  }
-              }
-              static func record(soc: Int, odo: Int, range: Int, charging: Bool, sentry: Bool) {
-                  let now = Date().timeIntervalSince1970
-                  var arr = samples
-                  if let last = arr.last, last.soc == soc, last.odo == odo,
-                     last.charging == charging, last.sentry == sentry, now - last.t < 300 {
-                      arr[arr.count - 1] = DriveSample(t: now, soc: soc, odo: odo, range: range,
-                                                       charging: charging, sentry: sentry)
-                  } else {
-                      arr.append(DriveSample(t: now, soc: soc, odo: odo, range: range,
-                                             charging: charging, sentry: sentry))
-                  }
-                  samples = arr
-              }
-              static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+          private static let key = "drive_samples_v1"
+          private static let maxCount = 600
+          static var samples: [DriveSample] {
+          get {
+          guard let data = UserDefaults.standard.data(forKey: key),
+          let arr = try? JSONDecoder().decode([DriveSample].self, from: data) else { return [] }
+          return arr
+          }
+          set {
+          let trimmed = Array(newValue.suffix(maxCount))
+          if let data = try? JSONEncoder().encode(trimmed) {
+          UserDefaults.standard.set(data, forKey: key)
+          }
+          }
+          }
+          static func record(soc: Int, odo: Int, range: Int, charging: Bool, sentry: Bool) {
+          let now = Date().timeIntervalSince1970
+          var arr = samples
+          if let last = arr.last, last.soc == soc, last.odo == odo,
+          last.charging == charging, last.sentry == sentry, now - last.t < 300 {
+          arr[arr.count - 1] = DriveSample(t: now, soc: soc, odo: odo, range: range,
+          charging: charging, sentry: sentry)
+          } else {
+          arr.append(DriveSample(t: now, soc: soc, odo: odo, range: range,
+          charging: charging, sentry: sentry))
+          }
+          samples = arr
+          }
+          static func mergeServerSamples(_ rows: [[String: Any]]) {
+          guard !rows.isEmpty else { return }
+          var map: [TimeInterval: DriveSample] = [:]
+          for s in samples { map[s.t] = s }
+          for r in rows {
+          guard let t = (r["t"] as? NSNumber)?.doubleValue ?? (r["t"] as? Double),
+          let soc = (r["soc"] as? NSNumber)?.intValue ?? (r["soc"] as? Int),
+          let odo = (r["odo"] as? NSNumber)?.intValue ?? (r["odo"] as? Int) else { continue }
+          let range = (r["range"] as? NSNumber)?.intValue ?? (r["range"] as? Int) ?? 0
+          let charging = (r["charging"] as? Bool) ?? false
+          let sentry = (r["sentry"] as? Bool) ?? false
+          map[t] = DriveSample(t: t, soc: soc, odo: odo, range: range,
+          charging: charging, sentry: sentry)
+          }
+          samples = map.values.sorted { $0.t < $1.t }
+          }
+          static func clear() { UserDefaults.standard.removeObject(forKey: key) }
           }
           struct DriveDay: Identifiable {
-              let date: Date
-              let km: Int
-              var id: Date { date }
+          let date: Date
+          let km: Int
+          var id: Date { date }
           }
           struct DriveStats {
-              var dailyKm: [DriveDay] = []
-              var todayKm: Int = 0
-              var avgConsumption: Double?       // 行驶百公里电耗 kWh/100km
-              var todayEnergy: Double = 0       // 今日行驶耗电 kWh
-              var parkedEnergy: Double = 0      // 今日停放耗电 kWh（里程未增但掉电）
-              var fullRange: Int?
-              var monthKm: Int = 0          // 本月累计里程
-              var avgDayKm: Int = 0         // 本月日均里程（按已过天数归一）
-              var chargeCountToday: Int = 0
-              var sentryOnSeconds: TimeInterval = 0   // 采样区间内哨兵开启累计时长
-              var recordedKm: Int = 0
-              var sampleCount: Int = 0
-              var parkedDays: Double = 0
-              var parkedAvgKWhPerDay: Double?
-              var parkedSocDrop: Int = 0
-              var parkedSentryKWh: Double = 0
-              var parkedSentryShare: Double?
-              static func compute(capacity: Double) -> DriveStats {
-                  let arr = StatsStore.samples
-                  var st = DriveStats()
-                  st.sampleCount = arr.count
-                  guard !arr.isEmpty else { return st }
-                  let startOfToday = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
-                  let before = arr.last { $0.t < startOfToday }
-                  let today = arr.filter { $0.t >= startOfToday }
-                  if let last = today.last {
-                      let base = before?.odo ?? today.first?.odo ?? last.odo
-                      st.todayKm = max(0, last.odo - base)
-                  }
-                  let chain: [DriveSample] = (before.map { [$0] } ?? []) + today
-                  if chain.count >= 2 {
-                      for i in 1..<chain.count {
-                          let a = chain[i - 1], b = chain[i]
-                          let dOdo = b.odo - a.odo
-                          let dSoc = a.soc - b.soc
-                          let hours = min(max(b.t - a.t, 0), 3600) // 单段最多算 1 小时，避免长时间离线夸大
-                          if b.sentry { st.sentryOnSeconds += hours }
-                          if b.charging && !a.charging { st.chargeCountToday += 1 }
-                          if dSoc > 0 && !b.charging {
-                              let kwh = Double(dSoc) / 100.0 * capacity
-                              if dOdo > 0 {
-                                  st.todayEnergy += kwh          // 里程增加 → 行驶耗电
-                              } else {
-                                  st.parkedEnergy += kwh         // 里程没变 → 停放耗电
-                              }
-                          }
-                      }
-                  }
-                  var energy = 0.0, distance = 0
-                  if arr.count >= 2 {
-                      for i in 1..<arr.count {
-                          let a = arr[i - 1], b = arr[i]
-                          let d = b.odo - a.odo
-                          if d > 0 && b.soc <= a.soc && !b.charging {
-                              energy += Double(a.soc - b.soc) / 100.0 * capacity
-                              distance += d
-                          }
-                      }
-                  }
-                  if distance > 0 { st.avgConsumption = energy / Double(distance) * 100 }
-                  if let last = arr.last, last.soc > 5, last.range > 0 {
-                      st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
-                  }
-                  if let first = arr.first, let last = arr.last {
-                      st.recordedKm = max(0, last.odo - first.odo)
-                  }
-                  let cal = Calendar.current
-                  let todayStart = cal.startOfDay(for: Date())
-                  for offset in (0..<7).reversed() {
-                      guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
-                            let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
-                      let s = day.timeIntervalSince1970
-                      let e = next.timeIntervalSince1970
-                      let pts = arr.filter { $0.t >= s && $0.t < e }
-                      guard let last = pts.last else {
-                          st.dailyKm.append(DriveDay(date: day, km: 0))
-                          continue
-                      }
-                      let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
-                      st.dailyKm.append(DriveDay(date: day, km: max(0, last.odo - base)))
-                  }
-                  let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: Date()))?.timeIntervalSince1970
-                      ?? startOfToday
-                  let ms = monthStart
-                  if let last = arr.last, last.t >= ms {
-                      let base = (arr.last { $0.t < ms })?.odo ?? arr.first?.odo ?? last.odo
-                      st.monthKm = max(0, last.odo - base)
-                      let day = max(1, cal.dateComponents([.day], from: Date(timeIntervalSince1970: ms), to: Date()).day ?? 1)
-                      st.avgDayKm = st.monthKm / day
-                  }
-                  if arr.count >= 2, let last = arr.last {
-                      var startIdx = 0
-                      for i in stride(from: arr.count - 1, through: 1, by: -1) {
-                          let a = arr[i - 1], b = arr[i]
-                          if b.odo > a.odo || b.charging {
-                              startIdx = i
-                              break
-                          }
-                      }
-                      let start = arr[startIdx]
-                      let hours = (last.t - start.t) / 3600.0
-                      if hours >= 1 {
-                          let drop = max(0, start.soc - last.soc)
-                          let kwh = Double(drop) / 100.0 * capacity
-                          var sentrySeconds = 0.0
-                          for i in (startIdx + 1)..<arr.count {
-                              let a = arr[i - 1], b = arr[i]
-                              if b.sentry {
-                                  sentrySeconds += min(max(b.t - a.t, 0), 21600)
-                              }
-                          }
-                          let share = min(100, sentrySeconds / (hours * 3600.0) * 100)
-                          st.parkedDays = hours / 24.0
-                          st.parkedAvgKWhPerDay = kwh / (hours / 24.0)
-                          st.parkedSocDrop = drop
-                          st.parkedSentryKWh = kwh * share / 100.0
-                          st.parkedSentryShare = share
-                      }
-                  }
-                  return st
-              }
+          var dailyKm: [DriveDay] = []
+          var todayKm: Int = 0
+          var avgConsumption: Double?
+          var todayEnergy: Double = 0
+          var parkedEnergy: Double = 0
+          var fullRange: Int?
+          var monthKm: Int = 0
+          var avgDayKm: Int = 0
+          var chargeCountToday: Int = 0
+          var sentryOnSeconds: TimeInterval = 0
+          var recordedKm: Int = 0
+          var sampleCount: Int = 0
+          var parkedDays: Double = 0
+          var parkedAvgKWhPerDay: Double?
+          var parkedSocDrop: Int = 0
+          var parkedSentryKWh: Double = 0
+          var parkedSentryShare: Double?
+          var dailyRangeDropKmPerDay: Double = 0
+          private static let dayFmt: DateFormatter = {
+          let f = DateFormatter()
+          f.dateFormat = "yyyy-MM-dd"
+          f.locale = Locale(identifier: "en_US_POSIX")
+          return f
+          }()
+          static func compute(capacity: Double) -> DriveStats {
+          let arr = StatsStore.samples
+          var st = DriveStats()
+          st.sampleCount = arr.count
+          guard !arr.isEmpty else { return st }
+          let startOfToday = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+          let before = arr.last { $0.t < startOfToday }
+          let today = arr.filter { $0.t >= startOfToday }
+          if let last = today.last {
+          let base = before?.odo ?? today.first?.odo ?? last.odo
+          st.todayKm = max(0, last.odo - base)
+          }
+          let chain: [DriveSample] = (before.map { [$0] } ?? []) + today
+          if chain.count >= 2 {
+          for i in 1..<chain.count {
+          let a = chain[i - 1], b = chain[i]
+          let dOdo = b.odo - a.odo
+          let dSoc = a.soc - b.soc
+          let hours = min(max(b.t - a.t, 0), 3600)
+          if b.sentry { st.sentryOnSeconds += hours }
+          if b.charging && !a.charging { st.chargeCountToday += 1 }
+          if dSoc > 0 && !b.charging {
+          let kwh = Double(dSoc) / 100.0 * capacity
+          if dOdo > 0 {
+          st.todayEnergy += kwh
+          } else {
+          st.parkedEnergy += kwh
+          }
+          }
+          }
+          }
+          var energy = 0.0, distance = 0
+          if arr.count >= 2 {
+          for i in 1..<arr.count {
+          let a = arr[i - 1], b = arr[i]
+          let d = b.odo - a.odo
+          if d > 0 && b.soc <= a.soc && !b.charging {
+          energy += Double(a.soc - b.soc) / 100.0 * capacity
+          distance += d
+          }
+          }
+          }
+          if distance > 0 { st.avgConsumption = energy / Double(distance) * 100 }
+          if let last = arr.last, last.soc > 5, last.range > 0 {
+          st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
+          }
+          if let first = arr.first, let last = arr.last {
+          st.recordedKm = max(0, last.odo - first.odo)
+          }
+          let cal = Calendar.current
+          let todayStart = cal.startOfDay(for: Date())
+          for offset in (0..<7).reversed() {
+          guard let day = cal.date(byAdding: .day, value: -offset, to: todayStart),
+          let next = cal.date(byAdding: .day, value: 1, to: day) else { continue }
+          let s = day.timeIntervalSince1970
+          let e = next.timeIntervalSince1970
+          let pts = arr.filter { $0.t >= s && $0.t < e }
+          guard let last = pts.last else {
+          st.dailyKm.append(DriveDay(date: day, km: 0))
+          continue
+          }
+          let base = (arr.last { $0.t < s })?.odo ?? pts.first?.odo ?? last.odo
+          st.dailyKm.append(DriveDay(date: day, km: max(0, last.odo - base)))
+          }
+          let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: Date()))?.timeIntervalSince1970
+          ?? startOfToday
+          let ms = monthStart
+          if let last = arr.last, last.t >= ms {
+          let base = (arr.last { $0.t < ms })?.odo ?? arr.first?.odo ?? last.odo
+          st.monthKm = max(0, last.odo - base)
+          let day = max(1, cal.dateComponents([.day], from: Date(timeIntervalSince1970: ms), to: Date()).day ?? 1)
+          st.avgDayKm = st.monthKm / day
+          }
+          if arr.count >= 2, let last = arr.last {
+          var startIdx = 0
+          for i in stride(from: arr.count - 1, through: 1, by: -1) {
+          let a = arr[i - 1], b = arr[i]
+          if b.odo > a.odo || b.charging {
+          startIdx = i
+          break
+          }
+          }
+          let start = arr[startIdx]
+          let hours = (last.t - start.t) / 3600.0
+          if hours >= 1 {
+          let drop = max(0, start.soc - last.soc)
+          let kwh = Double(drop) / 100.0 * capacity
+          var sentrySeconds = 0.0
+          for i in (startIdx + 1)..<arr.count {
+          let a = arr[i - 1], b = arr[i]
+          if b.sentry {
+          sentrySeconds += min(max(b.t - a.t, 0), 21600)
+          }
+          }
+          let share = min(100, sentrySeconds / (hours * 3600.0) * 100)
+          st.parkedDays = hours / 24.0
+          st.parkedAvgKWhPerDay = kwh / (hours / 24.0)
+          st.parkedSocDrop = drop
+          st.parkedSentryKWh = kwh * share / 100.0
+          st.parkedSentryShare = share
+          }
+          }
+          let valid = arr.filter { $0.range > 0 }
+          var byDay: [String: DriveSample] = [:]
+          for s in valid {
+          byDay[dayFmt.string(from: Date(timeIntervalSince1970: s.t))] = s
+          }
+          let keys = byDay.keys.sorted()
+          if keys.count >= 2 {
+          var drop = 0.0, days = 0.0
+          for i in 1..<keys.count {
+          guard let a = byDay[keys[i - 1]], let b = byDay[keys[i]], !b.charging else { continue }
+          let dt = (b.t - a.t) / 86400.0
+          guard dt > 0 else { continue }
+          let d = Double(a.range - b.range)
+          if d > 0 { drop += d; days += dt }
+          }
+          let rate = days > 0 ? drop / days : 0
+          st.dailyRangeDropKmPerDay = rate >= 5 ? rate : max(25.0, SettingsStore.nominalRange * 0.04)
+          } else {
+          st.dailyRangeDropKmPerDay = max(25.0, SettingsStore.nominalRange * 0.04)
+          }
+          return st
+          }
           }
           WATCH_STATSSTORE_EOF
           cat > WatchApp/WatchLink.swift <<'WATCH_WATCHLINK_EOF'
@@ -8209,6 +8308,11 @@ jobs:
           }
           if let sj = ctx["status_json"] as? String, !sj.isEmpty {
           Task { @MainActor in CarModel.shared.applySnapshot(json: sj) }
+          }
+          if let stj = ctx["stats_json"] as? String, !stj.isEmpty,
+          let data = stj.data(using: .utf8),
+          let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+          StatsStore.mergeServerSamples(rows)
           }
           }
           private static let tokenKey = "control_token"
@@ -8741,12 +8845,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.39.ipa Payload
-          ls -lh M03Watch-v3.4.39.ipa
+          zip -q -r M03Watch-v3.4.40.ipa Payload
+          ls -lh M03Watch-v3.4.40.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.39-IPA
-          path: M03Watch-v3.4.39.ipa
+          name: M03Watch-v3.4.40-IPA
+          path: M03Watch-v3.4.40.ipa
           retention-days: 30
