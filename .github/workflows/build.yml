@@ -22,7 +22,7 @@ jobs:
       # 所有源码都写在这个脚本里；图片资源从仓库根目录的 assets.zip 解压
       - name: Create source files
         env:
-          NAS_URL: ${{ inputs.nas_url }}
+          NAS_URL: ${{ inputs.nas_url || 'https://m03-nas.tailcd070f.ts.net' }}
         run: |
           mkdir -p iPhoneApp WatchApp
 
@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.34"
-              CURRENT_PROJECT_VERSION: "74"
+              MARKETING_VERSION: "3.4.35"
+              CURRENT_PROJECT_VERSION: "75"
           targets:
             M03Watch:
               type: application
@@ -246,9 +246,6 @@ jobs:
               private var savedBase: String {
                   SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
               }
-              private var hasAddress: Bool {
-                  !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !savedBase.isEmpty
-              }
               private var linkStateText: String {
                   if savedBase.isEmpty && model.status == nil { return "未设置地址" }
                   return model.errorText == nil ? "正常" : "异常"
@@ -274,14 +271,6 @@ jobs:
                                       model.reloadSettings()
                                       Task { await model.refresh() }
                                   }
-                              if !hasAddress {
-                                  Text("还没同步到车况地址。请打开 iPhone 端 App，在「设置 → 车况地址」填写保存；也可直接在上面填写后重试。")
-                                      .font(.system(size: 9.5)).foregroundColor(Theme.dim)
-                                      .fixedSize(horizontal: false, vertical: true)
-                              }
-                              Button("测试连接") { Task { await check(path: "/health") } }
-                                  .buttonStyle(.bordered).tint(Theme.accent)
-                                  .frame(maxWidth: .infinity)
                           }
                           VStack(alignment: .leading, spacing: 4) {
                               Text("车控令牌").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
@@ -294,9 +283,6 @@ jobs:
                                       let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
                                       UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
                                   }
-                              Button("车控自检") { Task { await checkControl() } }
-                                  .buttonStyle(.bordered).tint(Theme.mint)
-                                  .frame(maxWidth: .infinity)
                           }
                           Button("从 iPhone 重新同步") {
                               link.requestConfigFromPhone()
@@ -324,9 +310,7 @@ jobs:
                           link.requestConfigFromPhone()
                       }
                       if !savedBase.isEmpty {
-                          Task {
-                              if let found = await link.autoDetectToken() { token = found }
-                          }
+                          Task { await autoCheck() }
                       }
                   }
                   .onChange(of: model.baseURL) { _, v in
@@ -335,12 +319,19 @@ jobs:
                       }
                   }
               }
+              private func autoCheck() async {
+                  await checkControl()
+                  let ctrlResult = result
+                  await check(path: "/health")
+                  let healthResult = result
+                  result = "\(healthResult)\n\(ctrlResult)"
+              }
               private func checkControl() async {
                   var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
                   if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
                   base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                   guard !base.isEmpty else {
-                      result = "未设置车况地址：请在 iPhone「设置 → 车况地址」填写保存，或在上方输入地址"
+                      result = "车况服务暂不可用，请稍后重试"
                       return
                   }
                   guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
@@ -385,7 +376,7 @@ jobs:
                   if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
                   base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                   guard !base.isEmpty else {
-                      result = "未设置车况地址：请在 iPhone「设置 → 车况地址」填写保存，或在上方输入地址（如 http://192.168.1.10:8890）"
+                      result = "车况服务暂不可用，请稍后重试"
                       return
                   }
                   guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
@@ -738,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.34</string>
+            <string>3.4.35</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>74</string>
+            <string>75</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -768,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.34</string>
+            <string>3.4.35</string>
             <key>CFBundleVersion</key>
-            <string>74</string>
+            <string>75</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1131,6 +1122,7 @@ jobs:
                           .preferredColorScheme(.light)
                           .task {
                               PhoneCarModel.shared.startLoop()
+                              Task { await PhoneControl.shared.autoDetectToken() }
                           }
                   }
               }
@@ -1329,7 +1321,7 @@ jobs:
               private var lastStatsUpload: Date = .distantPast
               private static let cacheKey = "m03_last_status"
               var baseURL: String {
-                  UserDefaults.standard.string(forKey: "base_url") ?? ""
+                  PhoneLink.shared.savedURL
               }
               private func loadCache() {
                   guard let data = UserDefaults.standard.data(forKey: Self.cacheKey),
@@ -1861,8 +1853,7 @@ jobs:
                   return URLSession(configuration: cfg)
               }()
               var baseURL: String {
-                  UserDefaults.standard.string(forKey: "base_url")?
-                      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                  PhoneLink.shared.savedURL
               }
               var token: String {
                   let v = UserDefaults.standard.string(forKey: "control_token") ?? ""
@@ -1889,7 +1880,7 @@ jobs:
               func send(_ cmd: String, label: String, value: Int? = nil, retry: Bool = true) {
                   guard !baseURL.isEmpty,
                         var comps = URLComponents(string: baseURL + "/control") else {
-                      flash("未设置车况地址", ok: false)
+                      flash("车况服务暂不可用", ok: false)
                       return
                   }
                   var items = [
@@ -2923,8 +2914,12 @@ jobs:
               private var lastContextSig = ""
               private static let carModelKey = "car_model_id"
               private static let skinKey = "car_skin_id"
-              @Published var statusText = "填好地址后会自动发送到手表。"
-              var savedURL: String { UserDefaults.standard.string(forKey: PhoneLink.key) ?? "" }
+              @Published var statusText = "已自动连接车况服务并同步到手表。"
+              var savedURL: String {
+                  let v = (UserDefaults.standard.string(forKey: PhoneLink.key) ?? "")
+                      .trimmingCharacters(in: .whitespacesAndNewlines)
+                  return v.isEmpty ? kDefaultBaseURL : v
+              }
               var carModel: CarModelOption {
                   get {
                       let id = UserDefaults.standard.string(forKey: PhoneLink.carModelKey) ?? ""
@@ -3006,9 +3001,7 @@ jobs:
               }
               func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
                   guard activationState == .activated else { return }
-                  if !savedURL.isEmpty {
-                      forceSyncToWatch()
-                  }
+                  forceSyncToWatch()
               }
               func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
                   if message["need_config"] != nil {
@@ -3594,10 +3587,8 @@ jobs:
                           if let limit = carModel.status?.chargeLimit { chargeLimit = limit }
                           restoreSentryLocally()
                           Task { await loadSentrySchedule() }
-                          if !cleaned.isEmpty {
-                              Task { await testConnection() }
-                              Task { await checkControlStatus() }
-                          }
+                          Task { await testConnection() }
+                          Task { await checkControlStatus() }
                       }
                       .onDisappear { cacheSentryLocally() }
                       .onChange(of: urlText) { _, newValue in
@@ -3622,35 +3613,31 @@ jobs:
               }
               private var addressSection: some View {
                   Section {
-                      TextField("http://地址:8890 或 https://公网地址", text: $urlText)
+                      TextField("已内置车况地址（如需更换可在此修改）", text: $urlText)
                           .keyboardType(.URL)
                           .textInputAutocapitalization(.never)
                           .autocorrectionDisabled()
                           .accessibilityIdentifier("nas_url")
-                      Button("测试连接") { Task { await testConnection() } }
-                          .disabled(cleaned.isEmpty)
                       if !testResult.isEmpty {
                           Text(testResult).font(.footnote).foregroundColor(.secondary)
                       }
                   } header: {
                       Text("车况地址")
                   } footer: {
-                      Text("输入后自动保存并同步到手表。地址只存在本机，不显示、不外传。")
+                      Text("已内置车况地址，安装即用并自动同步到手表；进入设置页会自动检测连接，无需手动测试。")
                   }
               }
               private var tokenSection: some View {
                   Section {
                       TextField("车控令牌", text: $controlToken)
                           .textInputAutocapitalization(.never).autocorrectionDisabled()
-                      Button("车控自检") { Task { await checkControlStatus() } }
-                          .disabled(cleaned.isEmpty)
                       if !controlCheckResult.isEmpty {
                           Text(controlCheckResult).font(.footnote).foregroundColor(.secondary)
                       }
                   } header: {
                       Text("车控令牌")
                   } footer: {
-                      Text("自动识别服务端令牌并同步到手表，无需手动填写；车控不经过手机。")
+                      Text("自动识别服务端令牌并同步到手表，进入设置页自动自检车控通道，无需手动操作。")
                   }
               }
               private var remindersSection: some View {
@@ -3786,12 +3773,12 @@ jobs:
                       let (data, resp) = try await URLSession.shared.data(for: req)
                       let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
                       if code == 200, let s = String(data: data, encoding: .utf8) {
-                          testResult = "连接成功：\(s)"
+                          testResult = "自动检测 · 连接成功：\(s)"
                       } else {
-                          testResult = "更新服务有响应，但状态码是 \(code)。"
+                          testResult = "自动检测 · 服务有响应，但状态码是 \(code)。"
                       }
                   } catch {
-                      testResult = "连不上：\(error.localizedDescription)"
+                      testResult = "自动检测 · 连不上：\(error.localizedDescription)"
                   }
               }
               private func checkControlStatus() async {
@@ -3822,12 +3809,12 @@ jobs:
                       let connected = obj["connected"] as? Bool ?? false
                       let err = obj["error"] as? String ?? ""
                       if connected {
-                          controlCheckResult = "自检通过：令牌正确，车控通道已连接，可以控车。"
+                          controlCheckResult = "自动自检通过：令牌正确，车控通道已连接，可以控车。"
                       } else {
-                          controlCheckResult = "令牌正确，但车控未连接车辆：\(err.isEmpty ? "请唤醒车机" : err)。请唤醒车机或检查服务端 MQTT 凭据。"
+                          controlCheckResult = "自动自检：令牌正确，但车控未连接车辆：\(err.isEmpty ? "请唤醒车机" : err)。"
                       }
                   } catch {
-                      controlCheckResult = "自检连不上：\(error.localizedDescription)"
+                      controlCheckResult = "自动自检连不上：\(error.localizedDescription)"
                   }
               }
               private var sentryCacheKey: String { "sentry_schedule_cache_" + link.savedURL }
@@ -3939,7 +3926,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.34").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.35").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -6294,7 +6281,7 @@ jobs:
           }
           enum FeedbackHint {
               static func forAction(_ key: String, msg: String) -> String {
-                  if msg.contains("未设置车况地址") { return "在 iPhone App 设置里填车况地址，会自动同步到手表" }
+                  if msg.contains("未设置车况地址") || msg.contains("车况服务暂不可用") { return "车况服务连接异常，请稍后重试" }
                   if msg.contains("连接失败") || msg.contains("请求超时") || msg.contains("响应异常") {
                       return "连接失败，请确认车况地址可访问后重试"
                   }
@@ -7426,7 +7413,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.34").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.35").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -7975,7 +7962,7 @@ jobs:
                   let base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                   guard !base.isEmpty,
                         var comps = URLComponents(string: base + "/control") else {
-                      showFeedback(label: label, ok: false, msg: "未设置车况地址", key: key)
+                      showFeedback(label: label, ok: false, msg: "车况服务暂不可用", key: key)
                       return
                   }
                   var items = [
@@ -8380,14 +8367,15 @@ jobs:
             echo "=== 3D 车模资源已就位：官方车模 HTML $(ls -lh iPhoneApp/Resources/car3d-official.html 2>/dev/null | awk '{print $5}') ==="
             if [ ! -s iPhoneApp/Resources/car3d-official.html ]; then echo "::error::缺少 car3d-official.html，请把 assets.zip 上传到仓库根目录"; fi
           fi
-          # 把运行 workflow 时填写的 NAS 地址写进手表 App（默认留空，交给使用者在 iPhone 里填）
+          # 内置车况地址（workflow 可覆盖），同时写入 iPhone 与 Watch，安装即用无需手填
           u="$(printf '%s' "$NAS_URL" | tr -d '[:space:]\"\\' | sed 's:/*$::')"
           case "$u" in
             http://*|https://*) ;;
-            *) u="" ;;
+            *) u="https://m03-nas.tailcd070f.ts.net" ;;
           esac
           printf 'let kDefaultBaseURL = "%s"\n' "$u" > WatchApp/AppConfig.swift
-          echo "=== NAS 地址：${u:-（留空，装好后由使用者在 iPhone 里填）} ==="
+          printf 'let kDefaultBaseURL = "%s"\n' "$u" > iPhoneApp/AppConfig.swift
+          echo "=== 内置车况地址：$u ==="
 
           # 仓库根目录有 car.png 就带上车图，没有就用系统小车图标
           if [ -f car.png ]; then
@@ -8445,12 +8433,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.34.ipa Payload
-          ls -lh M03Watch-v3.4.34.ipa
+          zip -q -r M03Watch-v3.4.35.ipa Payload
+          ls -lh M03Watch-v3.4.35.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.34-IPA
-          path: M03Watch-v3.4.34.ipa
+          name: M03Watch-v3.4.35-IPA
+          path: M03Watch-v3.4.35.ipa
           retention-days: 30
