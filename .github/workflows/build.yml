@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.44"
-              CURRENT_PROJECT_VERSION: "84"
+              MARKETING_VERSION: "3.4.45"
+              CURRENT_PROJECT_VERSION: "85"
           targets:
             M03Watch:
               type: application
@@ -729,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.44</string>
+            <string>3.4.45</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>84</string>
+            <string>85</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.44</string>
+            <string>3.4.45</string>
             <key>CFBundleVersion</key>
-            <string>84</string>
+            <string>85</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1145,163 +1145,172 @@ jobs:
           cat > iPhoneApp/PhoneCar3DView.swift <<'IOS_PHONECAR3DVIEW_EOF'
           import SwiftUI
           struct PhoneCar3DView: View {
-              @ObservedObject private var skin = SkinStorePhone.shared
-              @ObservedObject var model = PhoneCarModel.shared
-              @State private var ready = false
-              @State private var parts: [String: Bool] = [
-                  "doorFL": false, "doorFR": false, "doorRL": false, "doorRR": false,
-                  "hood": false, "trunk": false,
-              ]
-              @State private var lights: [String: Bool] = ["head": true, "tail": true]
-              @State private var view: String = "front34"
-              @Environment(\.dismiss) private var dismiss
-              private let views: [(id: String, label: String)] = [
-                  ("front34", "前 45°"), ("side", "侧面"), ("rear34", "后 45°"),
-                  ("driver", "主驾"), ("wide", "环视"), ("chassis", "底盘"),
-              ]
-              var body: some View {
-                  ZStack {
-                      Color(red: 0.97, green: 0.98, blue: 0.99).ignoresSafeArea()
-                      Car3DView(
-                          carColor: CarSkins.paintColor(for: skin.skinId),
-                          livery: CarModels.isLivery(skin.skinId),
-                          liveryText: CarSkins.liveryText(for: skin.skinId),
-                          ready: $ready,
-                          parts: parts,
-                          lights: lights,
-                          view: view
-                      )
-                      .ignoresSafeArea()
-                      if !ready {
-                          VStack(spacing: 12) {
-                              if let ui = PhoneCarAssets.image(for: skin.skinId) {
-                                  Image(uiImage: ui).resizable().scaledToFit().frame(height: 160)
-                              }
-                              ProgressView().tint(PhoneTheme.ink.opacity(0.5))
-                              Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(.secondary)
-                          }
-                      }
-                      VStack {
-                          HStack(alignment: .top) {
-                              Button { dismiss() } label: {
-                                  Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                                      .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
-                                      .background(Color.white.opacity(0.8), in: Circle())
-                              }
-                              Spacer()
-                              VStack(spacing: 3) {
-                                  Text("MONA M03").font(.system(size: 13, weight: .semibold)).foregroundColor(PhoneTheme.ink)
-                                  HStack(spacing: 8) {
-                                      Text(model.status?.rangeKm.map { "\($0) km" } ?? "— km")
-                                          .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                          .foregroundColor(.secondary)
-                                      HStack(spacing: 3) {
-                                          Image(systemName: (model.status?.doorLocked ?? true) ? "lock.fill" : "lock.open.fill")
-                                              .font(.system(size: 10))
-                                          Text((model.status?.doorLocked ?? true) ? "已上锁" : "未上锁")
-                                              .font(.system(size: 11))
-                                      }
-                                      .foregroundColor((model.status?.doorLocked ?? true) ? PhoneTheme.green : .orange)
-                                  }
-                              }
-                              Spacer()
-                              Button { resetAll() } label: {
-                                  Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-                                      .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
-                                      .background(Color.white.opacity(0.8), in: Circle())
-                              }
-                          }
-                          .padding(.horizontal, 16).padding(.top, 8)
-                          Spacer()
-                          VStack(spacing: 14) {
-                              ScrollView(.horizontal, showsIndicators: false) {
-                                  HStack(spacing: 8) {
-                                      ForEach(views, id: \.id) { v in
-                                          Button { view = v.id } label: {
-                                              Text(v.label).font(.system(size: 12, weight: .semibold))
-                                                  .foregroundColor(view == v.id ? .white : PhoneTheme.ink.opacity(0.7))
-                                                  .padding(.horizontal, 14).padding(.vertical, 7)
-                                                  .background(view == v.id ? PhoneTheme.ink.opacity(0.85) : Color.white.opacity(0.9),
-                                                              in: Capsule())
-                                          }
-                                          .buttonStyle(.plain)
-                                      }
-                                  }
-                                  .padding(.horizontal, 2)
-                              }
-                              HStack(spacing: 8) {
-                                  partButton("doorFL", "左前门", "car.side.front.left")
-                                  partButton("doorFR", "右前门", "car.side.front.right")
-                                  partButton("trunk", "后备箱", "car.side.rear")
-                                  partButton("hood", "前机盖", "car.side.front")
-                              }
-                              HStack(spacing: 8) {
-                                  toggleButton("head", "大灯", "lightbulb")
-                                  toggleButton("tail", "尾灯", "lightbulb.fill")
-                                  Button {
-                                      let open = !(parts["doorFL"] == true && parts["trunk"] == true)
-                                      for k in parts.keys { parts[k] = open }
-                                  } label: {
-                                      HStack(spacing: 6) {
-                                          Image(systemName: "car.fill").font(.system(size: 14))
-                                          Text("全开/全关").font(.system(size: 12, weight: .semibold))
-                                      }
-                                      .foregroundColor(PhoneTheme.ink.opacity(0.8))
-                                      .frame(maxWidth: .infinity).frame(height: 40)
-                                      .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
-                                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
-                                  }
-                                  .buttonStyle(.plain)
-                              }
-                          }
-                          .padding(14)
-                          .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
-                          .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
-                          .padding(.horizontal, 12).padding(.bottom, 10)
-                      }
-                  }
-                  .navigationBarHidden(true)
-              }
-              private func resetAll() {
-                  for k in parts.keys { parts[k] = false }
-                  for k in lights.keys { lights[k] = false }
-                  view = "front34"
-              }
-              private func partButton(_ key: String, _ label: String, _ icon: String) -> some View {
-                  let on = parts[key] == true
-                  let tint = PhoneTheme.green
-                  return Button { parts[key] = !on } label: {
-                      VStack(spacing: 5) {
-                          Image(systemName: icon).font(.system(size: 18, weight: .regular))
-                          Text(label).font(.system(size: 11, weight: .medium))
-                          Circle().frame(width: 4, height: 4)
-                              .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
-                      }
-                      .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
-                      .frame(maxWidth: .infinity).frame(height: 58)
-                      .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
-                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
-                  }
-                  .buttonStyle(.plain)
-              }
-              private func toggleButton(_ key: String, _ label: String, _ icon: String) -> some View {
-                  let on = lights[key] == true
-                  let tint = PhoneTheme.green
-                  return Button { lights[key] = !on } label: {
-                      HStack(spacing: 6) {
-                          Image(systemName: icon).font(.system(size: 14, weight: .regular))
-                          Text(label).font(.system(size: 12, weight: .semibold))
-                          Spacer(minLength: 0)
-                          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
-                      }
-                      .padding(.horizontal, 12)
-                      .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
-                      .frame(maxWidth: .infinity).frame(height: 40)
-                      .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
-                      .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
-                  }
-                  .buttonStyle(.plain)
-              }
+          @ObservedObject private var skin = SkinStorePhone.shared
+          @ObservedObject private var carLock = Car3DLockState.shared
+          @ObservedObject var model = PhoneCarModel.shared
+          @State private var ready = false
+          @State private var parts: [String: Bool] = [
+          "doorFL": false, "doorFR": false, "doorRL": false, "doorRR": false,
+          "hood": false, "trunk": false,
+          ]
+          @State private var lights: [String: Bool] = ["head": true, "tail": true]
+          @State private var view: String = "front34"
+          @Environment(\.dismiss) private var dismiss
+          private let views: [(id: String, label: String)] = [
+          ("front34", "前 45°"), ("side", "侧面"), ("rear34", "后 45°"),
+          ("driver", "主驾"), ("wide", "环视"), ("chassis", "底盘"),
+          ]
+          var body: some View {
+          ZStack {
+          Color(red: 0.97, green: 0.98, blue: 0.99).ignoresSafeArea()
+          Car3DView(
+          carColor: CarSkins.paintColor(for: skin.skinId),
+          livery: CarModels.isLivery(skin.skinId),
+          liveryText: CarSkins.liveryText(for: skin.skinId),
+          ready: $ready,
+          parts: parts,
+          lights: lights,
+          view: view,
+          locked: carLock.locked
+          )
+          .ignoresSafeArea()
+          if !ready {
+          VStack(spacing: 12) {
+          if let ui = PhoneCarAssets.image(for: skin.skinId) {
+          Image(uiImage: ui).resizable().scaledToFit().frame(height: 160)
+          }
+          ProgressView().tint(PhoneTheme.ink.opacity(0.5))
+          Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(.secondary)
+          }
+          }
+          VStack {
+          HStack(alignment: .top) {
+          Button { dismiss() } label: {
+          Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+          .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
+          .background(Color.white.opacity(0.8), in: Circle())
+          }
+          Spacer()
+          VStack(spacing: 3) {
+          Text("MONA M03").font(.system(size: 13, weight: .semibold)).foregroundColor(PhoneTheme.ink)
+          HStack(spacing: 8) {
+          Text(model.status?.rangeKm.map { "\($0) km" } ?? "— km")
+          .font(.system(size: 12, weight: .semibold, design: .rounded))
+          .foregroundColor(.secondary)
+          HStack(spacing: 3) {
+          Image(systemName: (model.status?.doorLocked ?? true) ? "lock.fill" : "lock.open.fill")
+          .font(.system(size: 10))
+          Text((model.status?.doorLocked ?? true) ? "已上锁" : "未上锁")
+          .font(.system(size: 11))
+          }
+          .foregroundColor((model.status?.doorLocked ?? true) ? PhoneTheme.green : .orange)
+          }
+          }
+          Spacer()
+          Button { carLock.toggle() } label: {
+          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundColor(carLock.locked ? PhoneTheme.green : PhoneTheme.ink.opacity(0.75))
+          .frame(width: 34, height: 34)
+          .background(Color.white.opacity(0.8), in: Circle())
+          }
+          Button { resetAll() } label: {
+          Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
+          .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
+          .background(Color.white.opacity(0.8), in: Circle())
+          }
+          }
+          .padding(.horizontal, 16).padding(.top, 8)
+          Spacer()
+          VStack(spacing: 14) {
+          ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+          ForEach(views, id: \.id) { v in
+          Button { view = v.id } label: {
+          Text(v.label).font(.system(size: 12, weight: .semibold))
+          .foregroundColor(view == v.id ? .white : PhoneTheme.ink.opacity(0.7))
+          .padding(.horizontal, 14).padding(.vertical, 7)
+          .background(view == v.id ? PhoneTheme.ink.opacity(0.85) : Color.white.opacity(0.9),
+          in: Capsule())
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          .padding(.horizontal, 2)
+          }
+          HStack(spacing: 8) {
+          partButton("doorFL", "左前门", "car.side.front.left")
+          partButton("doorFR", "右前门", "car.side.front.right")
+          partButton("trunk", "后备箱", "car.side.rear")
+          partButton("hood", "前机盖", "car.side.front")
+          }
+          HStack(spacing: 8) {
+          toggleButton("head", "大灯", "lightbulb")
+          toggleButton("tail", "尾灯", "lightbulb.fill")
+          Button {
+          let open = !(parts["doorFL"] == true && parts["trunk"] == true)
+          for k in parts.keys { parts[k] = open }
+          } label: {
+          HStack(spacing: 6) {
+          Image(systemName: "car.fill").font(.system(size: 14))
+          Text("全开/全关").font(.system(size: 12, weight: .semibold))
+          }
+          .foregroundColor(PhoneTheme.ink.opacity(0.8))
+          .frame(maxWidth: .infinity).frame(height: 40)
+          .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          .padding(14)
+          .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
+          .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
+          .padding(.horizontal, 12).padding(.bottom, 10)
+          }
+          }
+          .navigationBarHidden(true)
+          }
+          private func resetAll() {
+          for k in parts.keys { parts[k] = false }
+          for k in lights.keys { lights[k] = false }
+          view = "front34"
+          }
+          private func partButton(_ key: String, _ label: String, _ icon: String) -> some View {
+          let on = parts[key] == true
+          let tint = PhoneTheme.green
+          return Button { parts[key] = !on } label: {
+          VStack(spacing: 5) {
+          Image(systemName: icon).font(.system(size: 18, weight: .regular))
+          Text(label).font(.system(size: 11, weight: .medium))
+          Circle().frame(width: 4, height: 4)
+          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
+          }
+          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+          .frame(maxWidth: .infinity).frame(height: 58)
+          .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          private func toggleButton(_ key: String, _ label: String, _ icon: String) -> some View {
+          let on = lights[key] == true
+          let tint = PhoneTheme.green
+          return Button { lights[key] = !on } label: {
+          HStack(spacing: 6) {
+          Image(systemName: icon).font(.system(size: 14, weight: .regular))
+          Text(label).font(.system(size: 12, weight: .semibold))
+          Spacer(minLength: 0)
+          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
+          }
+          .padding(.horizontal, 12)
+          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+          .frame(maxWidth: .infinity).frame(height: 40)
+          .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
           }
           IOS_PHONECAR3DVIEW_EOF
           cat > iPhoneApp/PhoneCarModel.swift <<'IOS_PHONECARMODEL_EOF'
@@ -2390,6 +2399,8 @@ jobs:
           @ObservedObject private var control = PhoneControl.shared
           @State private var appeared = false
           @State private var home3DReady = false
+          @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
+          @ObservedObject private var carLock = Car3DLockState.shared
           @State private var chargePhase: CGFloat = 0
           @State private var forecastPulse = false
           @State private var homeTireTip: String? = nil
@@ -2406,7 +2417,8 @@ jobs:
           ScrollView(.vertical, showsIndicators: false) {
           VStack(spacing: 10) {
           ZStack(alignment: .top) {
-          PhoneNightSky().frame(height: 234)
+          PhoneNightSky(theme: HeroTheme(rawValue: heroTheme) ?? .starry)
+          .frame(height: 234)
           VStack(spacing: 0) {
           HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 2) {
@@ -2448,7 +2460,8 @@ jobs:
           parts: nil,
           lights: nil,
           view: nil,
-          night: true
+          night: true,
+          locked: carLock.locked
           )
           if !home3DReady, let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit()
@@ -2481,6 +2494,20 @@ jobs:
           }
           }
           .frame(height: 150)
+          .overlay(alignment: .topTrailing) {
+          Button { carLock.toggle() } label: {
+          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundColor(.white.opacity(carLock.locked ? 0.95 : 0.68))
+          .frame(width: 26, height: 26)
+          .background(Color.white.opacity(carLock.locked ? 0.20 : 0.10),
+          in: RoundedRectangle(cornerRadius: 8))
+          .overlay(RoundedRectangle(cornerRadius: 8)
+          .stroke(Color.white.opacity(0.18), lineWidth: 0.6))
+          }
+          .buttonStyle(.plain)
+          .padding(.top, 6).padding(.trailing, 12)
+          }
           .animation(.easeInOut(duration: 0.2), value: homeTireTip)
           VStack(spacing: 0) {
           HStack(spacing: 0) {
@@ -2572,7 +2599,7 @@ jobs:
           ZStack(alignment: .leading) {
           Capsule().fill(Color(.systemGray5)).frame(height: 7)
           Capsule().fill(forecastBlue.opacity(0.85))
-          .frame(width: (model.status?.rangeKm ?? 480) > 100 ? 220 : 40, height: 7)
+          .frame(width: (model.status?.rangeKm ?? 505) > 100 ? 220 : 40, height: 7)
           Circle().fill(.white).overlay(Circle().stroke(forecastBlue, lineWidth: 3))
           .frame(width: 13, height: 13).offset(x: 214)
           }
@@ -2588,7 +2615,7 @@ jobs:
           ZStack(alignment: .leading) {
           Capsule().fill(Color(.systemGray5)).frame(height: 7)
           Capsule().fill(forecastBlue.opacity(0.85))
-          .frame(width: (model.status?.rangeKm ?? 480) > 100 ? 220 : 40, height: 7)
+          .frame(width: (model.status?.rangeKm ?? 505) > 100 ? 220 : 40, height: 7)
           Circle().fill(.white).overlay(Circle().stroke(forecastBlue, lineWidth: 3))
           .frame(width: 13, height: 13).offset(x: 214)
           }
@@ -2951,7 +2978,15 @@ jobs:
           .onTapGesture { homeTireTip = phoneSeasonAdvice() }
           }
           }
+          enum HeroTheme: String, CaseIterable, Identifiable {
+          case starry = "星空夜景"
+          case christmas = "圣诞主题"
+          case aurora = "极光夜色"
+          case dusk = "暮色流光"
+          var id: String { rawValue }
+          }
           private struct PhoneNightSky: View {
+          let theme: HeroTheme
           private static let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<20).map { i in
           let a = sin(Double(i) * 12.9898) * 43758.5453
           let b = sin(Double(i) * 78.233 + 1.7) * 24634.6345
@@ -2961,22 +2996,54 @@ jobs:
           let op = 0.14 + 0.22 * ((Double(i) * 0.371).truncatingRemainder(dividingBy: 1.0))
           return (CGFloat(fx), CGFloat(fy * 0.72), s, op)
           }
-          var body: some View {
-          GeometryReader { g in
-          let w = g.size.width
-          let h = g.size.height
-          ZStack {
-          LinearGradient(
-          gradient: Gradient(stops: [
+          private var baseGradient: LinearGradient {
+          switch theme {
+          case .starry:
+          return LinearGradient(gradient: Gradient(stops: [
           .init(color: Color(red: 0.035, green: 0.060, blue: 0.125), location: 0.0),
           .init(color: Color(red: 0.060, green: 0.105, blue: 0.205), location: 0.50),
           .init(color: Color(red: 0.135, green: 0.205, blue: 0.320), location: 0.76),
           .init(color: Color(red: 0.420, green: 0.480, blue: 0.550), location: 0.86),
           .init(color: Color(red: 0.085, green: 0.125, blue: 0.195), location: 0.88),
           .init(color: Color(red: 0.040, green: 0.065, blue: 0.115), location: 1.0)
-          ]),
-          startPoint: .top, endPoint: .bottom
-          )
+          ]), startPoint: .top, endPoint: .bottom)
+          case .christmas:
+          return LinearGradient(gradient: Gradient(stops: [
+          .init(color: Color(red: 0.030, green: 0.095, blue: 0.085), location: 0.0),
+          .init(color: Color(red: 0.060, green: 0.160, blue: 0.135), location: 0.48),
+          .init(color: Color(red: 0.150, green: 0.255, blue: 0.215), location: 0.76),
+          .init(color: Color(red: 0.560, green: 0.620, blue: 0.600), location: 0.86),
+          .init(color: Color(red: 0.070, green: 0.145, blue: 0.125), location: 0.88),
+          .init(color: Color(red: 0.025, green: 0.075, blue: 0.065), location: 1.0)
+          ]), startPoint: .top, endPoint: .bottom)
+          case .aurora:
+          return LinearGradient(gradient: Gradient(stops: [
+          .init(color: Color(red: 0.020, green: 0.065, blue: 0.105), location: 0.0),
+          .init(color: Color(red: 0.035, green: 0.140, blue: 0.175), location: 0.48),
+          .init(color: Color(red: 0.090, green: 0.270, blue: 0.285), location: 0.76),
+          .init(color: Color(red: 0.320, green: 0.480, blue: 0.480), location: 0.86),
+          .init(color: Color(red: 0.050, green: 0.115, blue: 0.145), location: 0.88),
+          .init(color: Color(red: 0.020, green: 0.055, blue: 0.085), location: 1.0)
+          ]), startPoint: .top, endPoint: .bottom)
+          case .dusk:
+          return LinearGradient(gradient: Gradient(stops: [
+          .init(color: Color(red: 0.105, green: 0.085, blue: 0.165), location: 0.0),
+          .init(color: Color(red: 0.190, green: 0.145, blue: 0.220), location: 0.48),
+          .init(color: Color(red: 0.430, green: 0.285, blue: 0.300), location: 0.76),
+          .init(color: Color(red: 0.780, green: 0.560, blue: 0.420), location: 0.86),
+          .init(color: Color(red: 0.150, green: 0.125, blue: 0.165), location: 0.88),
+          .init(color: Color(red: 0.075, green: 0.065, blue: 0.105), location: 1.0)
+          ]), startPoint: .top, endPoint: .bottom)
+          }
+          }
+          var body: some View {
+          GeometryReader { g in
+          let w = g.size.width
+          let h = g.size.height
+          ZStack {
+          baseGradient
+          switch theme {
+          case .starry:
           RadialGradient(
           gradient: Gradient(stops: [
           .init(color: Color(red: 0.34, green: 0.46, blue: 0.70).opacity(0.20), location: 0.0),
@@ -2991,15 +3058,63 @@ jobs:
           ]),
           center: UnitPoint(x: 0.28, y: 0.44), startRadius: 0, endRadius: 150
           )
+          case .christmas:
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.95, green: 0.72, blue: 0.36).opacity(0.24), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.78, y: 0.24), startRadius: 0, endRadius: 170
+          )
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.86, green: 0.28, blue: 0.28).opacity(0.14), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.20, y: 0.52), startRadius: 0, endRadius: 150
+          )
+          case .aurora:
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.24, green: 0.86, blue: 0.62).opacity(0.28), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.72, y: 0.26), startRadius: 0, endRadius: 200
+          )
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.28, green: 0.62, blue: 0.90).opacity(0.18), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.24, y: 0.42), startRadius: 0, endRadius: 170
+          )
+          case .dusk:
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.98, green: 0.66, blue: 0.42).opacity(0.26), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.74, y: 0.78), startRadius: 0, endRadius: 200
+          )
+          RadialGradient(
+          gradient: Gradient(stops: [
+          .init(color: Color(red: 0.58, green: 0.44, blue: 0.76).opacity(0.16), location: 0.0),
+          .init(color: Color.clear, location: 1.0)
+          ]),
+          center: UnitPoint(x: 0.28, y: 0.22), startRadius: 0, endRadius: 160
+          )
+          }
           ForEach(0..<Self.stars.count, id: \.self) { i in
           let st = Self.stars[i]
           Circle()
-          .fill(Color.white.opacity(st.3))
+          .fill(theme == .christmas && i % 3 == 0
+          ? Color(red: 1.0, green: 0.88, blue: 0.66).opacity(st.3 + 0.12)
+          : Color.white.opacity(st.3))
           .frame(width: st.2, height: st.2)
           .position(x: st.0 * w, y: st.1 * h + 8)
           }
           Ellipse()
-          .fill(Color.black.opacity(0.38))
+          .fill(Color.black.opacity(theme == .dusk ? 0.30 : 0.38))
           .frame(width: w * 0.74, height: 14)
           .position(x: w * 0.5, y: h * 0.92)
           }
@@ -3898,6 +4013,7 @@ jobs:
           @State private var scheduleStatus = ""
           @State private var chargeLimit = 100
           @AppStorage("m03_stats_period") private var statsPeriod = PhoneStatsPeriod.d7.rawValue
+          @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
           @ObservedObject private var carModel = PhoneCarModel.shared
           var body: some View {
           NavigationStack {
@@ -3906,6 +4022,7 @@ jobs:
           tokenSection
           remindersSection
           statsPeriodSection
+          heroThemeSection
           sentrySection
           chargeSection
           modelSection
@@ -4022,6 +4139,19 @@ jobs:
           Text("统计范围")
           } footer: {
           Text("用于统计页的能耗与停放、充电记录、哨兵与守护、用车成本，以及长图导出对应统计。")
+          }
+          }
+          private var heroThemeSection: some View {
+          Section {
+          Picker("车模背景", selection: $heroTheme) {
+          ForEach(HeroTheme.allCases) { t in
+          Text(t.rawValue).tag(t.rawValue)
+          }
+          }
+          } header: {
+          Text("首页展台")
+          } footer: {
+          Text("仅切换首页车模背景主题（星空夜景、圣诞主题、极光夜色、暮色流光），其余模块保持纯白。")
           }
           }
           private var sentrySection: some View {
@@ -4278,7 +4408,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.44").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.45").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -4794,8 +4924,16 @@ jobs:
           cat > iPhoneApp/PhoneSkinGalleryView.swift <<'IOS_PHONESKINGALLERYVIEW_EOF'
           import SwiftUI
           import WebKit
+          final class Car3DLockState: ObservableObject {
+          static let shared = Car3DLockState()
+          @Published var locked: Bool = UserDefaults.standard.bool(forKey: "m03_car3d_locked") {
+          didSet { UserDefaults.standard.set(locked, forKey: "m03_car3d_locked") }
+          }
+          func toggle() { locked.toggle() }
+          }
           struct PhoneSkinGalleryView: View {
           @ObservedObject private var skin = SkinStorePhone.shared
+          @ObservedObject private var carLock = Car3DLockState.shared
           @State private var selectedId = SkinStorePhone.shared.skinId
           @State private var carReady = false
           @Environment(\.dismiss) private var dismiss
@@ -4823,16 +4961,35 @@ jobs:
           }
           Car3DView(carColor: CarSkins.paintColor(for: selectedId),
           livery: CarModels.isLivery(selectedId),
-          liveryText: CarSkins.liveryText(for: selectedId), ready: $carReady)
+          liveryText: CarSkins.liveryText(for: selectedId),
+          ready: $carReady,
+          locked: carLock.locked)
           }
           .frame(height: 260)
+          .overlay(alignment: .topTrailing) {
+          Button { carLock.toggle() } label: {
+          HStack(spacing: 4) {
+          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
+          .font(.system(size: 11, weight: .semibold))
+          Text(carLock.locked ? "已锁定" : "锁定视角")
+          .font(.system(size: 11, weight: .medium))
+          }
+          .foregroundColor(PhoneTheme.ink.opacity(0.78))
+          .padding(.horizontal, 9).padding(.vertical, 5)
+          .background(Color.white.opacity(0.88), in: Capsule())
+          .overlay(Capsule().stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          .padding(12)
+          }
           .background(Color(red: 0.96, green: 0.97, blue: 0.98))
           .clipShape(RoundedRectangle(cornerRadius: 20))
           .padding(.horizontal, 16)
           VStack(spacing: 4) {
           Text(CarSkins.find(selectedId).name)
           .font(.title2.bold())
-          Text("拖动上方车模旋转 · 点下方皮肤实时换漆")
+          Text(carLock.locked ? "视角已锁定 · 点右上角解锁 · 点下方皮肤实时换漆"
+          : "拖动上方车模旋转 · 点下方皮肤实时换漆")
           .font(.caption).foregroundColor(.secondary)
           }
           ForEach(groups, id: \.0) { title, skins in
@@ -4904,6 +5061,7 @@ jobs:
           var lights: [String: Bool]? = nil
           var view: String? = nil
           var night: Bool = false
+          var locked: Bool = false
           func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
           func makeUIView(context: Context) -> WKWebView {
           let config = WKWebViewConfiguration()
@@ -4932,6 +5090,8 @@ jobs:
           c.lights = lights
           c.view = view
           c.night = night
+          c.locked = locked
+          web.isUserInteractionEnabled = !locked
           c.apply(to: web)
           }
           final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -4942,7 +5102,9 @@ jobs:
           var lights: [String: Bool]?
           var view: String?
           var night: Bool = false
+          var locked: Bool = false
           var ready: Binding<Bool>
+          private var lastLocked: Bool?
           private var lastParts: [String: Bool]?
           private var lastLights: [String: Bool]?
           private var lastView: String?
@@ -4991,6 +5153,10 @@ jobs:
           lastView = view
           }
           if night { cmds.append("window.M03.night(true);") }
+          if force || lastLocked == nil || lastLocked! != locked {
+          cmds.append("window.M03.lock(\(locked ? "true" : "false"));")
+          lastLocked = locked
+          }
           guard !cmds.isEmpty else { return }
           let js = "(function(){if(!window.M03)return false;" + cmds.joined() + "return true})()"
           web.evaluateJavaScript(js, completionHandler: nil)
@@ -5276,14 +5442,15 @@ jobs:
           }
           st.avgChargeGapHours = gaps.reduce(0, +) / Double(gaps.count)
           }
-          if nominalRange > 0 {
-          let high = win.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
-          if high > 0 { st.rangeAchievement = Double(high) / nominalRange * 100 }
-          }
           if st.fullRange == nil, let last = win.last, last.soc > 5, last.range > 0 {
           st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
-          } else if nominalRange > 0 {
-          st.fullRange = Int(nominalRange)
+          } else if st.fullRange == nil {
+          st.fullRange = 505
+          }
+          let effectiveFull = Double(st.fullRange ?? 505)
+          if effectiveFull > 0 {
+          let high = win.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
+          if high > 0 { st.rangeAchievement = Double(high) / effectiveFull * 100 }
           }
           let todayStart = cal.startOfDay(for: now)
           for offset in (0..<7).reversed() {
@@ -5337,489 +5504,489 @@ jobs:
           cat > iPhoneApp/PhoneStatsView.swift <<'IOS_PHONESTATSVIEW_EOF'
           import SwiftUI
           struct PhoneStatsView: View {
-              @ObservedObject var model = PhoneCarModel.shared
-              private enum StatsTab: String, CaseIterable, Identifiable {
-                  case drive = "行驶"
-                  case energy = "能耗"
-                  case charge = "充电"
-                  case sentry = "哨兵"
-                  case cost = "成本"
-                  case profile = "画像"
-                  var id: String { rawValue }
-                  var icon: String {
-                      switch self {
-                      case .drive: return "car.fill"
-                      case .energy: return "bolt.fill"
-                      case .charge: return "battery.plus.fill"
-                      case .sentry: return "shield.fill"
-                      case .cost: return "yuan.sign"
-                      case .profile: return "sparkles"
-                      }
-                  }
-              }
-              @State private var statsVersion = 0
-              @AppStorage("m03_stats_period") private var periodRaw = PhoneStatsPeriod.d7.rawValue
-              private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
-              private let tabKey = "m03_stats_last_tab"
-              @State private var tab: StatsTab = StatsTab(rawValue:
-                  UserDefaults.standard.string(forKey: "m03_stats_last_tab") ?? "") ?? .drive
-              private var capacity: Double {
-                  CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.capacity ?? 51.8
-              }
-              private var nominalRange: Double {
-                  Double(CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.nominalRange ?? 505)
-              }
-              private var st: PhoneDriveStats {
-                  _ = statsVersion // 触发清除数据后的重算；不要配合 .id()，否则会无限重建
-                  return PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange, period: period)
-              }
-              private var costPer100: Double? {
-                  PhoneChargeOrderStore.costPer100km(recordedKm: st.periodKm > 0 ? st.periodKm : st.weekKm,
-                                                     capacity: capacity, period: period)
-              }
-              private var avgPrice: Double? {
-                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity, period: period)
-              }
-              private var periodOrders: [PhoneChargeOrder] {
-                  PhoneChargeOrderStore.filteredOrders(in: period)
-              }
-              var body: some View {
-                  NavigationStack {
-                      ScrollView {
-                          VStack(spacing: 18) {
-                              HStack(spacing: 6) {
-                                  Image(systemName: "calendar.badge.clock").font(.caption).foregroundColor(PhoneTheme.green)
-                                  Text("统计范围：\(period.rawValue)").font(.caption.weight(.semibold)).foregroundColor(PhoneTheme.ink)
-                                  Spacer(minLength: 0)
-                                  Text("设置中可切换").font(.caption2).foregroundColor(.secondary)
-                              }
-                              .padding(.horizontal, 12).padding(.vertical, 8)
-                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
-                              .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
-                              tabBar
-                              tabContent
-                              Button {
-                                  PhoneStatsStore.clear()
-                                  statsVersion += 1
-                              } label: {
-                                  Label("清除统计数据", systemImage: "trash")
-                                      .font(.footnote)
-                                      .foregroundColor(.secondary)
-                              }
-                          }
-                          .padding()
-                      }
-                      .background(PhoneTheme.bg)
-                      .navigationTitle("统计")
-                      .onAppear { statsVersion += 1 }
-                      .onChange(of: tab) { _, newValue in
-                          UserDefaults.standard.set(newValue.rawValue, forKey: tabKey)
-                      }
-                  }
-              }
-              private var tabBar: some View {
-                  ScrollView(.horizontal, showsIndicators: false) {
-                      HStack(spacing: 8) {
-                          ForEach(StatsTab.allCases) { t in
-                              Button {
-                                  withAnimation(.easeInOut(duration: 0.2)) { tab = t }
-                              } label: {
-                                  HStack(spacing: 5) {
-                                      Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
-                                      Text(t.rawValue).font(.subheadline.weight(.semibold))
-                                  }
-                                  .padding(.horizontal, 14).padding(.vertical, 8)
-                                  .foregroundColor(tab == t ? .white : PhoneTheme.ink.opacity(0.78))
-                                  .background(tab == t ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
-                                  .overlay(Capsule().stroke(tab == t ? Color.clear : PhoneTheme.border, lineWidth: 1))
-                              }
-                              .buttonStyle(.plain)
-                          }
-                      }
-                      .padding(.horizontal, 2)
-                  }
-              }
-              @ViewBuilder
-              private var tabContent: some View {
-                  switch tab {
-                  case .drive: driveContent
-                  case .energy: energyContent
-                  case .charge: chargeContent
-                  case .sentry: sentryContent
-                  case .cost: costContent
-                  case .profile: profileContent
-                  }
-              }
-              private var driveContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("行驶概览", icon: "car.fill")
-                      HStack(spacing: 12) {
-                          PhoneStatBig(title: "今日行驶", value: "\(st.todayKm)", unit: "km")
-                          PhoneStatBig(title: "本周行驶", value: "\(st.weekKm)", unit: "km")
-                      }
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "calendar.badge.clock", title: "本月里程",
-                                        value: "\(st.monthKm)", unit: "km")
-                          PhoneStatCard(icon: "figure.walk", title: "日均里程",
-                                        value: st.dailyAvgKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km/天")
-                      }
-                      PhoneWeekChart(days: st.dailyKm)
-                      sectionTitle("驾驶画像", icon: "figure.walk")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "出行段数",
-                                        value: "\(st.tripCount)", unit: "段")
-                          PhoneStatCard(icon: "arrow.left.and.right", title: "最长单程",
-                                        value: "\(st.longestTripKm)", unit: "km")
-                          PhoneStatCard(icon: "car.fill", title: "平均单程",
-                                        value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
-                          PhoneStatCard(icon: "speedometer", title: "平均车速",
-                                        value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
-                          PhoneStatCard(icon: "moon.stars.fill", title: "夜间里程",
-                                        value: "\(st.nightKm)", unit: "km")
-                          PhoneStatCard(icon: "calendar", title: "周末里程",
-                                        value: "\(st.weekendKm)", unit: "km")
-                      }
-                      sectionTitle("行驶效率", icon: "bolt.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
-                                        value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
-                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
-                                        value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
-                      }
-                  }
-              }
-              private var energyContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("能耗核心（\(period.rawValue)）", icon: "bolt.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
-                                        value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
-                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
-                                        value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
-                          PhoneStatCard(icon: "gauge.fill", title: "满电续航",
-                                        value: st.fullRange.map(String.init) ?? "—", unit: "km")
-                          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
-                                        value: "\(st.sampleCount)", unit: "条")
-                      }
-                      sectionTitle("分段耗电", icon: "battery.25")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "sun.max.fill", title: "今日耗电",
-                                        value: String(format: "%.2f", st.energyTodayKWh), unit: "kWh")
-                          PhoneStatCard(icon: "calendar.badge.clock", title: "本周耗电",
-                                        value: String(format: "%.1f", st.energyWeekKWh), unit: "kWh")
-                          PhoneStatCard(icon: "chart.line.uptrend.xyaxis", title: "区间日均",
-                                        value: String(format: "%.2f", st.dailyAvgKWh), unit: "kWh/天")
-                          PhoneStatCard(icon: "bolt.circle.fill", title: "累计行驶耗电",
-                                        value: String(format: "%.1f", st.energyTotalKWh), unit: "kWh")
-                      }
-                      sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "parkingsign.circle.fill", title: "累计停放耗电",
-                                        value: String(format: "%.1f", st.parkedEnergyTotalKWh), unit: "kWh")
-                          PhoneStatCard(icon: "percent", title: "停放占比",
-                                        value: st.parkedEnergyRatio.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                      }
-                      parkedDetailCard
-                  }
-              }
-              private var chargeContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("充电记录（\(period.rawValue)）", icon: "battery.plus.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
-                                        value: "\(st.chargeCount)", unit: "次")
-                          PhoneStatCard(icon: "bolt.fill", title: "累计补能",
-                                        value: String(format: "%.1f", st.chargeEnergyKWh), unit: "kWh")
-                          PhoneStatCard(icon: "percent", title: "平均单次补能",
-                                        value: st.avgChargeGain.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
-                                        value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                          PhoneStatCard(icon: "battery.25", title: "低电量次数",
-                                        value: "\(st.lowBatteryCount)", unit: "次")
-                          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
-                                        value: "\(st.highChargeCount)", unit: "次")
-                      }
-                      sectionTitle("订单汇总（\(period.rawValue)）", icon: "yuan.sign.circle.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "doc.text.fill", title: "充电订单",
-                                        value: "\(periodOrders.count)", unit: "笔")
-                          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
-                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
-                          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
-                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
-                      }
-                      chargeOrdersLink
-                  }
-              }
-              private var sentryContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("哨兵与守护（\(period.rawValue)）", icon: "shield.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
-                                        value: String(format: "%.1f", st.sentryHours), unit: "小时")
-                          PhoneStatCard(icon: "shield.fill", title: "哨兵耗电",
-                                        value: String(format: "%.2f", st.sentryEnergyKWh), unit: "kWh")
-                          PhoneStatCard(icon: "hourglass", title: "最长静置",
-                                        value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                          PhoneStatCard(icon: "parkingsign.circle.fill", title: "连续停放",
-                                        value: String(format: "%.1f", st.parkedDays), unit: "天")
-                      }
-                      sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
-                      parkedDetailCard
-                      NavigationLink {
-                          PhoneSafetyAlertsView()
-                      } label: {
-                          HStack(spacing: 12) {
-                              Image(systemName: "shield.lefthalf.filled.badge.exclamationmark")
-                                  .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
-                              VStack(alignment: .leading, spacing: 3) {
-                                  Text("安全预警历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
-                                  Text("查看全部触发时间与详情")
-                                      .font(.caption).foregroundColor(.secondary)
-                              }
-                              Spacer(minLength: 0)
-                              Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
-                          }
-                          .padding(14)
-                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                      }
-                      .buttonStyle(.plain)
-                  }
-              }
-              private var costContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("用车成本（\(period.rawValue)）", icon: "yuan.sign")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          if let c = costPer100 {
-                              PhoneStatCard(icon: "yuan.sign.circle.fill", title: "百公里成本",
-                                            value: String(format: "%.1f", c), unit: "元")
-                          }
-                          if let p = avgPrice {
-                              PhoneStatCard(icon: "bolt.fill", title: "平均电价",
-                                            value: String(format: "%.2f", p), unit: "元/kWh")
-                          }
-                      }
-                      if costPer100 == nil && avgPrice == nil {
-                          Text("录入充电订单花费后，自动计算百公里成本与平均电价。")
-                              .font(.caption).foregroundColor(.secondary)
-                              .frame(maxWidth: .infinity, alignment: .leading)
-                              .padding(14)
-                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                              .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                      }
-                      sectionTitle("订单明细（\(period.rawValue)）", icon: "doc.text.fill")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "doc.text.fill", title: "订单笔数",
-                                        value: "\(periodOrders.count)", unit: "笔")
-                          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
-                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
-                          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
-                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
-                      }
-                      chargeOrdersLink
-                  }
-              }
-              private var profileContent: some View {
-                  VStack(spacing: 18) {
-                      sectionTitle("用车画像", icon: "sparkles")
-                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                          PhoneStatCard(icon: "gauge.fill", title: "续航达成率",
-                                        value: st.rangeAchievement.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                          PhoneStatCard(icon: "calendar.circle.fill", title: "有车天数",
-                                        value: "\(st.activeDays)", unit: "天/7天")
-                          PhoneStatCard(icon: "battery.50", title: "平均电量",
-                                        value: st.avgSoc.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                          PhoneStatCard(icon: "hourglass", title: "最长静置",
-                                        value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
-                                        value: "\(st.sampleCount)", unit: "条")
-                          PhoneStatCard(icon: "battery.25", title: "低电量次数",
-                                        value: "\(st.lowBatteryCount)", unit: "次")
-                          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
-                                        value: "\(st.highChargeCount)", unit: "次")
-                          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
-                                        value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                      }
-                      NavigationLink {
-                          PhoneRemindersView()
-                      } label: {
-                          HStack(spacing: 12) {
-                              Image(systemName: "bell.badge.fill")
-                                  .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
-                              VStack(alignment: .leading, spacing: 3) {
-                                  Text("智能提醒历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
-                                  Text("查看当前提醒与全量历史")
-                                      .font(.caption).foregroundColor(.secondary)
-                              }
-                              Spacer(minLength: 0)
-                              Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
-                          }
-                          .padding(14)
-                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                      }
-                      .buttonStyle(.plain)
-                  }
-              }
-              private var chargeOrdersLink: some View {
-                  NavigationLink {
-                      PhoneChargeOrdersView()
-                  } label: {
-                      HStack(spacing: 12) {
-                          Image(systemName: "yuan.sign.circle.fill")
-                              .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
-                          VStack(alignment: .leading, spacing: 3) {
-                              Text("充电订单").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
-                              Text("填花费，自动算百公里成本与平均电价")
-                                  .font(.caption).foregroundColor(.secondary)
-                          }
-                          Spacer(minLength: 0)
-                          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
-                      }
-                      .padding(14)
-                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                      .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                  }
-                  .buttonStyle(.plain)
-              }
-              private var parkedDetailCard: some View {
-                  let days = st.parkedDays
-                  let share = min(max(st.parkedSentryShare ?? 0, 0), 100)
-                  let avg = st.parkedAvgKWhPerDay ?? 0
-                  return VStack(alignment: .leading, spacing: 9) {
-                      if days > 0 {
-                          HStack(spacing: 6) {
-                              Image(systemName: "parkingsign.circle.fill")
-                                  .font(.system(size: 14, weight: .semibold)).foregroundColor(PhoneTheme.green)
-                              Text("已停放 \(String(format: "%.1f", days)) 天")
-                                  .font(.system(size: 13, weight: .bold)).foregroundColor(PhoneTheme.ink)
-                              Spacer(minLength: 0)
-                              Text("连续静止").font(.caption2).foregroundColor(.secondary)
-                          }
-                          HStack(alignment: .firstTextBaseline, spacing: 5) {
-                              Text(String(format: "%.2f", avg))
-                                  .font(.system(size: 34, weight: .bold, design: .rounded))
-                                  .foregroundColor(PhoneTheme.ink).monospacedDigit()
-                              Text("kWh/天").font(.caption).foregroundColor(.secondary)
-                              Spacer(minLength: 0)
-                              Text("掉 \(st.parkedSocDrop)% 电量")
-                                  .font(.caption.weight(.semibold)).foregroundColor(.orange)
-                          }
-                          Text("累计停放耗电 \(String(format: "%.1f", st.parkedSegmentKWh)) kWh · 哨兵约 \(String(format: "%.1f", st.parkedSentryKWh)) kWh")
-                              .font(.caption2).foregroundColor(.secondary)
-                          GeometryReader { geo in
-                              ZStack(alignment: .leading) {
-                                  Capsule().fill(Color(.systemGray5)).frame(height: 8)
-                                  Capsule().fill(Color.orange.opacity(0.85))
-                                      .frame(width: geo.size.width * CGFloat(share / 100), height: 8)
-                              }
-                          }
-                          .frame(height: 8)
-                          HStack {
-                              Text("其他停放 \(String(format: "%.0f", 100 - share))%")
-                                  .font(.caption2).foregroundColor(.secondary)
-                              Spacer(minLength: 0)
-                              Text("其中哨兵占 \(String(format: "%.0f", share))%")
-                                  .font(.caption2.weight(.semibold)).foregroundColor(.orange)
-                          }
-                      } else {
-                          HStack(spacing: 8) {
-                              Image(systemName: "parkingsign.circle").foregroundColor(.secondary)
-                              Text("暂无连续停放记录，停稳满 1 小时后显示平均电耗与哨兵占比。")
-                                  .font(.caption).foregroundColor(.secondary)
-                          }
-                      }
-                  }
-                  .padding(14)
-                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                  .animation(.easeOut(duration: 0.45), value: days)
-              }
-              private func sectionTitle(_ title: String, icon: String) -> some View {
-                  HStack(spacing: 6) {
-                      Image(systemName: icon).font(.subheadline.bold()).foregroundColor(PhoneTheme.green)
-                      Text(title).font(.headline).foregroundColor(PhoneTheme.ink)
-                      Spacer()
-                  }
-              }
+          @ObservedObject var model = PhoneCarModel.shared
+          private enum StatsTab: String, CaseIterable, Identifiable {
+          case drive = "行驶"
+          case energy = "能耗"
+          case charge = "充电"
+          case sentry = "哨兵"
+          case cost = "成本"
+          case profile = "画像"
+          var id: String { rawValue }
+          var icon: String {
+          switch self {
+          case .drive: return "car.fill"
+          case .energy: return "bolt.fill"
+          case .charge: return "battery.plus.fill"
+          case .sentry: return "shield.fill"
+          case .cost: return "yuan.sign"
+          case .profile: return "sparkles"
+          }
+          }
+          }
+          @State private var statsVersion = 0
+          @AppStorage("m03_stats_period") private var periodRaw = PhoneStatsPeriod.d7.rawValue
+          private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
+          private let tabKey = "m03_stats_last_tab"
+          @State private var tab: StatsTab = StatsTab(rawValue:
+          UserDefaults.standard.string(forKey: "m03_stats_last_tab") ?? "") ?? .drive
+          private var capacity: Double {
+          CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.capacity ?? 51.8
+          }
+          private var nominalRange: Double {
+          505.0
+          }
+          private var st: PhoneDriveStats {
+          _ = statsVersion
+          return PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange, period: period)
+          }
+          private var costPer100: Double? {
+          PhoneChargeOrderStore.costPer100km(recordedKm: st.periodKm > 0 ? st.periodKm : st.weekKm,
+          capacity: capacity, period: period)
+          }
+          private var avgPrice: Double? {
+          PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity, period: period)
+          }
+          private var periodOrders: [PhoneChargeOrder] {
+          PhoneChargeOrderStore.filteredOrders(in: period)
+          }
+          var body: some View {
+          NavigationStack {
+          ScrollView {
+          VStack(spacing: 18) {
+          HStack(spacing: 6) {
+          Image(systemName: "calendar.badge.clock").font(.caption).foregroundColor(PhoneTheme.green)
+          Text("统计范围：\(period.rawValue)").font(.caption.weight(.semibold)).foregroundColor(PhoneTheme.ink)
+          Spacer(minLength: 0)
+          Text("设置中可切换").font(.caption2).foregroundColor(.secondary)
+          }
+          .padding(.horizontal, 12).padding(.vertical, 8)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
+          tabBar
+          tabContent
+          Button {
+          PhoneStatsStore.clear()
+          statsVersion += 1
+          } label: {
+          Label("清除统计数据", systemImage: "trash")
+          .font(.footnote)
+          .foregroundColor(.secondary)
+          }
+          }
+          .padding()
+          }
+          .background(PhoneTheme.bg)
+          .navigationTitle("统计")
+          .onAppear { statsVersion += 1 }
+          .onChange(of: tab) { _, newValue in
+          UserDefaults.standard.set(newValue.rawValue, forKey: tabKey)
+          }
+          }
+          }
+          private var tabBar: some View {
+          ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+          ForEach(StatsTab.allCases) { t in
+          Button {
+          withAnimation(.easeInOut(duration: 0.2)) { tab = t }
+          } label: {
+          HStack(spacing: 5) {
+          Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+          Text(t.rawValue).font(.subheadline.weight(.semibold))
+          }
+          .padding(.horizontal, 14).padding(.vertical, 8)
+          .foregroundColor(tab == t ? .white : PhoneTheme.ink.opacity(0.78))
+          .background(tab == t ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+          .overlay(Capsule().stroke(tab == t ? Color.clear : PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          .padding(.horizontal, 2)
+          }
+          }
+          @ViewBuilder
+          private var tabContent: some View {
+          switch tab {
+          case .drive: driveContent
+          case .energy: energyContent
+          case .charge: chargeContent
+          case .sentry: sentryContent
+          case .cost: costContent
+          case .profile: profileContent
+          }
+          }
+          private var driveContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("行驶概览", icon: "car.fill")
+          HStack(spacing: 12) {
+          PhoneStatBig(title: "今日行驶", value: "\(st.todayKm)", unit: "km")
+          PhoneStatBig(title: "本周行驶", value: "\(st.weekKm)", unit: "km")
+          }
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "calendar.badge.clock", title: "本月里程",
+          value: "\(st.monthKm)", unit: "km")
+          PhoneStatCard(icon: "figure.walk", title: "日均里程",
+          value: st.dailyAvgKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km/天")
+          }
+          PhoneWeekChart(days: st.dailyKm)
+          sectionTitle("驾驶画像", icon: "figure.walk")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "出行段数",
+          value: "\(st.tripCount)", unit: "段")
+          PhoneStatCard(icon: "arrow.left.and.right", title: "最长单程",
+          value: "\(st.longestTripKm)", unit: "km")
+          PhoneStatCard(icon: "car.fill", title: "平均单程",
+          value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
+          PhoneStatCard(icon: "speedometer", title: "平均车速",
+          value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
+          PhoneStatCard(icon: "moon.stars.fill", title: "夜间里程",
+          value: "\(st.nightKm)", unit: "km")
+          PhoneStatCard(icon: "calendar", title: "周末里程",
+          value: "\(st.weekendKm)", unit: "km")
+          }
+          sectionTitle("行驶效率", icon: "bolt.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
+          value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
+          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
+          value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
+          }
+          }
+          }
+          private var energyContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("能耗核心（\(period.rawValue)）", icon: "bolt.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
+          value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
+          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "每度电续航",
+          value: st.rangeEfficiency.map { String(format: "%.1f", $0) } ?? "—", unit: "km/kWh")
+          PhoneStatCard(icon: "gauge.fill", title: "满电续航",
+          value: st.fullRange.map(String.init) ?? "—", unit: "km")
+          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
+          value: "\(st.sampleCount)", unit: "条")
+          }
+          sectionTitle("分段耗电", icon: "battery.25")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "sun.max.fill", title: "今日耗电",
+          value: String(format: "%.2f", st.energyTodayKWh), unit: "kWh")
+          PhoneStatCard(icon: "calendar.badge.clock", title: "本周耗电",
+          value: String(format: "%.1f", st.energyWeekKWh), unit: "kWh")
+          PhoneStatCard(icon: "chart.line.uptrend.xyaxis", title: "区间日均",
+          value: String(format: "%.2f", st.dailyAvgKWh), unit: "kWh/天")
+          PhoneStatCard(icon: "bolt.circle.fill", title: "累计行驶耗电",
+          value: String(format: "%.1f", st.energyTotalKWh), unit: "kWh")
+          }
+          sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "parkingsign.circle.fill", title: "累计停放耗电",
+          value: String(format: "%.1f", st.parkedEnergyTotalKWh), unit: "kWh")
+          PhoneStatCard(icon: "percent", title: "停放占比",
+          value: st.parkedEnergyRatio.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+          }
+          parkedDetailCard
+          }
+          }
+          private var chargeContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("充电记录（\(period.rawValue)）", icon: "battery.plus.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
+          value: "\(st.chargeCount)", unit: "次")
+          PhoneStatCard(icon: "bolt.fill", title: "累计补能",
+          value: String(format: "%.1f", st.chargeEnergyKWh), unit: "kWh")
+          PhoneStatCard(icon: "percent", title: "平均单次补能",
+          value: st.avgChargeGain.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
+          value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+          PhoneStatCard(icon: "battery.25", title: "低电量次数",
+          value: "\(st.lowBatteryCount)", unit: "次")
+          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
+          value: "\(st.highChargeCount)", unit: "次")
+          }
+          sectionTitle("订单汇总（\(period.rawValue)）", icon: "yuan.sign.circle.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "doc.text.fill", title: "充电订单",
+          value: "\(periodOrders.count)", unit: "笔")
+          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
+          value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
+          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
+          value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
+          }
+          chargeOrdersLink
+          }
+          }
+          private var sentryContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("哨兵与守护（\(period.rawValue)）", icon: "shield.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
+          value: String(format: "%.1f", st.sentryHours), unit: "小时")
+          PhoneStatCard(icon: "shield.fill", title: "哨兵耗电",
+          value: String(format: "%.2f", st.sentryEnergyKWh), unit: "kWh")
+          PhoneStatCard(icon: "hourglass", title: "最长静置",
+          value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+          PhoneStatCard(icon: "parkingsign.circle.fill", title: "连续停放",
+          value: String(format: "%.1f", st.parkedDays), unit: "天")
+          }
+          sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
+          parkedDetailCard
+          NavigationLink {
+          PhoneSafetyAlertsView()
+          } label: {
+          HStack(spacing: 12) {
+          Image(systemName: "shield.lefthalf.filled.badge.exclamationmark")
+          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          VStack(alignment: .leading, spacing: 3) {
+          Text("安全预警历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+          Text("查看全部触发时间与详情")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+          }
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          private var costContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("用车成本（\(period.rawValue)）", icon: "yuan.sign")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          if let c = costPer100 {
+          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "百公里成本",
+          value: String(format: "%.1f", c), unit: "元")
+          }
+          if let p = avgPrice {
+          PhoneStatCard(icon: "bolt.fill", title: "平均电价",
+          value: String(format: "%.2f", p), unit: "元/kWh")
+          }
+          }
+          if costPer100 == nil && avgPrice == nil {
+          Text("录入充电订单花费后，自动计算百公里成本与平均电价。")
+          .font(.caption).foregroundColor(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          sectionTitle("订单明细（\(period.rawValue)）", icon: "doc.text.fill")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "doc.text.fill", title: "订单笔数",
+          value: "\(periodOrders.count)", unit: "笔")
+          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
+          value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
+          PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
+          value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
+          }
+          chargeOrdersLink
+          }
+          }
+          private var profileContent: some View {
+          VStack(spacing: 18) {
+          sectionTitle("用车画像", icon: "sparkles")
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+          PhoneStatCard(icon: "gauge.fill", title: "续航达成率",
+          value: st.rangeAchievement.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+          PhoneStatCard(icon: "calendar.circle.fill", title: "有车天数",
+          value: "\(st.activeDays)", unit: "天/7天")
+          PhoneStatCard(icon: "battery.50", title: "平均电量",
+          value: st.avgSoc.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+          PhoneStatCard(icon: "hourglass", title: "最长静置",
+          value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+          PhoneStatCard(icon: "chart.bar.fill", title: "累计采样",
+          value: "\(st.sampleCount)", unit: "条")
+          PhoneStatCard(icon: "battery.25", title: "低电量次数",
+          value: "\(st.lowBatteryCount)", unit: "次")
+          PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
+          value: "\(st.highChargeCount)", unit: "次")
+          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
+          value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+          }
+          NavigationLink {
+          PhoneRemindersView()
+          } label: {
+          HStack(spacing: 12) {
+          Image(systemName: "bell.badge.fill")
+          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          VStack(alignment: .leading, spacing: 3) {
+          Text("智能提醒历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+          Text("查看当前提醒与全量历史")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+          }
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          private var chargeOrdersLink: some View {
+          NavigationLink {
+          PhoneChargeOrdersView()
+          } label: {
+          HStack(spacing: 12) {
+          Image(systemName: "yuan.sign.circle.fill")
+          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          VStack(alignment: .leading, spacing: 3) {
+          Text("充电订单").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+          Text("填花费，自动算百公里成本与平均电价")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+          }
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          .buttonStyle(.plain)
+          }
+          private var parkedDetailCard: some View {
+          let days = st.parkedDays
+          let share = min(max(st.parkedSentryShare ?? 0, 0), 100)
+          let avg = st.parkedAvgKWhPerDay ?? 0
+          return VStack(alignment: .leading, spacing: 9) {
+          if days > 0 {
+          HStack(spacing: 6) {
+          Image(systemName: "parkingsign.circle.fill")
+          .font(.system(size: 14, weight: .semibold)).foregroundColor(PhoneTheme.green)
+          Text("已停放 \(String(format: "%.1f", days)) 天")
+          .font(.system(size: 13, weight: .bold)).foregroundColor(PhoneTheme.ink)
+          Spacer(minLength: 0)
+          Text("连续静止").font(.caption2).foregroundColor(.secondary)
+          }
+          HStack(alignment: .firstTextBaseline, spacing: 5) {
+          Text(String(format: "%.2f", avg))
+          .font(.system(size: 34, weight: .bold, design: .rounded))
+          .foregroundColor(PhoneTheme.ink).monospacedDigit()
+          Text("kWh/天").font(.caption).foregroundColor(.secondary)
+          Spacer(minLength: 0)
+          Text("掉 \(st.parkedSocDrop)% 电量")
+          .font(.caption.weight(.semibold)).foregroundColor(.orange)
+          }
+          Text("累计停放耗电 \(String(format: "%.1f", st.parkedSegmentKWh)) kWh · 哨兵约 \(String(format: "%.1f", st.parkedSentryKWh)) kWh")
+          .font(.caption2).foregroundColor(.secondary)
+          GeometryReader { geo in
+          ZStack(alignment: .leading) {
+          Capsule().fill(Color(.systemGray5)).frame(height: 8)
+          Capsule().fill(Color.orange.opacity(0.85))
+          .frame(width: geo.size.width * CGFloat(share / 100), height: 8)
+          }
+          }
+          .frame(height: 8)
+          HStack {
+          Text("其他停放 \(String(format: "%.0f", 100 - share))%")
+          .font(.caption2).foregroundColor(.secondary)
+          Spacer(minLength: 0)
+          Text("其中哨兵占 \(String(format: "%.0f", share))%")
+          .font(.caption2.weight(.semibold)).foregroundColor(.orange)
+          }
+          } else {
+          HStack(spacing: 8) {
+          Image(systemName: "parkingsign.circle").foregroundColor(.secondary)
+          Text("暂无连续停放记录，停稳满 1 小时后显示平均电耗与哨兵占比。")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          }
+          }
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          .animation(.easeOut(duration: 0.45), value: days)
+          }
+          private func sectionTitle(_ title: String, icon: String) -> some View {
+          HStack(spacing: 6) {
+          Image(systemName: icon).font(.subheadline.bold()).foregroundColor(PhoneTheme.green)
+          Text(title).font(.headline).foregroundColor(PhoneTheme.ink)
+          Spacer()
+          }
+          }
           }
           struct PhoneStatBig: View {
-              let title: String
-              let value: String
-              let unit: String
-              var body: some View {
-                  VStack(alignment: .leading, spacing: 4) {
-                      Text(title).font(.caption).foregroundColor(.secondary)
-                      HStack(alignment: .firstTextBaseline, spacing: 4) {
-                          Text(value).font(.system(size: 38, weight: .bold, design: .rounded))
-                          Text(unit).font(.subheadline).foregroundColor(.secondary)
-                      }
-                  }
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                  .padding(16)
-                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 18))
-                  .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
-              }
+          let title: String
+          let value: String
+          let unit: String
+          var body: some View {
+          VStack(alignment: .leading, spacing: 4) {
+          Text(title).font(.caption).foregroundColor(.secondary)
+          HStack(alignment: .firstTextBaseline, spacing: 4) {
+          Text(value).font(.system(size: 38, weight: .bold, design: .rounded))
+          Text(unit).font(.subheadline).foregroundColor(.secondary)
+          }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(16)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 18))
+          .overlay(RoundedRectangle(cornerRadius: 18).stroke(PhoneTheme.border, lineWidth: 1))
+          }
           }
           struct PhoneWeekChart: View {
-              let days: [PhoneDayKm]
-              private var total: Int { days.reduce(0) { $0 + $1.km } }
-              private var maxKm: CGFloat { CGFloat(max(1, days.map { $0.km }.max() ?? 1)) }
-              var body: some View {
-                  VStack(alignment: .leading, spacing: 10) {
-                      HStack {
-                          Text("近 7 天里程").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
-                          Spacer()
-                          Text("合计 \(total) km").font(.caption).foregroundColor(.secondary)
-                      }
-                      HStack(alignment: .bottom, spacing: 8) {
-                          ForEach(days) { d in
-                              VStack(spacing: 4) {
-                                  ZStack(alignment: .bottom) {
-                                      Capsule().fill(PhoneTheme.border).frame(height: 56)
-                                      Capsule()
-                                          .fill(PhoneTheme.green.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
-                                          .frame(height: max(4, 56 * CGFloat(d.km) / maxKm))
-                                  }
-                                  Text(weekday(d.date))
-                                      .font(.caption2)
-                                      .foregroundColor(Calendar.current.isDateInToday(d.date) ? PhoneTheme.green : .secondary)
-                              }
-                              .frame(maxWidth: .infinity)
-                          }
-                      }
-                  }
-                  .padding(14)
-                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-              }
-              private func weekday(_ date: Date) -> String {
-                  let names = ["日", "一", "二", "三", "四", "五", "六"]
-                  return names[Calendar.current.component(.weekday, from: date) - 1]
-              }
+          let days: [PhoneDayKm]
+          private var total: Int { days.reduce(0) { $0 + $1.km } }
+          private var maxKm: CGFloat { CGFloat(max(1, days.map { $0.km }.max() ?? 1)) }
+          var body: some View {
+          VStack(alignment: .leading, spacing: 10) {
+          HStack {
+          Text("近 7 天里程").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+          Spacer()
+          Text("合计 \(total) km").font(.caption).foregroundColor(.secondary)
+          }
+          HStack(alignment: .bottom, spacing: 8) {
+          ForEach(days) { d in
+          VStack(spacing: 4) {
+          ZStack(alignment: .bottom) {
+          Capsule().fill(PhoneTheme.border).frame(height: 56)
+          Capsule()
+          .fill(PhoneTheme.green.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
+          .frame(height: max(4, 56 * CGFloat(d.km) / maxKm))
+          }
+          Text(weekday(d.date))
+          .font(.caption2)
+          .foregroundColor(Calendar.current.isDateInToday(d.date) ? PhoneTheme.green : .secondary)
+          }
+          .frame(maxWidth: .infinity)
+          }
+          }
+          }
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
+          private func weekday(_ date: Date) -> String {
+          let names = ["日", "一", "二", "三", "四", "五", "六"]
+          return names[Calendar.current.component(.weekday, from: date) - 1]
+          }
           }
           struct PhoneStatCard: View {
-              let icon: String
-              let title: String
-              let value: String
-              let unit: String
-              var body: some View {
-                  VStack(alignment: .leading, spacing: 10) {
-                      HStack(spacing: 6) {
-                          Image(systemName: icon).foregroundColor(PhoneTheme.green)
-                          Text(title).font(.caption).foregroundColor(.secondary)
-                      }
-                      HStack(alignment: .firstTextBaseline, spacing: 4) {
-                          Text(value).font(.system(size: 24, weight: .semibold))
-                          Text(unit).font(.caption).foregroundColor(.secondary)
-                      }
-                  }
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                  .padding(14)
-                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-              }
+          let icon: String
+          let title: String
+          let value: String
+          let unit: String
+          var body: some View {
+          VStack(alignment: .leading, spacing: 10) {
+          HStack(spacing: 6) {
+          Image(systemName: icon).foregroundColor(PhoneTheme.green)
+          Text(title).font(.caption).foregroundColor(.secondary)
+          }
+          HStack(alignment: .firstTextBaseline, spacing: 4) {
+          Text(value).font(.system(size: 24, weight: .semibold))
+          Text(unit).font(.caption).foregroundColor(.secondary)
+          }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(14)
+          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+          }
           }
           IOS_PHONESTATSVIEW_EOF
           cat > WatchApp/CarModel.swift <<'WATCH_CARMODEL_EOF'
@@ -7846,7 +8013,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.44").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.45").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -7926,165 +8093,164 @@ jobs:
           cat > WatchApp/StatsPage.swift <<'WATCH_STATSPAGE_EOF'
           import SwiftUI
           struct StatsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @Binding var tab: Int
-              var body: some View {
-                  ScrollView(.vertical, showsIndicators: false) {
-                      VStack(spacing: 6) {
-                          PageHeader(title: "行程统计", right: "累计采样",
-                                     actionIcon: "gearshape.fill") { tab = 3 }
-                          StatsContent()
-                      }
-                      .padding(.top, 28)
-                      .padding(.bottom, 16)
-                  }
-              }
+          @ObservedObject var model = CarModel.shared
+          @Binding var tab: Int
+          var body: some View {
+          ScrollView(.vertical, showsIndicators: false) {
+          VStack(spacing: 6) {
+          PageHeader(title: "行程统计", right: "累计采样",
+          actionIcon: "gearshape.fill") { tab = 3 }
+          StatsContent()
+          }
+          .padding(.top, 28)
+          .padding(.bottom, 16)
+          }
+          }
           }
           struct StatsDetailPage: View {
-              var body: some View {
-                  ScrollView {
-                      StatsContent()
-                          .padding(.vertical, 2)
-                  }
-                  .navigationTitle("行程统计")
-              }
+          var body: some View {
+          ScrollView {
+          StatsContent()
+          .padding(.vertical, 2)
+          }
+          .navigationTitle("行程统计")
+          }
           }
           struct StatsContent: View {
-              @ObservedObject var model = CarModel.shared
-              private var st: DriveStats { DriveStats.compute(capacity: model.capacity) }
-              var body: some View {
-                  VStack(spacing: 8) {
-                      VStack(alignment: .leading, spacing: 1) {
-                          HStack(alignment: .firstTextBaseline, spacing: 3) {
-                              Text(mainValue)
-                                  .font(.system(size: 34, weight: .bold)).foregroundColor(.white)
-                              Text(mainUnit).font(.system(size: 12)).foregroundColor(Theme.dim)
-                          }
-                          Text(mainLabel).font(.system(size: 10)).foregroundColor(Theme.dim2)
-                      }
-                      .frame(maxWidth: .infinity, alignment: .leading)
-                      .frame(height: 42)
-                      VStack(alignment: .leading, spacing: 4) {
-                          HStack {
-                              Text("近 7 天里程").font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
-                              Spacer(minLength: 0)
-                              Text("合计 \(st.dailyKm.reduce(0) { $0 + $1.km }) km")
-                                  .font(.system(size: 9)).foregroundColor(Theme.dim2)
-                          }
-                          HStack(alignment: .bottom, spacing: 3) {
-                              ForEach(st.dailyKm) { d in
-                                  VStack(spacing: 2) {
-                                      ZStack(alignment: .bottom) {
-                                          Capsule().fill(Theme.card2).frame(height: 28)
-                                          Capsule()
-                                              .fill(Theme.mint.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
-                                              .frame(height: max(3, 28 * CGFloat(d.km) / maxKm))
-                                      }
-                                      Text(weekday(d.date))
-                                          .font(.system(size: 8))
-                                          .foregroundColor(Calendar.current.isDateInToday(d.date) ? Theme.mint : Theme.dim2)
-                                  }
-                                  .frame(maxWidth: .infinity)
-                              }
-                          }
-                      }
-                      .padding(7)
-                      .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                      if st.parkedDays > 0 {
-                          VStack(alignment: .leading, spacing: 4) {
-                              HStack(spacing: 4) {
-                                  Image(systemName: "parkingsign.circle.fill").font(.system(size: 9))
-                                  Text("已停放 \(String(format: "%.1f", st.parkedDays)) 天")
-                                      .font(.system(size: 10, weight: .semibold))
-                                  Spacer(minLength: 0)
-                                  Text("掉 \(st.parkedSocDrop)% 电量")
-                                      .font(.system(size: 9)).foregroundColor(.orange)
-                              }
-                              HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                  Text(String(format: "%.2f", st.parkedAvgKWhPerDay ?? 0))
-                                      .font(.system(size: 20, weight: .bold)).foregroundColor(.white)
-                                  Text("kWh/天").font(.system(size: 9)).foregroundColor(Theme.dim)
-                                  Spacer(minLength: 0)
-                                  Text("哨兵占 \(String(format: "%.0f", idleShare))%")
-                                      .font(.system(size: 9, weight: .semibold)).foregroundColor(Theme.mint)
-                              }
-                              GeometryReader { geo in
-                                  ZStack(alignment: .leading) {
-                                      Capsule().fill(Theme.card2).frame(height: 5)
-                                      Capsule().fill(Color.orange.opacity(0.9))
-                                          .frame(width: max(2, geo.size.width * CGFloat(idleShare / 100)), height: 5)
-                                  }
-                              }
-                              .frame(height: 5)
-                          }
-                          .padding(7)
-                          .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                      }
-                      sectionLabel("行驶概览")
-                      Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                          GridRow {
-                              StatTile(title: "本月里程", value: "\(st.monthKm)", unit: "km")
-                              StatTile(title: "日均里程", value: "\(st.avgDayKm)", unit: "km")
-                          }
-                      }
-                      sectionLabel("能耗分析")
-                      Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                          GridRow {
-                              StatTile(title: "百公里电耗", value: consumption, unit: "kWh")
-                              StatTile(title: "满电续航", value: fullRangeText, unit: "km")
-                          }
-                      }
-                      sectionLabel("充电与哨兵")
-                      Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                          GridRow {
-                              StatTile(title: "今日充电", value: "\(st.chargeCountToday)", unit: "次")
-                              StatTile(title: "哨兵时长", value: sentryHours, unit: "小时")
-                          }
-                          GridRow {
-                              StatTile(title: "累计里程", value: "\(st.recordedKm)", unit: "km")
-                              StatTile(title: "采样点", value: "\(st.sampleCount)", unit: "个")
-                          }
-                      }
-                      HStack(spacing: 4) {
-                          Image(systemName: model.status?.sentryOn == true ? "shield.fill" : "shield")
-                              .font(.system(size: 10))
-                          Text("哨兵 " + (model.status?.sentryText ?? "--") + " · \(Int(model.capacity))kWh 估算")
-                              .font(.system(size: 10)).lineLimit(1)
-                      }
-                      .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
-                  }
-              }
-              private func sectionLabel(_ title: String) -> some View {
-                  HStack(spacing: 4) {
-                      Rectangle().fill(Theme.mint).frame(width: 2, height: 11)
-                      Text(title).font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
-                      Spacer(minLength: 0)
-                  }
-              }
-              private func weekday(_ date: Date) -> String {
-                  let names = ["日", "一", "二", "三", "四", "五", "六"]
-                  return names[Calendar.current.component(.weekday, from: date) - 1]
-              }
-              private var maxKm: CGFloat {
-                  CGFloat(max(1, st.dailyKm.map { $0.km }.max() ?? 1))
-              }
-              private var mainValue: String { "\(st.todayKm)" }
-              private var mainUnit: String { "km" }
-              private var mainLabel: String { "今日行驶 · 累计采样" }
-              private var fullRangeText: String {
-                  if model.nominalRange > 0 { return "\(Int(model.nominalRange))" }
-                  return st.fullRange.map(String.init) ?? "--"
-              }
-              private var idleShare: Double { min(max(st.parkedSentryShare ?? 0, 0), 100) }
-              private var consumption: String {
-                  guard let v = st.avgConsumption else { return "--" }
-                  return String(format: "%.1f", v)
-              }
-              private var sentryHours: String {
-                  let h = st.sentryOnSeconds / 3600
-                  if h < 0.05 { return "0" }
-                  return String(format: "%.1f", h)
-              }
+          @ObservedObject var model = CarModel.shared
+          private var st: DriveStats { DriveStats.compute(capacity: model.capacity) }
+          var body: some View {
+          VStack(spacing: 8) {
+          VStack(alignment: .leading, spacing: 1) {
+          HStack(alignment: .firstTextBaseline, spacing: 3) {
+          Text(mainValue)
+          .font(.system(size: 34, weight: .bold)).foregroundColor(.white)
+          Text(mainUnit).font(.system(size: 12)).foregroundColor(Theme.dim)
+          }
+          Text(mainLabel).font(.system(size: 10)).foregroundColor(Theme.dim2)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(height: 42)
+          VStack(alignment: .leading, spacing: 4) {
+          HStack {
+          Text("近 7 天里程").font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
+          Spacer(minLength: 0)
+          Text("合计 \(st.dailyKm.reduce(0) { $0 + $1.km }) km")
+          .font(.system(size: 9)).foregroundColor(Theme.dim2)
+          }
+          HStack(alignment: .bottom, spacing: 3) {
+          ForEach(st.dailyKm) { d in
+          VStack(spacing: 2) {
+          ZStack(alignment: .bottom) {
+          Capsule().fill(Theme.card2).frame(height: 28)
+          Capsule()
+          .fill(Theme.mint.opacity(Calendar.current.isDateInToday(d.date) ? 1 : 0.55))
+          .frame(height: max(3, 28 * CGFloat(d.km) / maxKm))
+          }
+          Text(weekday(d.date))
+          .font(.system(size: 8))
+          .foregroundColor(Calendar.current.isDateInToday(d.date) ? Theme.mint : Theme.dim2)
+          }
+          .frame(maxWidth: .infinity)
+          }
+          }
+          }
+          .padding(7)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          if st.parkedDays > 0 {
+          VStack(alignment: .leading, spacing: 4) {
+          HStack(spacing: 4) {
+          Image(systemName: "parkingsign.circle.fill").font(.system(size: 9))
+          Text("已停放 \(String(format: "%.1f", st.parkedDays)) 天")
+          .font(.system(size: 10, weight: .semibold))
+          Spacer(minLength: 0)
+          Text("掉 \(st.parkedSocDrop)% 电量")
+          .font(.system(size: 9)).foregroundColor(.orange)
+          }
+          HStack(alignment: .firstTextBaseline, spacing: 3) {
+          Text(String(format: "%.2f", st.parkedAvgKWhPerDay ?? 0))
+          .font(.system(size: 20, weight: .bold)).foregroundColor(.white)
+          Text("kWh/天").font(.system(size: 9)).foregroundColor(Theme.dim)
+          Spacer(minLength: 0)
+          Text("哨兵占 \(String(format: "%.0f", idleShare))%")
+          .font(.system(size: 9, weight: .semibold)).foregroundColor(Theme.mint)
+          }
+          GeometryReader { geo in
+          ZStack(alignment: .leading) {
+          Capsule().fill(Theme.card2).frame(height: 5)
+          Capsule().fill(Color.orange.opacity(0.9))
+          .frame(width: max(2, geo.size.width * CGFloat(idleShare / 100)), height: 5)
+          }
+          }
+          .frame(height: 5)
+          }
+          .padding(7)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          }
+          sectionLabel("行驶概览")
+          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+          GridRow {
+          StatTile(title: "本月里程", value: "\(st.monthKm)", unit: "km")
+          StatTile(title: "日均里程", value: "\(st.avgDayKm)", unit: "km")
+          }
+          }
+          sectionLabel("能耗分析")
+          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+          GridRow {
+          StatTile(title: "百公里电耗", value: consumption, unit: "kWh")
+          StatTile(title: "满电续航", value: fullRangeText, unit: "km")
+          }
+          }
+          sectionLabel("充电与哨兵")
+          Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+          GridRow {
+          StatTile(title: "今日充电", value: "\(st.chargeCountToday)", unit: "次")
+          StatTile(title: "哨兵时长", value: sentryHours, unit: "小时")
+          }
+          GridRow {
+          StatTile(title: "累计里程", value: "\(st.recordedKm)", unit: "km")
+          StatTile(title: "采样点", value: "\(st.sampleCount)", unit: "个")
+          }
+          }
+          HStack(spacing: 4) {
+          Image(systemName: model.status?.sentryOn == true ? "shield.fill" : "shield")
+          .font(.system(size: 10))
+          Text("哨兵 " + (model.status?.sentryText ?? "--") + " · \(Int(model.capacity))kWh 估算")
+          .font(.system(size: 10)).lineLimit(1)
+          }
+          .foregroundColor(model.status?.sentryOn == true ? Theme.mint : Theme.dim2)
+          }
+          }
+          private func sectionLabel(_ title: String) -> some View {
+          HStack(spacing: 4) {
+          Rectangle().fill(Theme.mint).frame(width: 2, height: 11)
+          Text(title).font(.system(size: 10, weight: .semibold)).foregroundColor(Theme.mint)
+          Spacer(minLength: 0)
+          }
+          }
+          private func weekday(_ date: Date) -> String {
+          let names = ["日", "一", "二", "三", "四", "五", "六"]
+          return names[Calendar.current.component(.weekday, from: date) - 1]
+          }
+          private var maxKm: CGFloat {
+          CGFloat(max(1, st.dailyKm.map { $0.km }.max() ?? 1))
+          }
+          private var mainValue: String { "\(st.todayKm)" }
+          private var mainUnit: String { "km" }
+          private var mainLabel: String { "今日行驶 · 累计采样" }
+          private var fullRangeText: String {
+          st.fullRange.map(String.init) ?? "505"
+          }
+          private var idleShare: Double { min(max(st.parkedSentryShare ?? 0, 0), 100) }
+          private var consumption: String {
+          guard let v = st.avgConsumption else { return "--" }
+          return String(format: "%.1f", v)
+          }
+          private var sentryHours: String {
+          let h = st.sentryOnSeconds / 3600
+          if h < 0.05 { return "0" }
+          return String(format: "%.1f", h)
+          }
           }
           WATCH_STATSPAGE_EOF
           cat > WatchApp/StatsStore.swift <<'WATCH_STATSSTORE_EOF'
@@ -8915,12 +9081,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.44.ipa Payload
-          ls -lh M03Watch-v3.4.44.ipa
+          zip -q -r M03Watch-v3.4.45.ipa Payload
+          ls -lh M03Watch-v3.4.45.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.44-IPA
-          path: M03Watch-v3.4.44.ipa
+          name: M03Watch-v3.4.45-IPA
+          path: M03Watch-v3.4.45.ipa
           retention-days: 30
