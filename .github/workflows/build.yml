@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.46"
-              CURRENT_PROJECT_VERSION: "86"
+              MARKETING_VERSION: "3.4.47"
+              CURRENT_PROJECT_VERSION: "87"
           targets:
             M03Watch:
               type: application
@@ -747,11 +747,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.46</string>
+            <string>3.4.47</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>86</string>
+            <string>87</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -777,9 +777,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.46</string>
+            <string>3.4.47</string>
             <key>CFBundleVersion</key>
-            <string>86</string>
+            <string>87</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -2435,7 +2435,6 @@ jobs:
           @State private var appeared = false
           @State private var home3DReady = false
           @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
-          @AppStorage("m03_home_3d") private var home3DMode = true
           @ObservedObject private var carLock = Car3DLockState.shared
           @State private var chargePhase: CGFloat = 0
           @State private var forecastPulse = false
@@ -2489,7 +2488,6 @@ jobs:
           }
           .padding(.horizontal, 16).padding(.top, 12)
           ZStack(alignment: .bottom) {
-          if home3DMode {
           Car3DView(
           carColor: CarSkins.paintColor(for: skin.skinId),
           livery: CarModels.isLivery(skin.skinId),
@@ -2501,16 +2499,10 @@ jobs:
           night: true,
           locked: carLock.locked
           )
+          .offset(y: -8)
           if !home3DReady, let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit()
           .frame(width: 282, height: 120)
-          .shadow(color: Color.black.opacity(0.45), radius: 12, y: 8)
-          .allowsHitTesting(false)
-          }
-          } else if let ui = PhoneCarAssets.image(for: skin.skinId) {
-          Image(uiImage: ui).resizable().scaledToFit()
-          .frame(width: 282, height: 120)
-          .blur(radius: 0.3)
           .shadow(color: Color.black.opacity(0.45), radius: 12, y: 8)
           .allowsHitTesting(false)
           }
@@ -2539,37 +2531,6 @@ jobs:
           }
           }
           .frame(height: 150)
-          .overlay(alignment: .topTrailing) {
-          HStack(spacing: 6) {
-          Button { home3DMode.toggle() } label: {
-          Text(home3DMode ? "精修车图" : "3D 车模")
-          .font(.system(size: 10, weight: .semibold))
-          .foregroundColor(.white.opacity(0.82))
-          .padding(.horizontal, 8).padding(.vertical, 5)
-          .background(Color.white.opacity(0.13), in: Capsule())
-          .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.6))
-          }
-          .buttonStyle(.plain)
-          if home3DMode {
-          Button { carLock.toggle() } label: {
-          HStack(spacing: 4) {
-          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
-          .font(.system(size: 10, weight: .semibold))
-          Text(carLock.locked ? "已锁定" : "锁定视角")
-          .font(.system(size: 10, weight: .semibold))
-          }
-          .foregroundColor(.white.opacity(carLock.locked ? 1.0 : 0.82))
-          .padding(.horizontal, 8).padding(.vertical, 5)
-          .background(Color.white.opacity(carLock.locked ? 0.24 : 0.13),
-          in: Capsule())
-          .overlay(Capsule()
-          .stroke(Color.white.opacity(0.24), lineWidth: 0.6))
-          }
-          .buttonStyle(.plain)
-          }
-          }
-          .padding(.top, 4).padding(.trailing, 12)
-          }
           .animation(.easeInOut(duration: 0.2), value: homeTireTip)
           VStack(spacing: 0) {
           HStack(spacing: 0) {
@@ -4093,6 +4054,7 @@ jobs:
           @State private var chargeLimit = 100
           @AppStorage("m03_stats_period") private var statsPeriod = PhoneStatsPeriod.d7.rawValue
           @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
+          @ObservedObject private var carLock = Car3DLockState.shared
           @ObservedObject private var carModel = PhoneCarModel.shared
           var body: some View {
           NavigationStack {
@@ -4227,10 +4189,11 @@ jobs:
           Text(t.rawValue).tag(t.rawValue)
           }
           }
+          Toggle("锁定车模视角", isOn: $carLock.locked)
           } header: {
           Text("首页展台")
           } footer: {
-          Text("仅切换首页车模背景主题（星空夜景、圣诞主题、极光夜色、暮色流光），其余模块保持纯白。")
+          Text("切换首页车模背景主题（星空夜景、圣诞主题、极光夜色、暮色流光）；开启「锁定车模视角」后不可拖拽旋转或缩放，首页与 3D 车模、皮肤页同步生效。")
           }
           }
           private var sentrySection: some View {
@@ -4487,7 +4450,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.46").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.47").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -8118,7 +8081,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.46").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.47").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -9186,12 +9149,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.46.ipa Payload
-          ls -lh M03Watch-v3.4.46.ipa
+          zip -q -r M03Watch-v3.4.47.ipa Payload
+          ls -lh M03Watch-v3.4.47.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.46-IPA
-          path: M03Watch-v3.4.46.ipa
+          name: M03Watch-v3.4.47-IPA
+          path: M03Watch-v3.4.47.ipa
           retention-days: 30
