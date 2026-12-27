@@ -2972,7 +2972,7 @@ jobs:
           .init(color: Color(red: 0.28, green: 0.40, blue: 0.62).opacity(0.35), location: 0.0),
           .init(color: Color.clear, location: 1.0)
           ]),
-          center: UnitPoint(x: 0.78, y: 0.24), radius: 0.55
+          center: UnitPoint(x: 0.78, y: 0.24), startRadius: 0, endRadius: 180
           )
           ForEach(0..<Self.stars.count, id: \.self) { i in
           let st = Self.stars[i]
