@@ -9106,7 +9106,12 @@ jobs:
           find . -type f -not -path './.git/*' -not -path './.github/*' | sort
 
       - name: Install xcodegen
-        run: brew install xcodegen
+        run: |
+          if command -v xcodegen >/dev/null 2>&1; then exit 0; fi
+          curl -fsSL --max-time 180 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -oq /tmp/xcodegen.zip -d /tmp/xcodegen_pkg
+          sudo install -m 755 /tmp/xcodegen_pkg/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: Generate Xcode project
         run: xcodegen generate
