@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.31"
-              CURRENT_PROJECT_VERSION: "71"
+              MARKETING_VERSION: "3.4.32"
+              CURRENT_PROJECT_VERSION: "72"
           targets:
             M03Watch:
               type: application
@@ -786,11 +786,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.31</string>
+            <string>3.4.32</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>71</string>
+            <string>72</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -816,9 +816,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.31</string>
+            <string>3.4.32</string>
             <key>CFBundleVersion</key>
-            <string>71</string>
+            <string>72</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1474,6 +1474,23 @@ jobs:
                   }
               }
 
+              /// 车控成功回执后本地即时更新门锁/车窗状态并持久化，避免车况缺字段时反复发同一指令
+              func applyControlResult(_ cmd: String) {
+                  let door: Bool? = cmd == "lock" ? true : (cmd == "unlock" ? false : nil)
+                  let window: Bool? = cmd == "windowClose" ? true : (cmd == "windowOpen" ? false : nil)
+                  if door == nil && window == nil { return }
+                  var d = UserDefaults.standard.dictionary(forKey: "m03_control_state") ?? [:]
+                  if let door = door { d["doorLocked"] = door }
+                  if let window = window { d["windowsClosed"] = window }
+                  UserDefaults.standard.set(d, forKey: "m03_control_state")
+                  if var st = status {
+                      if let door = door { st.doorLocked = door }
+                      if let window = window { st.windowsClosed = window }
+                      status = st
+                      saveCache(st)
+                  }
+              }
+
               func startLoop() {
                   refresh()
                   timer?.cancel()
@@ -1607,12 +1624,15 @@ jobs:
                   let doorKeys = ["frontLeftDoorStatus", "frontRightDoorStatus", "rearLeftDoorStatus", "rearRightDoorStatus"]
                   let dv = doorKeys.compactMap { pInt(door[$0]) }
                   if !dv.isEmpty { s.doorsClosed = !dv.contains { $0 != 0 } }
+                  let controlCache = UserDefaults.standard.dictionary(forKey: "m03_control_state") ?? [:]
                   let win = (raw["window"] as? [String: Any]) ?? (summary["window"] as? [String: Any]) ?? [:]
                   let winKeys = ["frontLeftWindowStatus", "frontRightWindowStatus", "rearLeftWindowStatus", "rearRightWindowStatus"]
                   let wv = winKeys.compactMap { pInt(win[$0]) }
                   if !wv.isEmpty { s.windowsClosed = !wv.contains { $0 != 0 } }
+                  else if let v = controlCache["windowsClosed"] as? Bool { s.windowsClosed = v }
                   let lock = (raw["lock"] as? [String: Any]) ?? (summary["lock"] as? [String: Any]) ?? [:]
                   if let v = pInt(lock["doorLockStatus"]) { s.doorLocked = (v == 0) }
+                  else if let v = controlCache["doorLocked"] as? Bool { s.doorLocked = v }
                   s.chargeLimit = pInt(charge["chargeLimitPercent"])
                   if let v = pInt(charge["chargeScheduled"]) { s.chargeScheduled = (v != 0) }
                   if let h = pInt(charge["chargeScheduleBeginHour"]),
@@ -2137,6 +2157,8 @@ jobs:
                               ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
                               : msg
                           self.flash(finalMsg, ok: ok)
+                          // 只有车辆明确确认成功，才更新门锁/车窗状态；失败保持原状态，不假报
+                          if ok { PhoneCarModel.shared.applyControlResult(cmd) }
                           // 无论成功失败都刷新一次车况，让状态尽快回到真实值
                           PhoneCarModel.shared.refresh()
                       }
@@ -2448,6 +2470,8 @@ jobs:
               @State private var forecastPulse = false   // 预测卡呼吸动画触发
               @State private var home3DReady = false
               @State private var homeTireTip: String? = nil
+              @State private var refreshToast: String? = nil
+              @State private var refreshWork: DispatchWorkItem? = nil
               private let chargeTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
 
               private var accent: Color {
@@ -2760,6 +2784,18 @@ jobs:
                           .padding(.bottom, 24)
                       }
                       .background(PhoneTheme.bg)
+                      .overlay(alignment: .top) {
+                          if let msg = refreshToast {
+                              Text(msg)
+                                  .font(.caption.weight(.semibold))
+                                  .foregroundColor(.white)
+                                  .padding(.horizontal, 16).padding(.vertical, 8)
+                                  .background(PhoneTheme.ink.opacity(0.88), in: Capsule())
+                                  .padding(.top, 10)
+                                  .transition(.opacity.combined(with: .move(edge: .top)))
+                          }
+                      }
+                      .animation(.easeInOut(duration: 0.2), value: refreshToast)
                       .navigationTitle("M03")
                       .navigationBarTitleDisplayMode(.inline)
                       .onAppear { withAnimation(.easeOut(duration: 0.45)) { appeared = true } }
@@ -2775,7 +2811,16 @@ jobs:
                               }
                           }
                           ToolbarItem(placement: .topBarTrailing) {
-                              Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                              Button {
+                                  model.refresh()
+                                  refreshWork?.cancel()
+                                  withAnimation(.easeInOut(duration: 0.2)) { refreshToast = "车况已刷新" }
+                                  let w = DispatchWorkItem {
+                                      withAnimation(.easeInOut(duration: 0.2)) { self.refreshToast = nil }
+                                  }
+                                  refreshWork = w
+                                  DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: w)
+                              } label: { Image(systemName: "arrow.clockwise") }
                           }
                       }
                   }
@@ -2894,7 +2939,7 @@ jobs:
 
               private var windowValue: String {
                   guard let v = model.status?.windowsClosed else { return "—" }
-                  return v ? "已关闭" : "有窗未开"
+                  return v ? "已关闭" : "有窗未关"
               }
 
               // 后备箱状态：车况暂无独立字段，显示操作提示而非假状态
@@ -3369,9 +3414,11 @@ jobs:
               static let shared = PhoneReminderStore()
 
               @Published var active: [PhoneReminder] = []
+              @Published var history: [PhoneReminder] = []
               @Published var notificationsEnabled = false
 
               private let cacheKey = "m03_active_reminders"
+              private let historyKey = "m03_reminder_history"
               private let snoozeKey = "m03_reminder_snooze_until"
               private var notified: Set<String> = []
 
@@ -3485,10 +3532,13 @@ jobs:
 
                   let ids = Set(resolved.map { $0.id })
                   // 静默期内仍更新数据，但不发新通知；到期后自动恢复
+                  // 每次提醒首次出现都记入全量历史（静默期只影响通知，不影响留档）
+                  for r in resolved where !notified.contains(r.id) {
+                      recordHistory(r)
+                  }
                   if !isSnoozed {
                       for r in resolved where !notified.contains(r.id) {
                           notify(r)
-                          notified.insert(r.id)
                       }
                   }
                   notified = notified.intersection(ids)
@@ -3504,6 +3554,19 @@ jobs:
                   active.removeAll()
                   notified.removeAll()
                   save()
+              }
+
+              private func recordHistory(_ r: PhoneReminder) {
+                  history.insert(r, at: 0)
+                  history = Array(history.prefix(200))
+                  if let data = try? JSONEncoder().encode(history) {
+                      UserDefaults.standard.set(data, forKey: historyKey)
+                  }
+              }
+
+              func clearHistory() {
+                  history.removeAll()
+                  UserDefaults.standard.removeObject(forKey: historyKey)
               }
 
               private func notify(_ r: PhoneReminder) {
@@ -3530,14 +3593,18 @@ jobs:
                         let list = try? JSONDecoder().decode([PhoneReminder].self, from: data) else { return }
                   active = list
                   notified = Set(list.map { $0.id })
+                  if let hdata = UserDefaults.standard.data(forKey: historyKey),
+                     let hlist = try? JSONDecoder().decode([PhoneReminder].self, from: hdata) {
+                      history = hlist
+                  }
               }
           }
 
-          /// 智能提醒列表：主页入口进入，可查看全部当前建议并单独忽略。
+          /// 智能提醒列表：当前提醒 + 全量历史记录，点开即可查看全部触发时间与详情。
           struct PhoneRemindersView: View {
               @ObservedObject private var store = PhoneReminderStore.shared
-
               @ObservedObject private var model = PhoneCarModel.shared
+              @State private var tab = 0
 
               private var forecast: ChargeForecast? {
                   let car = PhoneLink.shared.carModel
@@ -3548,7 +3615,17 @@ jobs:
               private var modelRange: Int { model.status?.rangeKm ?? 480 }
 
               var body: some View {
+                  let history = store.history
                   List {
+                      Section {
+                          Picker("", selection: $tab) {
+                              Text("当前提醒（\(store.active.count)）").tag(0)
+                              Text("历史记录（\(history.count)）").tag(1)
+                          }
+                          .pickerStyle(.segmented)
+                          .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                      }
+
                       // 智能续航预测卡并入智能提醒，避免首页卡片重复
                       if let fc = forecast {
                           Section {
@@ -3580,59 +3657,92 @@ jobs:
                           } header: { Text("续航预测") }
                       }
 
-                      if !store.notificationsEnabled {
-                          Section {
-                              Button("开启通知提醒") { store.requestNotifications() }
-                          } footer: {
-                              Text("开启后，车辆出现低电量、门窗未关、胎压偏低等情况时会收到提醒。相同问题只提醒一次。")
+                      if tab == 0 {
+                          if !store.notificationsEnabled {
+                              Section {
+                                  Button("开启通知提醒") { store.requestNotifications() }
+                              } footer: {
+                                  Text("开启后，车辆出现低电量、门窗未关、胎压偏低等情况时会收到提醒。相同问题只提醒一次。")
+                              }
                           }
-                      }
 
-                      Section {
+                          Section {
+                              if !store.active.isEmpty {
+                                  Button {
+                                      store.markReadSnoozeDay()
+                                  } label: {
+                                      HStack {
+                                          Image(systemName: store.isSnoozed ? "checkmark.circle.fill" : "checkmark.circle")
+                                          Text(store.isSnoozed ? "已静默 · 明日再提醒" : "已读 · 今日不再提醒")
+                                      }
+                                      .frame(maxWidth: .infinity)
+                                  }
+                                  .buttonStyle(.borderedProminent)
+                                  .tint(store.isSnoozed ? Color.gray : PhoneTheme.green)
+                                  .disabled(store.isSnoozed)
+                              }
+
+                              if store.active.isEmpty {
+                                  Text("当前没有需要处理的提醒，车况良好。")
+                                      .foregroundColor(.secondary)
+                              } else {
+                                  ForEach(store.active) { r in
+                                      HStack(alignment: .top, spacing: 10) {
+                                          Image(systemName: r.icon)
+                                              .foregroundColor(toneColor(r.tone))
+                                              .frame(width: 24)
+                                          VStack(alignment: .leading, spacing: 3) {
+                                              Text(r.title).font(.subheadline.bold())
+                                              Text(phoneFullDateTime(r.createdAt))
+                                                  .font(.caption2).foregroundColor(.secondary).monospacedDigit()
+                                              Text(r.detail).font(.caption).foregroundColor(.secondary)
+                                          }
+                                          Spacer(minLength: 0)
+                                      }
+                                      .swipeActions(edge: .trailing) {
+                                          Button(role: .destructive) { store.dismiss(r.id) } label: {
+                                              Label("忽略", systemImage: "checkmark")
+                                          }
+                                      }
+                                  }
+                              }
+                          } header: {
+                              Text("当前提醒")
+                          }
+
                           if !store.active.isEmpty {
-                              Button {
-                                  store.markReadSnoozeDay()
-                              } label: {
-                                  HStack {
-                                      Image(systemName: store.isSnoozed ? "checkmark.circle.fill" : "checkmark.circle")
-                                      Text(store.isSnoozed ? "已静默 · 明日再提醒" : "已读 · 今日不再提醒")
-                                  }
-                                  .frame(maxWidth: .infinity)
-                              }
-                              .buttonStyle(.borderedProminent)
-                              .tint(store.isSnoozed ? Color.gray : PhoneTheme.green)
-                              .disabled(store.isSnoozed)
-                          }
-
-                          if store.active.isEmpty {
-                              Text("当前没有需要处理的提醒，车况良好。")
-                                  .foregroundColor(.secondary)
-                          } else {
-                              ForEach(store.active) { r in
-                                  HStack(alignment: .top, spacing: 10) {
-                                      Image(systemName: r.icon)
-                                          .foregroundColor(toneColor(r.tone))
-                                          .frame(width: 24)
-                                      VStack(alignment: .leading, spacing: 3) {
-                                          Text(r.title).font(.subheadline.bold())
-                                          Text(r.detail).font(.caption).foregroundColor(.secondary)
-                                      }
-                                      Spacer(minLength: 0)
-                                  }
-                                  .swipeActions(edge: .trailing) {
-                                      Button(role: .destructive) { store.dismiss(r.id) } label: {
-                                          Label("忽略", systemImage: "checkmark")
-                                      }
-                                  }
+                              Section {
+                                  Button("清空全部") { store.clearAll() }
                               }
                           }
-                      } header: {
-                          Text("当前提醒")
-                      }
-
-                      if !store.active.isEmpty {
+                      } else {
                           Section {
-                              Button("清空全部") { store.clearAll() }
+                              if history.isEmpty {
+                                  Text("暂无历史提醒记录。").foregroundColor(.secondary)
+                              } else {
+                                  ForEach(history) { r in
+                                      HStack(alignment: .top, spacing: 10) {
+                                          Image(systemName: r.icon)
+                                              .foregroundColor(toneColor(r.tone))
+                                              .frame(width: 24)
+                                          VStack(alignment: .leading, spacing: 3) {
+                                              Text(r.title).font(.subheadline.bold())
+                                              Text(phoneFullDateTime(r.createdAt))
+                                                  .font(.caption2).foregroundColor(.secondary).monospacedDigit()
+                                              Text(r.detail).font(.caption).foregroundColor(.secondary)
+                                          }
+                                          Spacer(minLength: 0)
+                                      }
+                                  }
+                              }
+                          } header: {
+                              Text("全量历史记录（\(history.count) 条，按触发时间倒序）")
+                          }
+
+                          if !history.isEmpty {
+                              Section {
+                                  Button("清空历史记录") { store.clearHistory() }
+                              }
                           }
                       }
                   }
@@ -3780,7 +3890,7 @@ jobs:
                                        icon: icon, title: title, detail: detail,
                                        createdAt: now, level: level)
                   events.insert(ev, at: 0)
-                  events = Array(events.prefix(30))
+                  events = Array(events.prefix(200))
                   save()
                   strongNotify(ev)
 
@@ -3843,6 +3953,18 @@ jobs:
               }
           }
 
+          /// 触发时间：年月日时分秒（本地时区，固定 24 小时制）
+          private let phoneFullDateFormatter: DateFormatter = {
+              let f = DateFormatter()
+              f.locale = Locale(identifier: "zh_CN")
+              f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+              return f
+          }()
+
+          func phoneFullDateTime(_ date: Date) -> String {
+              phoneFullDateFormatter.string(from: date)
+          }
+
           /// 安全预警列表：查看推断出的疑似事件 + 引导去官方 App 看影像
           struct PhoneSafetyAlertsView: View {
               @ObservedObject private var monitor = PhoneSentryMonitor.shared
@@ -3870,8 +3992,11 @@ jobs:
                                           .frame(width: 24)
                                       VStack(alignment: .leading, spacing: 3) {
                                           Text(ev.title).font(.subheadline.bold())
+                                          Text(phoneFullDateTime(ev.createdAt))
+                                              .font(.caption2.weight(.semibold))
+                                              .foregroundColor(ev.level == "critical" ? .red : .orange)
+                                              .monospacedDigit()
                                           Text(ev.detail).font(.caption).foregroundColor(.secondary)
-                                          Text(ev.createdAt, style: .relative).font(.caption2).foregroundColor(.secondary.opacity(0.6))
                                       }
                                   }
                                   .swipeActions(edge: .trailing) {
@@ -3882,7 +4007,7 @@ jobs:
                               }
                           }
                       } header: {
-                          Text("安全预警")
+                          Text("全部历史记录（\(events.count) 条，按触发时间倒序）")
                       }
 
                       if !monitor.events.isEmpty {
@@ -3907,7 +4032,6 @@ jobs:
               @State private var testResult = ""
               @State private var controlCheckResult = ""
               @State private var carModelId = CarModels.default.id
-              @State private var skinId = CarSkins.defaultId
               @State private var controlToken = "m03watch"
 
               @State private var sentryEnabled = false
@@ -3931,7 +4055,6 @@ jobs:
                           sentrySection
                           chargeSection
                           modelSection
-                          skinSection
                           moreSection
                       }
                       .navigationTitle("设置")
@@ -3939,17 +4062,14 @@ jobs:
                           if urlText.isEmpty { urlText = link.savedURL }
                           controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
                           carModelId = link.carModel.id
-                          skinId = link.skinId
                           if let limit = carModel.status?.chargeLimit { chargeLimit = limit }
                           // 先恢复本机已选哨兵设置，切页/重启都不会再丢；再向服务端核对
                           restoreSentryLocally()
                           Task { await loadSentrySchedule() }
                           if !cleaned.isEmpty {
-                              Task {
-                                  if let found = await PhoneControl.shared.autoDetectToken(), found != controlToken {
-                                      controlToken = found
-                                  }
-                              }
+                              // 每次进入设置页自动测试车况地址与车控自检，直接显示结果
+                              Task { await testConnection() }
+                              Task { await checkControlStatus() }
                           }
                       }
                       .onDisappear { cacheSentryLocally() }
@@ -3969,10 +4089,6 @@ jobs:
                       }
                       .onChange(of: carModelId) { _, newValue in
                           link.carModel = CarModels.find(newValue) ?? CarModels.default
-                          link.syncToWatch()
-                      }
-                      .onChange(of: skinId) { _, newValue in
-                          link.skinId = newValue
                           link.syncToWatch()
                       }
                   }
@@ -4128,34 +4244,6 @@ jobs:
                       }
                   } header: {
                       Text("车型")
-                  }
-
-              }
-
-              private var skinSection: some View {
-                  Section {
-                      NavigationLink {
-                          PhoneSkinGalleryView()
-                      } label: {
-                          HStack(spacing: 12) {
-                              if let ui = PhoneCarAssets.image(for: skinId) {
-                                  Image(uiImage: ui).resizable().scaledToFit().frame(width: 70, height: 40)
-                              } else {
-                                  Image(systemName: "car.fill").font(.system(size: 32)).foregroundColor(.accentColor)
-                              }
-                              VStack(alignment: .leading, spacing: 2) {
-                                  Text("车机皮肤").foregroundColor(.primary)
-                                  Text(CarSkins.find(skinId).name).font(.caption).foregroundColor(.secondary)
-                              }
-                              Spacer()
-                              Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-                          }
-                          .padding(.vertical, 4)
-                      }
-                  } header: {
-                      Text("车机皮肤")
-                  } footer: {
-                      Text("进页面看 3D 大车模，点选皮肤实时换车漆。")
                   }
 
               }
@@ -4349,7 +4437,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.31").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.32").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -4362,91 +4450,191 @@ jobs:
           import SwiftUI
           import UIKit
 
-          /// 朋友圈分享海报：深色渐变 + 3D 车图 + 关键数据，原创版式
+          /// 朋友圈长图海报：多类数据自由组合 + 多类海报主题与车漆皮肤 + 右下角公众号
           struct PhoneSharePosterView: View {
               @ObservedObject private var model = PhoneCarModel.shared
-              @ObservedObject private var skin = SkinStorePhone.shared
+              @ObservedObject private var reminders = PhoneReminderStore.shared
+              @ObservedObject private var sentry = PhoneSentryMonitor.shared
               @State private var posterImage: UIImage?
               @State private var showingShare = false
               @State private var savedMessage = ""
+              @State private var themeIdx = 0
+              @State private var carSkinId = SkinStorePhone.shared.skinId
+              @State private var picked: Set<String> = Set(PhoneShareSection.all.map { $0.id })
 
+              private var theme: PosterTheme { posterThemes[min(max(themeIdx, 0), posterThemes.count - 1)] }
               private var accent: Color {
-                  let c = skin.accent
+                  let c = CarSkins.find(carSkinId).accent
                   return Color(red: c.0, green: c.1, blue: c.2)
               }
-
-              private var capacity: Double {
-                  PhoneLink.shared.carModel.capacity
-              }
-              private var nominalRange: Double {
-                  Double(PhoneLink.shared.carModel.nominalRange)
-              }
+              private var capacity: Double { PhoneLink.shared.carModel.capacity }
+              private var nominalRange: Double { Double(PhoneLink.shared.carModel.nominalRange) }
               private var stats: PhoneDriveStats {
                   PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange)
+              }
+              private var costPer100: Double? {
+                  PhoneChargeOrderStore.costPer100km(
+                      recordedKm: stats.monthKm > 0 ? stats.monthKm : stats.weekKm,
+                      capacity: capacity)
+              }
+              private var avgPrice: Double? {
+                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity)
+              }
+              private var forecast: ChargeForecast? {
+                  PhoneChargeForecast.estimate(status: model.status, stats: stats,
+                                               capacity: capacity, nominalRange: nominalRange)
               }
 
               var body: some View {
                   NavigationStack {
-                      VStack(spacing: 16) {
-                          if let img = posterImage {
-                              Image(uiImage: img)
-                                  .resizable().scaledToFit()
-                                  .clipShape(RoundedRectangle(cornerRadius: 18))
-                                  .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                      ScrollView {
+                          VStack(spacing: 14) {
+                              themePicker
+                              carSkinPicker
+                              sectionPicker
 
-                              HStack(spacing: 12) {
-                                  Button {
-                                      showingShare = true
-                                  } label: {
-                                      Label("分享", systemImage: "square.and.arrow.up")
-                                          .frame(maxWidth: .infinity).frame(height: 44)
-                                  }
-                                  .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
+                              Button {
+                                  posterImage = makePoster()
+                                  savedMessage = ""
+                                  showingShare = posterImage != nil
+                              } label: {
+                                  Label("生成长图", systemImage: "wand.and.stars")
+                                      .frame(maxWidth: .infinity).frame(height: 46)
+                              }
+                              .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
 
-                                  Button {
-                                      if let img = posterImage {
+                              if let img = posterImage {
+                                  Image(uiImage: img)
+                                      .resizable().scaledToFit()
+                                      .clipShape(RoundedRectangle(cornerRadius: 16))
+                                      .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+
+                                  HStack(spacing: 12) {
+                                      Button {
+                                          showingShare = true
+                                      } label: {
+                                          Label("分享", systemImage: "square.and.arrow.up")
+                                              .frame(maxWidth: .infinity).frame(height: 44)
+                                      }
+                                      .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
+
+                                      Button {
                                           UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
                                           savedMessage = "已存到相册"
+                                      } label: {
+                                          Label("存相册", systemImage: "photo")
+                                              .frame(maxWidth: .infinity).frame(height: 44)
                                       }
-                                  } label: {
-                                      Label("存相册", systemImage: "photo")
-                                          .frame(maxWidth: .infinity).frame(height: 44)
+                                      .buttonStyle(.bordered)
                                   }
-                                  .buttonStyle(.bordered)
+                                  if !savedMessage.isEmpty {
+                                      Text(savedMessage).font(.caption).foregroundColor(.secondary)
+                                  }
                               }
-                              if !savedMessage.isEmpty {
-                                  Text(savedMessage).font(.caption).foregroundColor(.secondary)
-                              }
-                          } else {
-                              Spacer()
-                              Image(systemName: "photo.on.rectangle.angled")
-                                  .font(.system(size: 54)).foregroundColor(PhoneTheme.green)
-                              Text("生成一张车况海报").font(.title3.bold())
-                              Text("包含电量、续航、本周里程与用车成本，保存后可直接发朋友圈。")
-                                  .font(.subheadline).foregroundColor(.secondary)
-                                  .multilineTextAlignment(.center)
-                              Spacer()
                           }
-
-                          Button {
-                              posterImage = makePoster()
-                              showingShare = posterImage != nil
-                          } label: {
-                              Label("生成海报", systemImage: "wand.and.stars")
-                                  .frame(maxWidth: .infinity).frame(height: 46)
-                          }
-                          .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
+                          .padding()
                       }
-                      .padding()
                       .background(PhoneTheme.bg)
-                      .navigationTitle("车况海报")
+                      .navigationTitle("长图导出")
                       .navigationBarTitleDisplayMode(.inline)
                       .sheet(isPresented: $showingShare) {
-                          if let img = posterImage {
-                              ShareSheet(items: [img])
+                          if let img = posterImage { ShareSheet(items: [img]) }
+                      }
+                  }
+              }
+
+              private var themePicker: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      Text("海报风格").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                      ScrollView(.horizontal, showsIndicators: false) {
+                          HStack(spacing: 8) {
+                              ForEach(Array(posterThemes.enumerated()), id: \.offset) { idx, t in
+                                  Button {
+                                      withAnimation(.easeInOut(duration: 0.2)) { themeIdx = idx }
+                                  } label: {
+                                      Text(t.name).font(.subheadline.weight(.semibold))
+                                          .padding(.horizontal, 14).padding(.vertical, 7)
+                                          .foregroundColor(themeIdx == idx ? .white : PhoneTheme.ink.opacity(0.75))
+                                          .background(themeIdx == idx ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+                                          .overlay(Capsule().stroke(themeIdx == idx ? Color.clear : PhoneTheme.border, lineWidth: 1))
+                                  }
+                                  .buttonStyle(.plain)
+                              }
                           }
                       }
                   }
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(14)
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+
+              private var carSkinPicker: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      Text("车漆皮肤").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                      ScrollView(.horizontal, showsIndicators: false) {
+                          HStack(spacing: 8) {
+                              ForEach(CarSkins.all) { s in
+                                  Button {
+                                      carSkinId = s.id
+                                  } label: {
+                                      HStack(spacing: 5) {
+                                          Circle().fill(Color(red: s.accent.0, green: s.accent.1, blue: s.accent.2))
+                                              .frame(width: 12, height: 12)
+                                          Text(s.name).font(.caption.weight(.semibold))
+                                      }
+                                      .padding(.horizontal, 10).padding(.vertical, 7)
+                                      .foregroundColor(carSkinId == s.id ? .white : PhoneTheme.ink.opacity(0.75))
+                                      .background(carSkinId == s.id ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+                                      .overlay(Capsule().stroke(carSkinId == s.id ? Color.clear : PhoneTheme.border, lineWidth: 1))
+                                  }
+                                  .buttonStyle(.plain)
+                              }
+                          }
+                      }
+                  }
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(14)
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+              }
+
+              private var sectionPicker: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      HStack {
+                          Text("包含数据").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                          Spacer()
+                          Button(picked.count == PhoneShareSection.all.count ? "全不选" : "全选") {
+                              withAnimation(.easeInOut(duration: 0.2)) {
+                                  picked = picked.count == PhoneShareSection.all.count ? [] : Set(PhoneShareSection.all.map { $0.id })
+                              }
+                          }
+                          .font(.caption).foregroundColor(PhoneTheme.green)
+                      }
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                          ForEach(PhoneShareSection.all) { sec in
+                              let on = picked.contains(sec.id)
+                              Button {
+                                  if on { picked.remove(sec.id) } else { picked.insert(sec.id) }
+                              } label: {
+                                  HStack(spacing: 4) {
+                                      Image(systemName: on ? "checkmark.square.fill" : "square")
+                                          .font(.system(size: 12))
+                                      Text(sec.name).font(.caption.weight(.medium))
+                                  }
+                                  .frame(maxWidth: .infinity, alignment: .leading)
+                                  .padding(.horizontal, 8).padding(.vertical, 7)
+                                  .foregroundColor(on ? PhoneTheme.green : .secondary)
+                                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 10))
+                                  .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
+                              }
+                              .buttonStyle(.plain)
+                          }
+                      }
+                  }
+                  .padding(14)
+                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
               }
 
               private func makePoster() -> UIImage? {
@@ -4457,115 +4645,270 @@ jobs:
 
               private var posterContent: some View {
                   let s = model.status
-                  let st = stats
-                  let cost = PhoneChargeOrderStore.costPer100km(
-                      recordedKm: {
-                          let arr = PhoneStatsStore.samples
-                          guard let a = arr.first, let b = arr.last else { return 0 }
-                          return max(0, b.odo - a.odo)
-                      }(), capacity: capacity
-                  )
-                  return ZStack {
-                      LinearGradient(
-                          colors: [
-                              Color(red: 0.05, green: 0.09, blue: 0.12),
-                              Color(red: 0.06, green: 0.14, blue: 0.13),
-                              Color(red: 0.03, green: 0.05, blue: 0.07)
-                          ],
-                          startPoint: .topLeading, endPoint: .bottomTrailing
-                      )
-                      .overlay(
-                          RadialGradient(
-                              gradient: Gradient(colors: [accent.opacity(0.30), accent.opacity(0)]),
-                              center: .init(x: 0.5, y: 0.34), startRadius: 20, endRadius: 210
-                          )
+                  let t = theme
+                  return ZStack(alignment: .topLeading) {
+                      LinearGradient(colors: [t.bgTop, t.bgBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                      RadialGradient(
+                          gradient: Gradient(colors: [t.glow.opacity(0.28), t.glow.opacity(0)]),
+                          center: .init(x: 0.5, y: 0.24), startRadius: 20, endRadius: 220
                       )
 
-                      VStack(alignment: .leading, spacing: 0) {
-                          HStack {
-                              VStack(alignment: .leading, spacing: 2) {
-                                  Text("MONA M03").font(.system(size: 15, weight: .bold, design: .rounded))
-                                      .foregroundColor(.white.opacity(0.62))
-                                  Text("我的用车日报").font(.system(size: 30, weight: .bold, design: .rounded))
-                                      .foregroundColor(.white)
-                              }
-                              Spacer()
-                              Text(Date().formatted(date: .abbreviated, time: .omitted))
-                                  .font(.caption).foregroundColor(.white.opacity(0.45))
+                      VStack(alignment: .leading, spacing: 14) {
+                          posterHeader(s: s, t: t)
+                          if picked.contains("range") { posterRange(s: s, t: t) }
+                          if picked.contains("tire") { posterTire(s: s, t: t) }
+                          if picked.contains("drive") { posterDrive(t: t) }
+                          if picked.contains("energy") { posterEnergy(t: t) }
+                          if picked.contains("charge") { posterCharge(t: t) }
+                          if picked.contains("sentry") { posterSentry(t: t) }
+                          if picked.contains("cost") { posterCost(t: t) }
+                          if picked.contains("alert") { posterAlerts(t: t) }
+
+                          HStack(alignment: .bottom) {
+                              Text("M03 手表助手 · 数据来自我的车")
+                                  .font(.system(size: 10, weight: .medium))
+                                  .foregroundColor(t.sub)
+                              Spacer(minLength: 0)
+                              Text("公众号：我真的很怕热。")
+                                  .font(.system(size: 10, weight: .semibold))
+                                  .foregroundColor(t.text)
                           }
-                          .padding(.horizontal, 26)
-                          .padding(.top, 26)
+                          .padding(.top, 4)
+                      }
+                      .padding(.horizontal, 22)
+                      .padding(.top, 22)
+                      .padding(.bottom, 20)
+                  }
+                  .frame(width: 360)
+              }
 
-                          ZStack {
-                              if let ui = PhoneCarAssets.image(for: skin.skinId) {
-                                  Image(uiImage: ui).resizable().scaledToFit()
-                                      .frame(height: 150)
-                                      .shadow(color: accent.opacity(0.35), radius: 24, y: 10)
-                              } else {
-                                  Image(systemName: "car.fill").font(.system(size: 110)).foregroundColor(accent)
-                              }
+              @ViewBuilder
+              private func posterHeader(s: PhoneStatus?, t: PosterTheme) -> some View {
+                  VStack(alignment: .leading, spacing: 6) {
+                      HStack(alignment: .top) {
+                          VStack(alignment: .leading, spacing: 2) {
+                              Text("MONA M03").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundColor(t.sub)
+                              Text("我的用车长图").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundColor(t.text)
                           }
-                          .frame(maxWidth: .infinity)
-                          .frame(height: 160)
-
-                          VStack(alignment: .leading, spacing: 10) {
-                              HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                  Text(s?.rangeKm.map(String.init) ?? "—")
-                                      .font(.system(size: 62, weight: .bold, design: .rounded))
-                                      .foregroundColor(.white)
-                                  Text("km").font(.title3).foregroundColor(.white.opacity(0.55))
-                                  Spacer()
-                                  HStack(spacing: 4) {
-                                      Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
-                                      Text(s?.soc.map { "\($0)%" } ?? "—")
-                                          .font(.system(size: 30, weight: .bold, design: .rounded))
-                                          .foregroundColor(PhoneTheme.green)
-                                  }
-                              }
-
-                              HStack(spacing: 8) {
-                                  posterChip("今日", "\(st.todayKm) km")
-                                  posterChip("本周", "\(st.weekKm) km")
-                                  posterChip("充电", "\(st.chargeCount) 次")
-                                  posterChip("成本", cost.map { String(format: "¥%.1f", $0) } ?? "—")
-                              }
-
-                              if let insight = PhoneInsights.current(status: s, stats: st) {
-                                  HStack(spacing: 8) {
-                                      Image(systemName: insight.icon).foregroundColor(PhoneTheme.green)
-                                      Text(insight.title).font(.subheadline.weight(.semibold)).foregroundColor(.white)
-                                      Spacer(minLength: 0)
-                                  }
-                                  .padding(.horizontal, 12).padding(.vertical, 9)
-                                  .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                              }
-                          }
-                          .padding(.horizontal, 26)
-
                           Spacer(minLength: 0)
-
-                          HStack {
-                              Text("M03 手表助手 · 数据来自我的车").font(.caption).foregroundColor(.white.opacity(0.35))
-                              Spacer()
-                              Image(systemName: "car.fill").foregroundColor(accent.opacity(0.6))
+                          Text(phoneFullDateTime(Date()))
+                              .font(.system(size: 10, weight: .medium)).foregroundColor(t.sub).monospacedDigit()
+                      }
+                      ZStack {
+                          if let ui = PhoneCarAssets.image(for: carSkinId) {
+                              Image(uiImage: ui).resizable().scaledToFit().frame(height: 124)
+                          } else {
+                              Image(systemName: "car.fill").font(.system(size: 84)).foregroundColor(accent)
                           }
-                          .padding(.horizontal, 26)
-                          .padding(.bottom, 24)
+                      }
+                      .frame(maxWidth: .infinity).frame(height: 132)
+
+                      HStack(alignment: .firstTextBaseline, spacing: 5) {
+                          Text(s?.rangeKm.map(String.init) ?? "—")
+                              .font(.system(size: 52, weight: .bold, design: .rounded)).foregroundColor(t.text).monospacedDigit()
+                          Text("km").font(.title3).foregroundColor(t.sub)
+                          Spacer(minLength: 0)
+                          HStack(spacing: 4) {
+                              Image(systemName: "bolt.fill").foregroundColor(PhoneTheme.green)
+                              Text(s?.soc.map { "\($0)%" } ?? "—")
+                                  .font(.system(size: 24, weight: .bold, design: .rounded))
+                                  .foregroundColor(PhoneTheme.green).monospacedDigit()
+                          }
+                      }
+                      HStack(spacing: 8) {
+                          posterChip("门锁", (s?.doorLocked ?? false) ? "已上锁" : (s?.doorLocked == nil ? "—" : "未上锁"), t: t)
+                          posterChip("车窗", (s?.windowsClosed ?? false) ? "已关闭" : "有窗未关", t: t)
+                          posterChip("里程", s?.odoKm.map { "\($0) km" } ?? "—", t: t)
                       }
                   }
-                  .frame(width: 360, height: 480)
-                  .clipShape(RoundedRectangle(cornerRadius: 0))
               }
 
-              private func posterChip(_ title: String, _ value: String) -> some View {
-                  VStack(alignment: .leading, spacing: 2) {
-                      Text(title).font(.caption2).foregroundColor(.white.opacity(0.45))
-                      Text(value).font(.subheadline.weight(.bold)).foregroundColor(.white)
+              private func posterRange(s: PhoneStatus?, t: PosterTheme) -> some View {
+                  posterBox("智能续航预测", t: t) {
+                      if let fc = forecast {
+                          HStack(alignment: .firstTextBaseline, spacing: 4) {
+                              Text("\(fc.days)").font(.system(size: 28, weight: .heavy, design: .rounded))
+                                  .foregroundColor(t.text).monospacedDigit()
+                              Text("天后跌至 100km").font(.caption).foregroundColor(t.sub)
+                              Spacer(minLength: 0)
+                              Text("建议充电").font(.caption2.bold()).foregroundColor(PhoneTheme.green)
+                          }
+                      } else {
+                          Text("数据不足，暂不预测").font(.caption).foregroundColor(t.sub)
+                      }
+                  }
+              }
+
+              private func posterTire(s: PhoneStatus?, t: PosterTheme) -> some View {
+                  posterBox("胎压监测", t: t) {
+                      let names = ["左前", "右前", "左后", "右后"]
+                      HStack(spacing: 6) {
+                          ForEach(0..<4, id: \.self) { i in
+                              let v = (s?.tires ?? [nil, nil, nil, nil])[i]
+                              VStack(spacing: 2) {
+                                  Text(names[i]).font(.system(size: 10)).foregroundColor(t.sub)
+                                  Text(v.map { String(format: "%.2f", Double($0) / 100.0) } ?? "--")
+                                      .font(.system(size: 14, weight: .bold, design: .rounded))
+                                      .foregroundColor(t.text).monospacedDigit()
+                              }
+                              .frame(maxWidth: .infinity)
+                              .padding(.vertical, 6)
+                              .background(t.card, in: RoundedRectangle(cornerRadius: 8))
+                          }
+                      }
+                  }
+              }
+
+              private func posterDrive(t: PosterTheme) -> some View {
+                  posterBox("行驶统计", t: t) {
+                      HStack(spacing: 6) {
+                          posterCell("今日", "\(stats.todayKm) km", t: t)
+                          posterCell("本周", "\(stats.weekKm) km", t: t)
+                          posterCell("本月", "\(stats.monthKm) km", t: t)
+                      }
+                      HStack(spacing: 6) {
+                          posterCell("出行段数", "\(stats.tripCount) 段", t: t)
+                          posterCell("最长单程", "\(stats.longestTripKm) km", t: t)
+                      }
+                  }
+              }
+
+              private func posterEnergy(t: PosterTheme) -> some View {
+                  posterBox("能耗与停放", t: t) {
+                      HStack(spacing: 6) {
+                          posterCell("百公里电耗", stats.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", t: t)
+                          posterCell("满电续航", stats.fullRange.map(String.init) ?? "—", t: t)
+                      }
+                      if stats.parkedDays > 0 {
+                          Text(String(format: "已停放 %.1f 天 · 平均 %.2f kWh/天 · 哨兵占 %.0f%%",
+                                      stats.parkedDays, stats.parkedAvgKWhPerDay ?? 0,
+                                      min(max(stats.parkedSentryShare ?? 0, 0), 100)))
+                              .font(.system(size: 10)).foregroundColor(t.sub)
+                      }
+                  }
+              }
+
+              private func posterCharge(t: PosterTheme) -> some View {
+                  posterBox("充电记录", t: t) {
+                      HStack(spacing: 6) {
+                          posterCell("充电次数", "\(stats.chargeCount) 次", t: t)
+                          posterCell("累计补能", String(format: "%.1f kWh", stats.chargeEnergyKWh), t: t)
+                      }
+                  }
+              }
+
+              private func posterSentry(t: PosterTheme) -> some View {
+                  posterBox("哨兵与守护", t: t) {
+                      HStack(spacing: 6) {
+                          posterCell("哨兵时长", String(format: "%.1f 小时", stats.sentryHours), t: t)
+                          posterCell("安全预警", "\(sentry.events.count) 条", t: t)
+                      }
+                  }
+              }
+
+              private func posterCost(t: PosterTheme) -> some View {
+                  posterBox("用车成本", t: t) {
+                      HStack(spacing: 6) {
+                          posterCell("百公里成本", costPer100.map { String(format: "¥%.1f", $0) } ?? "—", t: t)
+                          posterCell("平均电价", avgPrice.map { String(format: "¥%.2f", $0) } ?? "—", t: t)
+                      }
+                  }
+              }
+
+              private func posterAlerts(t: PosterTheme) -> some View {
+                  posterBox("智能提醒", t: t) {
+                      Text(reminders.active.isEmpty
+                           ? "当前车况良好，没有待处理提醒。"
+                           : "当前 \(reminders.active.count) 条待处理：\(reminders.active.prefix(3).map { $0.title }.joined(separator: "、"))")
+                          .font(.system(size: 11)).foregroundColor(t.text)
+                      Text("历史提醒 \(reminders.history.count) 条 · 安全预警 \(sentry.events.count) 条")
+                          .font(.system(size: 10)).foregroundColor(t.sub)
+                  }
+              }
+
+              private func posterBox<Content: View>(_ title: String, t: PosterTheme,
+                                                    @ViewBuilder content: () -> Content) -> some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      HStack(spacing: 5) {
+                          Circle().fill(accent).frame(width: 5, height: 5)
+                          Text(title).font(.system(size: 12, weight: .bold)).foregroundColor(t.text)
+                      }
+                      content()
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
-                  .padding(.horizontal, 10).padding(.vertical, 8)
-                  .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                  .padding(12)
+                  .background(t.card, in: RoundedRectangle(cornerRadius: 14))
               }
+
+              private func posterChip(_ title: String, _ value: String, t: PosterTheme) -> some View {
+                  HStack(spacing: 4) {
+                      Text(title).font(.system(size: 10)).foregroundColor(t.sub)
+                      Text(value).font(.system(size: 11, weight: .semibold)).foregroundColor(t.text)
+                  }
+                  .padding(.horizontal, 8).padding(.vertical, 5)
+                  .background(t.card, in: Capsule())
+              }
+
+              private func posterCell(_ title: String, _ value: String, t: PosterTheme) -> some View {
+                  VStack(alignment: .leading, spacing: 2) {
+                      Text(title).font(.system(size: 10)).foregroundColor(t.sub)
+                      Text(value).font(.system(size: 13, weight: .bold, design: .rounded))
+                          .foregroundColor(t.text).monospacedDigit()
+                  }
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(.horizontal, 8).padding(.vertical, 6)
+                  .background(t.card, in: RoundedRectangle(cornerRadius: 8))
+              }
+          }
+
+          private struct PosterTheme: Identifiable {
+              let id: String
+              let name: String
+              let bgTop: Color
+              let bgBottom: Color
+              let text: Color
+              let sub: Color
+              let card: Color
+              let glow: Color
+          }
+
+          private let posterThemes: [PosterTheme] = [
+              PosterTheme(id: "forest", name: "深墨绿",
+                          bgTop: Color(red: 0.05, green: 0.09, blue: 0.12),
+                          bgBottom: Color(red: 0.03, green: 0.11, blue: 0.10),
+                          text: .white, sub: .white.opacity(0.55),
+                          card: .white.opacity(0.07), glow: Color(red: 0.10, green: 0.60, blue: 0.45)),
+              PosterTheme(id: "glacier", name: "冰川白",
+                          bgTop: Color(red: 0.96, green: 0.98, blue: 0.99),
+                          bgBottom: Color(red: 0.90, green: 0.94, blue: 0.97),
+                          text: Color(red: 0.10, green: 0.13, blue: 0.17),
+                          sub: Color(red: 0.38, green: 0.43, blue: 0.50),
+                          card: .white.opacity(0.85), glow: Color(red: 0.20, green: 0.72, blue: 0.85)),
+              PosterTheme(id: "obsidian", name: "曜石黑",
+                          bgTop: Color(red: 0.06, green: 0.07, blue: 0.09),
+                          bgBottom: Color(red: 0.02, green: 0.02, blue: 0.03),
+                          text: .white, sub: .white.opacity(0.52),
+                          card: .white.opacity(0.07), glow: Color(red: 0.45, green: 0.52, blue: 0.65)),
+              PosterTheme(id: "aurora", name: "极光蓝",
+                          bgTop: Color(red: 0.04, green: 0.11, blue: 0.22),
+                          bgBottom: Color(red: 0.05, green: 0.06, blue: 0.16),
+                          text: .white, sub: .white.opacity(0.58),
+                          card: .white.opacity(0.08), glow: Color(red: 0.16, green: 0.52, blue: 0.98))
+          ]
+
+          private struct PhoneShareSection: Identifiable {
+              let id: String
+              let name: String
+              static let all: [PhoneShareSection] = [
+                  PhoneShareSection(id: "range", name: "续航预测"),
+                  PhoneShareSection(id: "tire", name: "胎压"),
+                  PhoneShareSection(id: "drive", name: "行驶统计"),
+                  PhoneShareSection(id: "energy", name: "能耗停放"),
+                  PhoneShareSection(id: "charge", name: "充电记录"),
+                  PhoneShareSection(id: "sentry", name: "哨兵守护"),
+                  PhoneShareSection(id: "cost", name: "用车成本"),
+                  PhoneShareSection(id: "alert", name: "智能提醒"),
+              ]
           }
 
           struct ShareSheet: UIViewControllerRepresentable {
@@ -5164,10 +5507,33 @@ jobs:
           cat > iPhoneApp/PhoneStatsView.swift <<'IOS_PHONESTATSVIEW_EOF'
           import SwiftUI
 
-          // iPhone 统计页：行程 / 电耗 / 充电 / 哨兵
+          // iPhone 统计页：按类型聚合为二级标签，并记住用户最后点击的标签
           struct PhoneStatsView: View {
               @ObservedObject var model = PhoneCarModel.shared
+              private enum StatsTab: String, CaseIterable, Identifiable {
+                  case drive = "行驶"
+                  case energy = "能耗"
+                  case charge = "充电"
+                  case sentry = "哨兵"
+                  case cost = "成本"
+                  case profile = "画像"
+                  var id: String { rawValue }
+                  var icon: String {
+                      switch self {
+                      case .drive: return "car.fill"
+                      case .energy: return "bolt.fill"
+                      case .charge: return "battery.plus.fill"
+                      case .sentry: return "shield.fill"
+                      case .cost: return "yuan.sign"
+                      case .profile: return "sparkles"
+                      }
+                  }
+              }
+
               @State private var statsVersion = 0
+              private let tabKey = "m03_stats_last_tab"
+              @State private var tab: StatsTab = StatsTab(rawValue:
+                  UserDefaults.standard.string(forKey: "m03_stats_last_tab") ?? "") ?? .drive
 
               private var capacity: Double {
                   CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.capacity ?? 51.8
@@ -5194,111 +5560,8 @@ jobs:
                   NavigationStack {
                       ScrollView {
                           VStack(spacing: 18) {
-                              sectionTitle("行驶概览", icon: "car.fill")
-                              HStack(spacing: 12) {
-                                  PhoneStatBig(title: "今日行驶", value: "\(st.todayKm)", unit: "km")
-                                  PhoneStatBig(title: "本周行驶", value: "\(st.weekKm)", unit: "km")
-                              }
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneStatCard(icon: "calendar.badge.clock", title: "本月里程",
-                                                value: "\(st.monthKm)", unit: "km")
-                                  PhoneStatCard(icon: "figure.walk", title: "日均里程",
-                                                value: st.dailyAvgKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km/天")
-                              }
-                              PhoneWeekChart(days: st.dailyKm)
-
-                              sectionTitle("驾驶画像", icon: "figure.walk")
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "出行段数",
-                                                value: "\(st.tripCount)", unit: "段")
-                                  PhoneStatCard(icon: "arrow.left.and.right", title: "最长单程",
-                                                value: "\(st.longestTripKm)", unit: "km")
-                                  PhoneStatCard(icon: "moon.stars.fill", title: "夜间里程",
-                                                value: "\(st.nightKm)", unit: "km")
-                                  PhoneStatCard(icon: "calendar", title: "周末里程",
-                                                value: "\(st.weekendKm)", unit: "km")
-                                  PhoneStatCard(icon: "speedometer", title: "平均车速",
-                                                value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
-                                  PhoneStatCard(icon: "car.fill", title: "平均单程",
-                                                value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
-                              }
-
-                              sectionTitle("能耗分析", icon: "bolt.fill")
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
-                                                value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
-                                  PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "满电续航",
-                                                value: st.fullRange.map(String.init) ?? "—", unit: "km")
-                                  PhoneStatCard(icon: "gauge.fill", title: "累计采样",
-                                                value: "\(st.sampleCount)", unit: "条")
-                              }
-
-                              sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
-                              parkedDetailCard
-
-                              sectionTitle("充电与哨兵", icon: "shield.fill")
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
-                                                value: "\(st.chargeCount)", unit: "次")
-                                  PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
-                                                value: String(format: "%.1f", st.sentryHours), unit: "小时")
-                              }
-
-                              sectionTitle("用车成本", icon: "yuan.sign")
-                              if costPer100 != nil || avgPrice != nil {
-                                  LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                      if let c = costPer100 {
-                                          PhoneStatCard(icon: "yuan.sign.circle.fill", title: "百公里成本",
-                                                        value: String(format: "%.1f", c), unit: "元")
-                                      }
-                                      if let p = avgPrice {
-                                          PhoneStatCard(icon: "bolt.fill", title: "平均电价",
-                                                        value: String(format: "%.2f", p), unit: "元/kWh")
-                                      }
-                                  }
-                              }
-                              NavigationLink {
-                                  PhoneChargeOrdersView()
-                              } label: {
-                                  HStack(spacing: 12) {
-                                      Image(systemName: "yuan.sign.circle.fill")
-                                          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
-                                      VStack(alignment: .leading, spacing: 3) {
-                                          Text("充电订单").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
-                                          Text("填花费，自动算百公里成本与平均电价")
-                                              .font(.caption).foregroundColor(.secondary)
-                                      }
-                                      Spacer(minLength: 0)
-                                      Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
-                                  }
-                                  .padding(14)
-                                  .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
-                                  .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
-                              }
-                              .buttonStyle(.plain)
-
-                              sectionTitle("用车画像", icon: "sparkles")
-                              LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                                  PhoneStatCard(icon: "battery.plus.fill", title: "累计补能",
-                                                value: String(format: "%.1f", st.chargeEnergyKWh), unit: "kWh")
-                                  PhoneStatCard(icon: "percent", title: "平均单次补能",
-                                                value: st.avgChargeGain.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                                  PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
-                                                value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                                  PhoneStatCard(icon: "battery.25", title: "低电量次数",
-                                                value: "\(st.lowBatteryCount)", unit: "次")
-                                  PhoneStatCard(icon: "gauge.fill", title: "续航达成率",
-                                                value: st.rangeAchievement.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                                  PhoneStatCard(icon: "calendar.circle.fill", title: "有车天数",
-                                                value: "\(st.activeDays)", unit: "天/7天")
-                                  PhoneStatCard(icon: "bolt.fill", title: "大幅补能次数",
-                                                value: "\(st.highChargeCount)", unit: "次")
-                                  PhoneStatCard(icon: "battery.50", title: "平均电量",
-                                                value: st.avgSoc.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
-                                  PhoneStatCard(icon: "hourglass", title: "最长静置",
-                                                value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
-                              }
-
+                              tabBar
+                              tabContent
                               Button {
                                   PhoneStatsStore.clear()
                                   statsVersion += 1
@@ -5313,7 +5576,230 @@ jobs:
                       .background(PhoneTheme.bg)
                       .navigationTitle("统计")
                       .onAppear { statsVersion += 1 }
+                      .onChange(of: tab) { _, newValue in
+                          UserDefaults.standard.set(newValue.rawValue, forKey: tabKey)
+                      }
                   }
+              }
+
+              private var tabBar: some View {
+                  ScrollView(.horizontal, showsIndicators: false) {
+                      HStack(spacing: 8) {
+                          ForEach(StatsTab.allCases) { t in
+                              Button {
+                                  withAnimation(.easeInOut(duration: 0.2)) { tab = t }
+                              } label: {
+                                  HStack(spacing: 5) {
+                                      Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                                      Text(t.rawValue).font(.subheadline.weight(.semibold))
+                                  }
+                                  .padding(.horizontal, 14).padding(.vertical, 8)
+                                  .foregroundColor(tab == t ? .white : PhoneTheme.ink.opacity(0.78))
+                                  .background(tab == t ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+                                  .overlay(Capsule().stroke(tab == t ? Color.clear : PhoneTheme.border, lineWidth: 1))
+                              }
+                              .buttonStyle(.plain)
+                          }
+                      }
+                      .padding(.horizontal, 2)
+                  }
+              }
+
+              @ViewBuilder
+              private var tabContent: some View {
+                  switch tab {
+                  case .drive: driveContent
+                  case .energy: energyContent
+                  case .charge: chargeContent
+                  case .sentry: sentryContent
+                  case .cost: costContent
+                  case .profile: profileContent
+                  }
+              }
+
+              private var driveContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("行驶概览", icon: "car.fill")
+                      HStack(spacing: 12) {
+                          PhoneStatBig(title: "今日行驶", value: "\(st.todayKm)", unit: "km")
+                          PhoneStatBig(title: "本周行驶", value: "\(st.weekKm)", unit: "km")
+                      }
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "calendar.badge.clock", title: "本月里程",
+                                        value: "\(st.monthKm)", unit: "km")
+                          PhoneStatCard(icon: "figure.walk", title: "日均里程",
+                                        value: st.dailyAvgKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km/天")
+                      }
+                      PhoneWeekChart(days: st.dailyKm)
+
+                      sectionTitle("驾驶画像", icon: "figure.walk")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "出行段数",
+                                        value: "\(st.tripCount)", unit: "段")
+                          PhoneStatCard(icon: "arrow.left.and.right", title: "最长单程",
+                                        value: "\(st.longestTripKm)", unit: "km")
+                          PhoneStatCard(icon: "moon.stars.fill", title: "夜间里程",
+                                        value: "\(st.nightKm)", unit: "km")
+                          PhoneStatCard(icon: "calendar", title: "周末里程",
+                                        value: "\(st.weekendKm)", unit: "km")
+                          PhoneStatCard(icon: "speedometer", title: "平均车速",
+                                        value: st.avgSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
+                          PhoneStatCard(icon: "car.fill", title: "平均单程",
+                                        value: st.avgTripKm.map { String(format: "%.0f", $0) } ?? "—", unit: "km")
+                      }
+                  }
+              }
+
+              private var energyContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("能耗分析", icon: "bolt.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
+                                        value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
+                          PhoneStatCard(icon: "point.fill.topleft.down.curvedto.point.fill.bottomright.up", title: "满电续航",
+                                        value: st.fullRange.map(String.init) ?? "—", unit: "km")
+                          PhoneStatCard(icon: "gauge.fill", title: "累计采样",
+                                        value: "\(st.sampleCount)", unit: "条")
+                      }
+                      sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
+                      parkedDetailCard
+                  }
+              }
+
+              private var chargeContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("充电记录", icon: "battery.plus.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
+                                        value: "\(st.chargeCount)", unit: "次")
+                          PhoneStatCard(icon: "battery.plus.fill", title: "累计补能",
+                                        value: String(format: "%.1f", st.chargeEnergyKWh), unit: "kWh")
+                          PhoneStatCard(icon: "percent", title: "平均单次补能",
+                                        value: st.avgChargeGain.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+                          PhoneStatCard(icon: "clock.arrow.circlepath", title: "平均充电间隔",
+                                        value: st.avgChargeGapHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+                          PhoneStatCard(icon: "battery.25", title: "低电量次数",
+                                        value: "\(st.lowBatteryCount)", unit: "次")
+                          PhoneStatCard(icon: "bolt.fill", title: "大幅补能次数",
+                                        value: "\(st.highChargeCount)", unit: "次")
+                      }
+                      chargeOrdersLink
+                  }
+              }
+
+              private var sentryContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("哨兵与停放", icon: "shield.fill")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
+                                        value: String(format: "%.1f", st.sentryHours), unit: "小时")
+                          PhoneStatCard(icon: "hourglass", title: "最长静置",
+                                        value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+                      }
+                      sectionTitle("停放能耗", icon: "parkingsign.circle.fill")
+                      parkedDetailCard
+                      NavigationLink {
+                          PhoneSafetyAlertsView()
+                      } label: {
+                          HStack(spacing: 12) {
+                              Image(systemName: "shield.lefthalf.filled.badge.exclamationmark")
+                                  .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+                              VStack(alignment: .leading, spacing: 3) {
+                                  Text("安全预警历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                                  Text("查看全部触发时间与详情")
+                                      .font(.caption).foregroundColor(.secondary)
+                              }
+                              Spacer(minLength: 0)
+                              Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+                          }
+                          .padding(14)
+                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+                      }
+                      .buttonStyle(.plain)
+                  }
+              }
+
+              private var costContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("用车成本", icon: "yuan.sign")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          if let c = costPer100 {
+                              PhoneStatCard(icon: "yuan.sign.circle.fill", title: "百公里成本",
+                                            value: String(format: "%.1f", c), unit: "元")
+                          }
+                          if let p = avgPrice {
+                              PhoneStatCard(icon: "bolt.fill", title: "平均电价",
+                                            value: String(format: "%.2f", p), unit: "元/kWh")
+                          }
+                      }
+                      if costPer100 == nil && avgPrice == nil {
+                          Text("录入充电订单花费后，自动计算百公里成本与平均电价。")
+                              .font(.caption).foregroundColor(.secondary)
+                              .frame(maxWidth: .infinity, alignment: .leading)
+                              .padding(14)
+                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                              .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+                      }
+                      chargeOrdersLink
+                  }
+              }
+
+              private var profileContent: some View {
+                  VStack(spacing: 18) {
+                      sectionTitle("用车画像", icon: "sparkles")
+                      LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                          PhoneStatCard(icon: "gauge.fill", title: "续航达成率",
+                                        value: st.rangeAchievement.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+                          PhoneStatCard(icon: "calendar.circle.fill", title: "有车天数",
+                                        value: "\(st.activeDays)", unit: "天/7天")
+                          PhoneStatCard(icon: "battery.50", title: "平均电量",
+                                        value: st.avgSoc.map { String(format: "%.0f", $0) } ?? "—", unit: "%")
+                          PhoneStatCard(icon: "hourglass", title: "最长静置",
+                                        value: st.longestIdleHours.map { String(format: "%.1f", $0) } ?? "—", unit: "小时")
+                      }
+                      NavigationLink {
+                          PhoneRemindersView()
+                      } label: {
+                          HStack(spacing: 12) {
+                              Image(systemName: "bell.badge.fill")
+                                  .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+                              VStack(alignment: .leading, spacing: 3) {
+                                  Text("智能提醒历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                                  Text("查看当前提醒与全量历史")
+                                      .font(.caption).foregroundColor(.secondary)
+                              }
+                              Spacer(minLength: 0)
+                              Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+                          }
+                          .padding(14)
+                          .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                          .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+                      }
+                      .buttonStyle(.plain)
+                  }
+              }
+
+              private var chargeOrdersLink: some View {
+                  NavigationLink {
+                      PhoneChargeOrdersView()
+                  } label: {
+                      HStack(spacing: 12) {
+                          Image(systemName: "yuan.sign.circle.fill")
+                              .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+                          VStack(alignment: .leading, spacing: 3) {
+                              Text("充电订单").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
+                              Text("填花费，自动算百公里成本与平均电价")
+                                  .font(.caption).foregroundColor(.secondary)
+                          }
+                          Spacer(minLength: 0)
+                          Image(systemName: "chevron.right").font(.caption2).foregroundColor(.secondary)
+                      }
+                      .padding(14)
+                      .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
+                      .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
+                  }
+                  .buttonStyle(.plain)
               }
 
               /// 当前连续停放段详情：天数 / 平均电耗 / 掉电百分比 / 哨兵占比，替代分散的旧卡片
@@ -7813,7 +8299,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.31").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.32").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8971,12 +9457,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.31.ipa Payload
-          ls -lh M03Watch-v3.4.31.ipa
+          zip -q -r M03Watch-v3.4.32.ipa Payload
+          ls -lh M03Watch-v3.4.32.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.31-IPA
-          path: M03Watch-v3.4.31.ipa
+          name: M03Watch-v3.4.32-IPA
+          path: M03Watch-v3.4.32.ipa
           retention-days: 30
