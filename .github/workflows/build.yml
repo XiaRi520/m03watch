@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.35"
-              CURRENT_PROJECT_VERSION: "75"
+              MARKETING_VERSION: "3.4.36"
+              CURRENT_PROJECT_VERSION: "76"
           targets:
             M03Watch:
               type: application
@@ -729,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.35</string>
+            <string>3.4.36</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>75</string>
+            <string>76</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.35</string>
+            <string>3.4.36</string>
             <key>CFBundleVersion</key>
-            <string>75</string>
+            <string>76</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1320,6 +1320,10 @@ jobs:
               private var timer: AnyCancellable?
               private var lastStatsUpload: Date = .distantPast
               private static let cacheKey = "m03_last_status"
+              private var refreshInFlight = false
+              private var stateHoldUntil: Date = .distantPast
+              private var heldDoor: Bool?
+              private var heldWindow: Bool?
               var baseURL: String {
                   PhoneLink.shared.savedURL
               }
@@ -1339,8 +1343,9 @@ jobs:
                   let window: Bool? = cmd == "windowClose" ? true : (cmd == "windowOpen" ? false : nil)
                   if door == nil && window == nil { return }
                   var d = UserDefaults.standard.dictionary(forKey: "m03_control_state") ?? [:]
-                  if let door = door { d["doorLocked"] = door }
-                  if let window = window { d["windowsClosed"] = window }
+                  if let door = door { d["doorLocked"] = door; heldDoor = door }
+                  if let window = window { d["windowsClosed"] = window; heldWindow = window }
+                  stateHoldUntil = Date().addingTimeInterval(10)
                   UserDefaults.standard.set(d, forKey: "m03_control_state")
                   if var st = status {
                       if let door = door { st.doorLocked = door }
@@ -1361,11 +1366,14 @@ jobs:
                       errorText = base.isEmpty ? "还没填车况地址" : "地址格式不对"
                       return
                   }
+                  guard !refreshInFlight else { return }
+                  refreshInFlight = true
                   loading = true
                   var req = URLRequest(url: url)
                   req.timeoutInterval = 10
                   URLSession.shared.dataTask(with: req) { data, _, error in
                       DispatchQueue.main.async {
+                          self.refreshInFlight = false
                           self.loading = false
                           if let e = error {
                               self.errorText = "连不上更新服务：\(e.localizedDescription)"
@@ -1373,9 +1381,16 @@ jobs:
                           }
                           guard let data = data,
                                 let obj = try? JSONSerialization.jsonObject(with: data),
-                                let st = PhoneStatus.parse(obj) else {
+                                var st = PhoneStatus.parse(obj) else {
                               self.errorText = "车况数据解析失败"
                               return
+                          }
+                          if Date() < self.stateHoldUntil {
+                              if let d = self.heldDoor { st.doorLocked = d }
+                              if let w = self.heldWindow { st.windowsClosed = w }
+                          } else {
+                              self.heldDoor = nil
+                              self.heldWindow = nil
                           }
                           self.status = st
                           self.updatedAt = st.updatedAt
@@ -1567,18 +1582,33 @@ jobs:
               }
               static var totalAmount: Double { orders.reduce(0) { $0 + $1.amount } }
               static var totalKWh: Double { orders.compactMap { $0.kWh }.reduce(0, +) }
-              static func avgPricePerKWh(capacity: Double) -> Double? {
-                  let known = orders.filter { $0.kWh != nil }
-                  if !known.isEmpty, totalKWh > 0 {
-                      return totalAmount / totalKWh
+              static func filteredOrders(in period: PhoneStatsPeriod) -> [PhoneChargeOrder] {
+                  let start = period.startDate.timeIntervalSince1970
+                  return orders.filter { $0.date.timeIntervalSince1970 >= start }
+              }
+              static func totalAmount(in period: PhoneStatsPeriod) -> Double {
+                  filteredOrders(in: period).reduce(0) { $0 + $1.amount }
+              }
+              static func totalKWh(in period: PhoneStatsPeriod) -> Double {
+                  filteredOrders(in: period).compactMap { $0.kWh }.reduce(0, +)
+              }
+              static func avgPricePerKWh(capacity: Double, period: PhoneStatsPeriod = .d7) -> Double? {
+                  let list = filteredOrders(in: period)
+                  let amount = list.reduce(0) { $0 + $1.amount }
+                  let kwhAll = list.compactMap { $0.kWh }.reduce(0, +)
+                  let known = list.filter { $0.kWh != nil }
+                  if !known.isEmpty, kwhAll > 0 {
+                      return amount / kwhAll
                   }
                   let gains = chargeGainPercent()
                   let kwh = gains / 100.0 * capacity
-                  return kwh > 0 ? totalAmount / kwh : nil
+                  return kwh > 0 ? amount / kwh : nil
               }
-              static func costPer100km(recordedKm: Int, capacity: Double) -> Double? {
-                  guard recordedKm > 0, totalAmount > 0 else { return nil }
-                  return totalAmount / Double(recordedKm) * 100
+              static func costPer100km(recordedKm: Int, capacity: Double,
+                                       period: PhoneStatsPeriod = .d7) -> Double? {
+                  let amount = totalAmount(in: period)
+                  guard recordedKm > 0, amount > 0 else { return nil }
+                  return amount / Double(recordedKm) * 100
               }
               static func batteryGainKWh(for order: PhoneChargeOrder, capacity: Double) -> Double? {
                   let arr = PhoneStatsStore.samples
@@ -1844,7 +1874,7 @@ jobs:
               @Published var feedbackOK = true
               @Published var busy = false
               private var feedbackWork: DispatchWorkItem?
-              private var inFlight = Set<String>()
+              private var inFlightCmd: String?
               private static let controlSession: URLSession = {
                   let cfg = URLSessionConfiguration.ephemeral
                   cfg.timeoutIntervalForRequest = 22
@@ -1893,16 +1923,19 @@ jobs:
                       flash("车控地址无效", ok: false)
                       return
                   }
-                  guard !inFlight.contains(cmd) else { return }
-                  inFlight.insert(cmd)
+                  if let running = inFlightCmd {
+                      if running != cmd { flash("正在执行上一条车控，请稍候", ok: true) }
+                      return
+                  }
+                  inFlightCmd = cmd
                   flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
                   var req = URLRequest(url: url)
                   req.timeoutInterval = 22
                   busy = true
                   Self.controlSession.dataTask(with: req) { data, resp, error in
                       DispatchQueue.main.async {
-                          self.inFlight.remove(cmd)
-                          self.busy = !self.inFlight.isEmpty
+                          self.inFlightCmd = nil
+                          self.busy = false
                           if let error = error {
                               let timedOut = (error as? URLError)?.code == .timedOut
                               if timedOut && retry {
@@ -2219,7 +2252,6 @@ jobs:
               @State private var appeared = false
               @State private var chargePhase: CGFloat = 0
               @State private var forecastPulse = false   // 预测卡呼吸动画触发
-              @State private var home3DReady = false
               @State private var homeTireTip: String? = nil
               @State private var refreshToast: String? = nil
               @State private var refreshWork: DispatchWorkItem? = nil
@@ -2255,26 +2287,18 @@ jobs:
                                                   .font(.system(size: 13, weight: .semibold, design: .rounded))
                                                   .foregroundColor(PhoneTheme.green)
                                           }
-                                          HStack(spacing: 4) {
-                                              Image(systemName: (model.status?.doorLocked ?? false) ? "lock" : "lock.open")
-                                                  .font(.system(size: 12, weight: .semibold))
-                                              Text(lockValue).font(.system(size: 12, weight: .medium))
-                                          }
-                                          .foregroundColor(PhoneTheme.ink.opacity(0.8))
+                                          Text(lockValue)
+                                              .font(.system(size: 12, weight: .medium))
+                                              .foregroundColor(PhoneTheme.ink.opacity(0.8))
                                       }
                                       .padding(.top, 8)
                                   }
                                   .padding(.horizontal, 16).padding(.top, 10)
                                   ZStack(alignment: .bottom) {
-                                      if !home3DReady {
-                                          if let ui = PhoneCarAssets.image(for: skin.skinId) {
-                                              Image(uiImage: ui).resizable().scaledToFit()
-                                                  .frame(height: 176)
-                                          }
+                                      if let ui = PhoneCarAssets.image(for: skin.skinId) {
+                                          Image(uiImage: ui).resizable().scaledToFit()
+                                              .frame(height: 176)
                                       }
-                                      Car3DView(carColor: CarSkins.paintColor(for: skin.skinId),
-                                                livery: CarModels.isLivery(skin.skinId),
-                                                liveryText: CarSkins.liveryText(for: skin.skinId), ready: $home3DReady)
                                       if let tip = homeTireTip {
                                           Text(tip)
                                               .font(.system(size: 11, weight: .semibold))
@@ -2646,7 +2670,7 @@ jobs:
                   return ok ? PhoneTheme.green : .orange
               }
               private var lockValue: String {
-                  guard let v = model.status?.doorLocked else { return "—" }
+                  guard let v = model.status?.doorLocked else { return "门锁同步中" }
                   return v ? "已上锁" : "未上锁"
               }
               private var lockOK: Bool? { model.status?.doorLocked }
@@ -2705,34 +2729,20 @@ jobs:
                   guard let v = v else { return "--" }
                   return String(format: "%.2f", Double(v) / 100.0)
               }
-              private func phoneSuggestedBar() -> Double {
-                  let month = Calendar.current.component(.month, from: Date())
-                  switch month {
-                  case 3...5, 9...11: return 2.5
-                  case 6...8: return 2.4
-                  default: return 2.6
-                  }
-              }
+              private func phoneSuggestedBar() -> Double { 2.5 }
+              private func phoneMaxBar() -> Double { 2.8 }
               private func phoneTireWarn(_ a: Int?, _ b: Int?) -> Bool {
                   let vals = [a, b].compactMap { $0 }
                   guard !vals.isEmpty else { return false }
-                  let suggested = phoneSuggestedBar()
+                  let low = phoneSuggestedBar()
+                  let high = phoneMaxBar()
                   return vals.contains { v in
                       let bar = Double(v) / 100.0
-                      return bar < suggested || bar > suggested + 0.4
+                      return bar < low || bar > high
                   }
               }
               private func phoneSeasonAdvice() -> String {
-                  let month = Calendar.current.component(.month, from: Date())
-                  let season: String
-                  let bar: String
-                  switch month {
-                  case 3...5: season = "春"; bar = "2.5"
-                  case 6...8: season = "夏"; bar = "2.4"
-                  case 9...11: season = "秋"; bar = "2.5"
-                  default: season = "冬"; bar = "2.6"
-                  }
-                  return "当前是\(season)季，建议胎压加到 \(bar) bar"
+                  "小鹏官方标准：舒适 2.5 bar，经济/满载 2.8 bar，无需区分冬夏"
               }
               private func homeTirePill(text: String, warn: Bool) -> some View {
                   Text(text)
@@ -2836,8 +2846,17 @@ jobs:
                   }
                   let idleKWhPerDay = (stats.parkedEnergy + stats.sentryEnergyKWh) / spanDays
                   let idleKmPerDay = capacity > 0 ? idleKWhPerDay / capacity * nominalRange : 0
-                  let perDay = driveKmPerDay + idleKmPerDay
-                  guard perDay > 0 else { return nil }
+                  let rawPerDay = driveKmPerDay + idleKmPerDay
+                  let perDay: Double
+                  var outDrive = driveKmPerDay
+                  var outIdle = idleKmPerDay
+                  if rawPerDay > 0 {
+                      perDay = rawPerDay
+                  } else {
+                      outDrive = 0
+                      outIdle = max(6.0, nominalRange * 0.015)
+                      perDay = outIdle
+                  }
                   let totalHours = Double(headroom) / perDay * 24.0
                   let days = max(1, Int((totalHours / 24.0).rounded(.down)))
                   let hours = max(0, Int((totalHours - Double(days) * 24.0).rounded(.down)))
@@ -2852,7 +2871,7 @@ jobs:
                   let hoursTo9 = max(0, tomorrow9.timeIntervalSince(now) / 3600.0)
                   let tomorrow9Range = max(0, Int((Double(range) - perDay / 24.0 * hoursTo9).rounded()))
                   return ChargeForecast(days: days, hours: hours, headroomKm: headroom,
-                                        driveKmPerDay: driveKmPerDay, idleKmPerDay: idleKmPerDay,
+                                        driveKmPerDay: outDrive, idleKmPerDay: outIdle,
                                         tomorrow9Range: tomorrow9Range, isUrgent: isUrgent)
               }
           }
@@ -3027,6 +3046,7 @@ jobs:
           cat > iPhoneApp/PhoneReminderStore.swift <<'IOS_PHONEREMINDERSTORE_EOF'
           import Foundation
           import SwiftUI
+          import UIKit
           import UserNotifications
           struct PhoneReminder: Identifiable, Codable {
               let id: String
@@ -3042,6 +3062,7 @@ jobs:
               @Published var active: [PhoneReminder] = []
               @Published var history: [PhoneReminder] = []
               @Published var notificationsEnabled = false
+              @Published var notificationHint = ""
               private let cacheKey = "m03_active_reminders"
               private let historyKey = "m03_reminder_history"
               private let snoozeKey = "m03_reminder_snooze_until"
@@ -3064,15 +3085,57 @@ jobs:
               private init() {
                   load()
                   snoozedUntil = UserDefaults.standard.object(forKey: snoozeKey) as? Date
+                  syncNotificationStatus()
+              }
+              func syncNotificationStatus() {
                   UNUserNotificationCenter.current().getNotificationSettings { settings in
                       DispatchQueue.main.async {
-                          self.notificationsEnabled = settings.authorizationStatus == .authorized
+                          let st = settings.authorizationStatus
+                          self.notificationsEnabled = (st == .authorized || st == .provisional || st == .ephemeral)
+                          switch st {
+                          case .authorized, .provisional, .ephemeral:
+                              self.notificationHint = ""
+                          case .denied:
+                              self.notificationHint = "系统通知权限已关闭，点开关前往系统设置打开「允许通知」后返回"
+                          case .notDetermined:
+                              self.notificationHint = "点开关开启本地提醒权限"
+                          @unknown default:
+                              self.notificationHint = ""
+                          }
                       }
                   }
               }
+              func openSystemSettings() {
+                  guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                  UIApplication.shared.open(url, options: [:], completionHandler: nil)
+              }
               func requestNotifications() {
-                  UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                      DispatchQueue.main.async { self.notificationsEnabled = granted }
+                  UNUserNotificationCenter.current().getNotificationSettings { settings in
+                      DispatchQueue.main.async {
+                          let st = settings.authorizationStatus
+                          if st == .denied {
+                              self.notificationsEnabled = false
+                              self.notificationHint = "已打开系统设置，请开启「允许通知」后返回本页"
+                              self.openSystemSettings()
+                              return
+                          }
+                          if st == .authorized || st == .provisional || st == .ephemeral {
+                              self.notificationsEnabled = true
+                              self.notificationHint = ""
+                              return
+                          }
+                          UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                              DispatchQueue.main.async {
+                                  self.notificationsEnabled = granted
+                                  if granted {
+                                      self.notificationHint = ""
+                                  } else {
+                                      self.notificationHint = "未获得通知权限，已打开系统设置，请开启「允许通知」"
+                                      self.openSystemSettings()
+                                  }
+                              }
+                          }
+                      }
                   }
               }
               func evaluate(_ s: PhoneStatus, forecast: ChargeForecast? = nil) {
@@ -3567,6 +3630,7 @@ jobs:
               @State private var sentryAutoOff = true
               @State private var scheduleStatus = ""
               @State private var chargeLimit = 100
+              @AppStorage("m03_stats_period") private var statsPeriod = PhoneStatsPeriod.d7.rawValue
               @ObservedObject private var carModel = PhoneCarModel.shared
               var body: some View {
                   NavigationStack {
@@ -3574,6 +3638,7 @@ jobs:
                           addressSection
                           tokenSection
                           remindersSection
+                          statsPeriodSection
                           sentrySection
                           chargeSection
                           modelSection
@@ -3589,6 +3654,7 @@ jobs:
                           Task { await loadSentrySchedule() }
                           Task { await testConnection() }
                           Task { await checkControlStatus() }
+                          reminders.syncNotificationStatus()
                       }
                       .onDisappear { cacheSentryLocally() }
                       .onChange(of: urlText) { _, newValue in
@@ -3664,12 +3730,31 @@ jobs:
                       }
                       Toggle("允许通知提醒", isOn: Binding(
                           get: { reminders.notificationsEnabled },
-                          set: { _ in reminders.requestNotifications() }
+                          set: { on in
+                              if on { reminders.requestNotifications() }
+                              else { reminders.openSystemSettings() }
+                          }
                       ))
+                      if !reminders.notificationHint.isEmpty {
+                          Text(reminders.notificationHint).font(.footnote).foregroundColor(.orange)
+                      }
                   } header: {
                       Text("智能提醒")
                   } footer: {
                       Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
+                  }
+              }
+              private var statsPeriodSection: some View {
+                  Section {
+                      Picker("统计时间范围", selection: $statsPeriod) {
+                          ForEach(PhoneStatsPeriod.allCases) { p in
+                              Text(p.rawValue).tag(p.rawValue)
+                          }
+                      }
+                  } header: {
+                      Text("统计范围")
+                  } footer: {
+                      Text("用于统计页的能耗与停放、充电记录、哨兵与守护、用车成本，以及长图导出对应统计。")
                   }
               }
               private var sentrySection: some View {
@@ -3926,7 +4011,7 @@ jobs:
                           Text("M03 手表助手").font(.title2.bold())
                           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
                           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-                          Text("版本 3.4.35").font(.footnote).foregroundColor(.secondary)
+                          Text("版本 3.4.36").font(.footnote).foregroundColor(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding()
@@ -3948,6 +4033,8 @@ jobs:
               @State private var themeIdx = 0
               @State private var carSkinId = SkinStorePhone.shared.skinId
               @State private var picked: Set<String> = Set(PhoneShareSection.all.map { $0.id })
+              @AppStorage("m03_stats_period") private var periodRaw = PhoneStatsPeriod.d7.rawValue
+              private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
               private var theme: PosterTheme { posterThemes[min(max(themeIdx, 0), posterThemes.count - 1)] }
               private var accent: Color {
                   let c = CarSkins.find(carSkinId).accent
@@ -3956,15 +4043,18 @@ jobs:
               private var capacity: Double { PhoneLink.shared.carModel.capacity }
               private var nominalRange: Double { Double(PhoneLink.shared.carModel.nominalRange) }
               private var stats: PhoneDriveStats {
-                  PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange)
+                  PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange, period: period)
               }
               private var costPer100: Double? {
                   PhoneChargeOrderStore.costPer100km(
-                      recordedKm: stats.monthKm > 0 ? stats.monthKm : stats.weekKm,
-                      capacity: capacity)
+                      recordedKm: stats.periodKm > 0 ? stats.periodKm : stats.weekKm,
+                      capacity: capacity, period: period)
               }
               private var avgPrice: Double? {
-                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity)
+                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity, period: period)
+              }
+              private var periodOrders: [PhoneChargeOrder] {
+                  PhoneChargeOrderStore.filteredOrders(in: period)
               }
               private var forecast: ChargeForecast? {
                   PhoneChargeForecast.estimate(status: model.status, stats: stats,
@@ -3980,30 +4070,32 @@ jobs:
                               Button {
                                   posterImage = makePoster()
                                   savedMessage = ""
-                                  showingShare = posterImage != nil
+                                  showingShare = false
                               } label: {
-                                  Label("生成长图", systemImage: "wand.and.stars")
+                                  Label("生成长图并预览", systemImage: "wand.and.stars")
                                       .frame(maxWidth: .infinity).frame(height: 46)
                               }
                               .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
                               if let img = posterImage {
+                                  Text("长图预览 · 确认后再保存")
+                                      .font(.caption.weight(.semibold)).foregroundColor(.secondary)
                                   Image(uiImage: img)
                                       .resizable().scaledToFit()
                                       .clipShape(RoundedRectangle(cornerRadius: 16))
                                       .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
                                   HStack(spacing: 12) {
                                       Button {
-                                          showingShare = true
+                                          UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
+                                          savedMessage = "已存到相册"
                                       } label: {
-                                          Label("分享", systemImage: "square.and.arrow.up")
+                                          Label("保存长图", systemImage: "photo")
                                               .frame(maxWidth: .infinity).frame(height: 44)
                                       }
                                       .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
                                       Button {
-                                          UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
-                                          savedMessage = "已存到相册"
+                                          showingShare = true
                                       } label: {
-                                          Label("存相册", systemImage: "photo")
+                                          Label("分享", systemImage: "square.and.arrow.up")
                                               .frame(maxWidth: .infinity).frame(height: 44)
                                       }
                                       .buttonStyle(.bordered)
@@ -4143,7 +4235,7 @@ jobs:
                                   .font(.system(size: 10, weight: .medium))
                                   .foregroundColor(t.sub)
                               Spacer(minLength: 0)
-                              Text("公众号：我真的很怕热。")
+                              Text("公众号：我真的很怕热")
                                   .font(.system(size: 10, weight: .semibold))
                                   .foregroundColor(t.text)
                           }
@@ -4192,6 +4284,10 @@ jobs:
                           posterChip("车窗", (s?.windowsClosed ?? false) ? "已关闭" : "有窗未关", t: t)
                           posterChip("里程", s?.odoKm.map { "\($0) km" } ?? "—", t: t)
                       }
+                      Text("\(period.rawValue)统计 · 行驶 \(stats.periodKm) km · 百公里电耗 \(stats.avgConsumption.map { String(format: "%.1f", $0) } ?? "—") kWh · 充电 \(stats.chargeCount) 次 · 哨兵 \(String(format: "%.1f", stats.sentryHours)) 小时")
+                          .font(.system(size: 10, weight: .medium))
+                          .foregroundColor(t.sub)
+                          .lineLimit(2)
                   }
               }
               private func posterRange(s: PhoneStatus?, t: PosterTheme) -> some View {
@@ -4242,7 +4338,7 @@ jobs:
                   }
               }
               private func posterEnergy(t: PosterTheme) -> some View {
-                  posterBox("能耗与停放", t: t) {
+                  posterBox("能耗与停放（\(period.rawValue)）", t: t) {
                       HStack(spacing: 6) {
                           posterCell("百公里电耗", stats.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", t: t)
                           posterCell("满电续航", stats.fullRange.map(String.init) ?? "—", t: t)
@@ -4256,15 +4352,16 @@ jobs:
                   }
               }
               private func posterCharge(t: PosterTheme) -> some View {
-                  posterBox("充电记录", t: t) {
+                  posterBox("充电记录（\(period.rawValue)）", t: t) {
                       HStack(spacing: 6) {
                           posterCell("充电次数", "\(stats.chargeCount) 次", t: t)
                           posterCell("累计补能", String(format: "%.1f kWh", stats.chargeEnergyKWh), t: t)
+                          posterCell("订单", "\(periodOrders.count) 笔 / ¥\(String(format: "%.1f", PhoneChargeOrderStore.totalAmount(in: period)))", t: t)
                       }
                   }
               }
               private func posterSentry(t: PosterTheme) -> some View {
-                  posterBox("哨兵与守护", t: t) {
+                  posterBox("哨兵与守护（\(period.rawValue)）", t: t) {
                       HStack(spacing: 6) {
                           posterCell("哨兵时长", String(format: "%.1f 小时", stats.sentryHours), t: t)
                           posterCell("安全预警", "\(sentry.events.count) 条", t: t)
@@ -4272,7 +4369,7 @@ jobs:
                   }
               }
               private func posterCost(t: PosterTheme) -> some View {
-                  posterBox("用车成本", t: t) {
+                  posterBox("用车成本（\(period.rawValue)）", t: t) {
                       HStack(spacing: 6) {
                           posterCell("百公里成本", costPer100.map { String(format: "¥%.1f", $0) } ?? "—", t: t)
                           posterCell("平均电价", avgPrice.map { String(format: "¥%.2f", $0) } ?? "—", t: t)
@@ -4544,6 +4641,7 @@ jobs:
                   let config = WKWebViewConfiguration()
                   config.allowsInlineMediaPlayback = false
                   config.userContentController.add(context.coordinator, name: "carReady")
+                  config.userContentController.add(context.coordinator, name: "carFail")
                   let web = WKWebView(frame: .zero, configuration: config)
                   web.navigationDelegate = context.coordinator
                   web.isOpaque = false
@@ -4583,6 +4681,10 @@ jobs:
                   init(ready: Binding<Bool>) { self.ready = ready }
                   func userContentController(_ userContentController: WKUserContentController,
                                              didReceive message: WKScriptMessage) {
+                      if message.name == "carFail" {
+                          ready.wrappedValue = false
+                          return
+                      }
                       ready.wrappedValue = true
                       if let web = message.webView { apply(to: web, force: true) }
                   }
@@ -4626,6 +4728,41 @@ jobs:
           IOS_PHONESKINGALLERYVIEW_EOF
           cat > iPhoneApp/PhoneStatsStore.swift <<'IOS_PHONESTATSSTORE_EOF'
           import Foundation
+          enum PhoneStatsPeriod: String, CaseIterable, Identifiable {
+              case d7 = "7天内"
+              case d30 = "30天内"
+              case month = "当月"
+              case quarter = "当季"
+              case year = "当年"
+              var id: String { rawValue }
+              static let key = "m03_stats_period"
+              static var saved: PhoneStatsPeriod {
+                  get { PhoneStatsPeriod(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .d7 }
+                  set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+              }
+              var startDate: Date {
+                  let cal = Calendar.current
+                  let now = Date()
+                  switch self {
+                  case .d7: return cal.startOfDay(for: now).addingTimeInterval(-6 * 86400)
+                  case .d30: return cal.startOfDay(for: now).addingTimeInterval(-29 * 86400)
+                  case .month:
+                      return cal.dateInterval(of: .month, for: now)?.start ?? cal.startOfDay(for: now)
+                  case .quarter:
+                      let m = cal.component(.month, from: now)
+                      let y = cal.component(.year, from: now)
+                      var c = DateComponents()
+                      c.year = y; c.month = ((m - 1) / 3) * 3 + 1; c.day = 1
+                      return cal.date(from: c) ?? cal.startOfDay(for: now)
+                  case .year:
+                      let y = cal.component(.year, from: now)
+                      var c = DateComponents()
+                      c.year = y; c.month = 1; c.day = 1
+                      return cal.date(from: c) ?? cal.startOfDay(for: now)
+                  }
+              }
+              var daySpan: Double { max(1.0, Date().timeIntervalSince(startDate) / 86400.0) }
+          }
           struct PhoneDriveSample: Codable {
               let t: TimeInterval
               let soc: Int
@@ -4713,11 +4850,19 @@ jobs:
               var parkedSocDrop: Int = 0
               var parkedSentryKWh: Double = 0
               var parkedSentryShare: Double?
-              static func compute(capacity: Double, nominalRange: Double) -> PhoneDriveStats {
+              var periodLabel = "7天内"
+              var periodKm = 0
+              static func compute(capacity: Double, nominalRange: Double,
+                                  period: PhoneStatsPeriod = .d7) -> PhoneDriveStats {
                   let arr = PhoneStatsStore.samples
                   var st = PhoneDriveStats()
                   st.sampleCount = arr.count
+                  st.periodLabel = period.rawValue
                   guard !arr.isEmpty else { return st }
+                  let periodStart = period.startDate.timeIntervalSince1970
+                  let baseIdx = arr.lastIndex { $0.t < periodStart } ?? -1
+                  let win = Array(arr[max(0, baseIdx)..<arr.count])
+                  st.periodKm = win.count >= 2 ? max(0, win.last!.odo - win.first!.odo) : 0
                   let cal = Calendar.current
                   let now = Date()
                   let startToday = cal.startOfDay(for: now).timeIntervalSince1970
@@ -4738,16 +4883,13 @@ jobs:
                   if let last = month.last {
                       st.monthKm = max(0, last.odo - (beforeMonth?.odo ?? month.first?.odo ?? last.odo))
                   }
-                  let dayOfMonth = cal.component(.day, from: now)
-                  if dayOfMonth > 0 {
-                      st.dailyAvgKm = Double(st.monthKm) / Double(dayOfMonth)
-                  }
+                  st.dailyAvgKm = Double(st.periodKm) / period.daySpan
                   let start7d = startToday - 6 * 86400
                   var energy = 0.0, distance = 0
                   var speedParts: [Double] = []
-                  if arr.count >= 2 {
-                      for i in 1..<arr.count {
-                          let a = arr[i - 1], b = arr[i]
+                  if win.count >= 2 {
+                      for i in 1..<win.count {
+                          let a = win[i - 1], b = win[i]
                           let dOdo = max(0, b.odo - a.odo)
                           let dSoc = a.soc - b.soc
                           let hours = min(max(b.t - a.t, 0), 3600)
@@ -4783,7 +4925,7 @@ jobs:
                       }
                   }
                   st.energyTotalKWh = energy
-                  st.dailyAvgKWh = (st.energy7dKWh + st.parkedEnergyTotalKWh) / 7.0
+                  st.dailyAvgKWh = (energy + st.parkedEnergyTotalKWh) / period.daySpan
                   if distance > 0 {
                       st.avgConsumption = energy / Double(distance) * 100
                       if energy > 0 { st.rangeEfficiency = Double(distance) / energy }
@@ -4792,18 +4934,18 @@ jobs:
                   if energy + st.parkedEnergy > 0 {
                       st.parkedEnergyRatio = st.parkedEnergy / (energy + st.parkedEnergy) * 100
                   }
-                  st.avgSoc = Double(arr.reduce(0) { $0 + $1.soc }) / Double(arr.count)
-                  if arr.count >= 2 {
+                  st.avgSoc = Double(win.reduce(0) { $0 + $1.soc }) / Double(win.count)
+                  if win.count >= 2 {
                       var idle: [Double] = []
-                      for i in 1..<arr.count where arr[i].odo == arr[i - 1].odo {
-                          idle.append((arr[i].t - arr[i - 1].t) / 3600.0)
+                      for i in 1..<win.count where win[i].odo == win[i - 1].odo {
+                          idle.append((win[i].t - win[i - 1].t) / 3600.0)
                       }
                       st.longestIdleHours = idle.max()
                   }
                   var tripKm = 0
                   var lastMoving: TimeInterval?
-                  for i in 1..<arr.count {
-                      let a = arr[i - 1], b = arr[i]
+                  for i in 1..<win.count {
+                      let a = win[i - 1], b = win[i]
                       let d = max(0, b.odo - a.odo)
                       if d > 0 {
                           if let last = lastMoving, b.t - last > 1200 {
@@ -4819,12 +4961,12 @@ jobs:
                       st.tripCount += 1
                       st.longestTripKm = max(st.longestTripKm, tripKm)
                   }
-                  if st.tripCount > 0 { st.avgTripKm = Double(st.weekKm) / Double(st.tripCount) }
+                  if st.tripCount > 0 { st.avgTripKm = Double(st.periodKm) / Double(st.tripCount) }
                   var chargeStartSoc: Int?
                   var chargeStarts: [TimeInterval] = []
                   var gains: [Double] = []
-                  for i in 0..<arr.count {
-                      let p = arr[i]
+                  for i in 0..<win.count {
+                      let p = win[i]
                       if p.charging, chargeStartSoc == nil {
                           chargeStartSoc = p.soc
                           chargeStarts.append(p.t)
@@ -4846,10 +4988,10 @@ jobs:
                       st.avgChargeGapHours = gaps.reduce(0, +) / Double(gaps.count)
                   }
                   if nominalRange > 0 {
-                      let high = arr.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
+                      let high = win.filter { $0.soc >= 95 }.map { $0.range }.max() ?? 0
                       if high > 0 { st.rangeAchievement = Double(high) / nominalRange * 100 }
                   }
-                  if st.fullRange == nil, let last = arr.last, last.soc > 5, last.range > 0 {
+                  if st.fullRange == nil, let last = win.last, last.soc > 5, last.range > 0 {
                       st.fullRange = Int(Double(last.range) / Double(last.soc) * 100)
                   } else if nominalRange > 0 {
                       st.fullRange = Int(nominalRange)
@@ -4869,23 +5011,23 @@ jobs:
                       st.dailyKm.append(PhoneDayKm(date: day, km: max(0, last.odo - base)))
                   }
                   st.activeDays = st.dailyKm.filter { $0.km > 0 }.count
-                  if arr.count >= 2, let last = arr.last {
+                  if win.count >= 2, let last = win.last {
                       var startIdx = 0
-                      for i in stride(from: arr.count - 1, through: 1, by: -1) {
-                          let a = arr[i - 1], b = arr[i]
+                      for i in stride(from: win.count - 1, through: 1, by: -1) {
+                          let a = win[i - 1], b = win[i]
                           if b.odo > a.odo || b.charging {
                               startIdx = i
                               break
                           }
                       }
-                      let start = arr[startIdx]
+                      let start = win[startIdx]
                       let hours = (last.t - start.t) / 3600.0
                       if hours >= 1 {
                           let drop = max(0, start.soc - last.soc)
                           let kwh = Double(drop) / 100.0 * capacity
                           var sentrySeconds = 0.0
-                          for i in (startIdx + 1)..<arr.count {
-                              let a = arr[i - 1], b = arr[i]
+                          for i in (startIdx + 1)..<win.count {
+                              let a = win[i - 1], b = win[i]
                               if b.sentry {
                                   sentrySeconds += min(max(b.t - a.t, 0), 21600)
                               }
@@ -4927,6 +5069,8 @@ jobs:
                   }
               }
               @State private var statsVersion = 0
+              @AppStorage("m03_stats_period") private var periodRaw = PhoneStatsPeriod.d7.rawValue
+              private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
               private let tabKey = "m03_stats_last_tab"
               @State private var tab: StatsTab = StatsTab(rawValue:
                   UserDefaults.standard.string(forKey: "m03_stats_last_tab") ?? "") ?? .drive
@@ -4938,19 +5082,31 @@ jobs:
               }
               private var st: PhoneDriveStats {
                   _ = statsVersion // 触发清除数据后的重算；不要配合 .id()，否则会无限重建
-                  return PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange)
+                  return PhoneDriveStats.compute(capacity: capacity, nominalRange: nominalRange, period: period)
               }
               private var costPer100: Double? {
-                  PhoneChargeOrderStore.costPer100km(recordedKm: st.monthKm > 0 ? st.monthKm : st.weekKm,
-                                                     capacity: capacity)
+                  PhoneChargeOrderStore.costPer100km(recordedKm: st.periodKm > 0 ? st.periodKm : st.weekKm,
+                                                     capacity: capacity, period: period)
               }
               private var avgPrice: Double? {
-                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity)
+                  PhoneChargeOrderStore.avgPricePerKWh(capacity: capacity, period: period)
+              }
+              private var periodOrders: [PhoneChargeOrder] {
+                  PhoneChargeOrderStore.filteredOrders(in: period)
               }
               var body: some View {
                   NavigationStack {
                       ScrollView {
                           VStack(spacing: 18) {
+                              HStack(spacing: 6) {
+                                  Image(systemName: "calendar.badge.clock").font(.caption).foregroundColor(PhoneTheme.green)
+                                  Text("统计范围：\(period.rawValue)").font(.caption.weight(.semibold)).foregroundColor(PhoneTheme.ink)
+                                  Spacer(minLength: 0)
+                                  Text("设置中可切换").font(.caption2).foregroundColor(.secondary)
+                              }
+                              .padding(.horizontal, 12).padding(.vertical, 8)
+                              .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 12))
+                              .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
                               tabBar
                               tabContent
                               Button {
@@ -5045,7 +5201,7 @@ jobs:
               }
               private var energyContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("能耗核心", icon: "bolt.fill")
+                      sectionTitle("能耗核心（\(period.rawValue)）", icon: "bolt.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "bolt.fill", title: "百公里电耗",
                                         value: st.avgConsumption.map { String(format: "%.1f", $0) } ?? "—", unit: "kWh")
@@ -5062,7 +5218,7 @@ jobs:
                                         value: String(format: "%.2f", st.energyTodayKWh), unit: "kWh")
                           PhoneStatCard(icon: "calendar.badge.clock", title: "本周耗电",
                                         value: String(format: "%.1f", st.energyWeekKWh), unit: "kWh")
-                          PhoneStatCard(icon: "chart.line.uptrend.xyaxis", title: "近7天日均",
+                          PhoneStatCard(icon: "chart.line.uptrend.xyaxis", title: "区间日均",
                                         value: String(format: "%.2f", st.dailyAvgKWh), unit: "kWh/天")
                           PhoneStatCard(icon: "bolt.circle.fill", title: "累计行驶耗电",
                                         value: String(format: "%.1f", st.energyTotalKWh), unit: "kWh")
@@ -5079,7 +5235,7 @@ jobs:
               }
               private var chargeContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("充电记录", icon: "battery.plus.fill")
+                      sectionTitle("充电记录（\(period.rawValue)）", icon: "battery.plus.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "battery.plus.fill", title: "充电次数",
                                         value: "\(st.chargeCount)", unit: "次")
@@ -5094,21 +5250,21 @@ jobs:
                           PhoneStatCard(icon: "bolt.badge.clock.fill", title: "大幅补能次数",
                                         value: "\(st.highChargeCount)", unit: "次")
                       }
-                      sectionTitle("订单汇总", icon: "yuan.sign.circle.fill")
+                      sectionTitle("订单汇总（\(period.rawValue)）", icon: "yuan.sign.circle.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "doc.text.fill", title: "充电订单",
-                                        value: "\(PhoneChargeOrderStore.orders.count)", unit: "笔")
+                                        value: "\(periodOrders.count)", unit: "笔")
                           PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
-                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount), unit: "")
+                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
                           PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
-                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh), unit: "kWh")
+                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
                       }
                       chargeOrdersLink
                   }
               }
               private var sentryContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("哨兵与守护", icon: "shield.fill")
+                      sectionTitle("哨兵与守护（\(period.rawValue)）", icon: "shield.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "shield.fill", title: "哨兵时长",
                                         value: String(format: "%.1f", st.sentryHours), unit: "小时")
@@ -5144,7 +5300,7 @@ jobs:
               }
               private var costContent: some View {
                   VStack(spacing: 18) {
-                      sectionTitle("用车成本", icon: "yuan.sign")
+                      sectionTitle("用车成本（\(period.rawValue)）", icon: "yuan.sign")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           if let c = costPer100 {
                               PhoneStatCard(icon: "yuan.sign.circle.fill", title: "百公里成本",
@@ -5163,14 +5319,14 @@ jobs:
                               .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 16))
                               .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneTheme.border, lineWidth: 1))
                       }
-                      sectionTitle("订单明细", icon: "doc.text.fill")
+                      sectionTitle("订单明细（\(period.rawValue)）", icon: "doc.text.fill")
                       LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                           PhoneStatCard(icon: "doc.text.fill", title: "订单笔数",
-                                        value: "\(PhoneChargeOrderStore.orders.count)", unit: "笔")
+                                        value: "\(periodOrders.count)", unit: "笔")
                           PhoneStatCard(icon: "yuan.sign.circle.fill", title: "累计花费",
-                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount), unit: "")
+                                        value: String(format: "¥%.1f", PhoneChargeOrderStore.totalAmount(in: period)), unit: "")
                           PhoneStatCard(icon: "bolt.fill", title: "订单总电量",
-                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh), unit: "kWh")
+                                        value: String(format: "%.1f", PhoneChargeOrderStore.totalKWh(in: period)), unit: "kWh")
                       }
                       chargeOrdersLink
                   }
@@ -6971,32 +7127,18 @@ jobs:
                       .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10), lineWidth: 0.8))
               }
               private func seasonTireAdvice() -> String {
-                  let month = Calendar.current.component(.month, from: Date())
-                  let season: String
-                  let bar: String
-                  switch month {
-                  case 3...5: season = "春"; bar = "2.5"
-                  case 6...8: season = "夏"; bar = "2.4"
-                  case 9...11: season = "秋"; bar = "2.5"
-                  default: season = "冬"; bar = "2.6"
-                  }
-                  return "当前是\(season)季，建议胎压加到 \(bar) bar"
+                  "小鹏官方标准：舒适 2.5 bar，经济/满载 2.8 bar，无需区分冬夏"
               }
-              private func seasonSuggestedBar() -> Double {
-                  let month = Calendar.current.component(.month, from: Date())
-                  switch month {
-                  case 3...5, 9...11: return 2.5
-                  case 6...8: return 2.4
-                  default: return 2.6
-                  }
-              }
+              private func seasonSuggestedBar() -> Double { 2.5 }
+              private func seasonMaxBar() -> Double { 2.8 }
               private func tirePairColor(_ a: Int?, _ b: Int?) -> Color {
                   let vals = [a, b].compactMap { $0 }
                   if vals.isEmpty { return Theme.dim2 }
-                  let suggested = seasonSuggestedBar()
+                  let low = seasonSuggestedBar()
+                  let high = seasonMaxBar()
                   let abnormal = vals.contains { v in
                       let bar = Double(v) / 100.0
-                      return bar < suggested || bar > suggested + 0.4
+                      return bar < low || bar > high
                   }
                   return abnormal ? Theme.danger : Theme.mint
               }
@@ -7413,7 +7555,7 @@ jobs:
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
                           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
                               .font(.system(size: 12)).foregroundColor(Theme.dim)
-                          Text("版本 3.4.35").font(.system(size: 11)).foregroundColor(Theme.dim2)
+                          Text("版本 3.4.36").font(.system(size: 11)).foregroundColor(Theme.dim2)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading)
                       .padding(.vertical, 4)
@@ -8433,12 +8575,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.35.ipa Payload
-          ls -lh M03Watch-v3.4.35.ipa
+          zip -q -r M03Watch-v3.4.36.ipa Payload
+          ls -lh M03Watch-v3.4.36.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.35-IPA
-          path: M03Watch-v3.4.35.ipa
+          name: M03Watch-v3.4.36-IPA
+          path: M03Watch-v3.4.36.ipa
           retention-days: 30
