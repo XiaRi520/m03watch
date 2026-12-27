@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.43"
-              CURRENT_PROJECT_VERSION: "83"
+              MARKETING_VERSION: "3.4.44"
+              CURRENT_PROJECT_VERSION: "84"
           targets:
             M03Watch:
               type: application
@@ -729,11 +729,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.43</string>
+            <string>3.4.44</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>83</string>
+            <string>84</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +759,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.43</string>
+            <string>3.4.44</string>
             <key>CFBundleVersion</key>
-            <string>83</string>
+            <string>84</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4278,7 +4278,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.43").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.44").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -7314,11 +7314,11 @@ jobs:
           Spacer(minLength: 0)
           if let tip = tireTip {
           Text(tip)
-          .font(.system(size: 8, weight: .medium))
-          .foregroundColor(Theme.mint.opacity(0.85))
+          .font(.system(size: 8.5, weight: .semibold))
+          .foregroundColor(.white)
           .lineLimit(1).minimumScaleFactor(0.7)
           .frame(maxWidth: .infinity, alignment: .center)
-          .padding(.horizontal, 6)
+          .padding(.horizontal, 8)
           .padding(.bottom, 3)
           .contentShape(Rectangle())
           .onTapGesture { tireTip = nil }
@@ -7332,7 +7332,7 @@ jobs:
           color: tirePairColor(s.tires[2], s.tires[3]))
           .onTapGesture { tireTip = seasonTireAdvice() }
           }
-          .padding(.horizontal, 4)
+          .padding(.horizontal, 8)
           .padding(.bottom, 0)
           }
           HStack(spacing: 5) {
@@ -7409,9 +7409,12 @@ jobs:
           }
           private func wheelBadge(text: String, color: Color) -> some View {
           Text(text)
-          .font(.system(size: 8, weight: .medium, design: .rounded))
-          .foregroundColor(color.opacity(0.78)).monospacedDigit()
-          .padding(.horizontal, 2).padding(.vertical, 1)
+          .font(.system(size: 9, weight: .semibold, design: .rounded))
+          .foregroundColor(color).monospacedDigit()
+          .padding(.horizontal, 7).padding(.vertical, 3)
+          .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+          .overlay(RoundedRectangle(cornerRadius: 8)
+          .stroke(Color.white.opacity(0.18), lineWidth: 0.8))
           }
           private func seasonTireAdvice() -> String {
           "小鹏官方标准：舒适 2.5 bar，经济/满载 2.8 bar，无需区分冬夏"
@@ -7427,7 +7430,8 @@ jobs:
           let bar = Double(v) / 100.0
           return bar < low || bar > high
           }
-          return abnormal ? Theme.danger : Theme.mint
+          return abnormal ? Color(red: 1.0, green: 0.42, blue: 0.38)
+          : Color(red: 0.36, green: 0.94, blue: 0.62)
           }
           }
           struct CarArtLarge: View {
@@ -7842,7 +7846,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.43").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.44").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -8911,12 +8915,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.43.ipa Payload
-          ls -lh M03Watch-v3.4.43.ipa
+          zip -q -r M03Watch-v3.4.44.ipa Payload
+          ls -lh M03Watch-v3.4.44.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.43-IPA
-          path: M03Watch-v3.4.43.ipa
+          name: M03Watch-v3.4.44-IPA
+          path: M03Watch-v3.4.44.ipa
           retention-days: 30
