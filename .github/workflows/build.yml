@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.45"
-              CURRENT_PROJECT_VERSION: "85"
+              MARKETING_VERSION: "3.4.46"
+              CURRENT_PROJECT_VERSION: "86"
           targets:
             M03Watch:
               type: application
@@ -107,620 +107,638 @@ jobs:
           cat > WatchApp/WatchSettingsPages.swift <<'WATCH_SETTINGS_EOF'
           import SwiftUI
           struct WatchSettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject var link = WatchLink.shared
-              @ObservedObject private var safety = WatchSafety.shared
-              @Binding var tab: Int
-              init(tab: Binding<Int>) {
-                  self._tab = tab
-              }
-              var body: some View {
-                  NavigationStack {
-                      ScrollView {
-                          VStack(spacing: 7) {
-                              primaryLinks
-                              settingsLinks
-                              infoCard
-                              quickActions
-                              if !link.controlFeedback.isEmpty {
-                                  Text(link.controlFeedback)
-                                      .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
-                                      .lineLimit(2).multilineTextAlignment(.center)
-                              }
-                          }
-                          .padding(.horizontal, 8)
-                          .padding(.vertical, 4)
-                      }
-                      .navigationTitle("设置")
-                      .onAppear { model.reloadSettings() }
-                  }
-              }
-              private var primaryLinks: some View {
-                  VStack(spacing: 6) {
-                      NavigationLink { ControlPage() } label: {
-                          SettingRow(icon: "lock.fill", title: "车控", color: Theme.mint)
-                      }.buttonStyle(.plain)
-                      NavigationLink { ChargePage() } label: {
-                          SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
-                      }.buttonStyle(.plain)
-                      NavigationLink { StatsDetailPage() } label: {
-                          SettingRow(icon: "chart.bar.fill", title: "行程统计", color: Theme.accent)
-                      }.buttonStyle(.plain)
-                  }
-              }
-              private var settingsLinks: some View {
-                  VStack(spacing: 6) {
-                      NavigationLink { WatchServerSettingsPage() } label: {
-                          SettingRow(icon: "server.rack", title: "车况地址与自检", color: Theme.accent,
-                                     value: serverStateText, valueColor: serverStateColor)
-                      }.buttonStyle(.plain)
-                      NavigationLink { WatchRemindersView() } label: {
-                          SettingRow(icon: "bell.badge.fill", title: "智能提醒", color:
-                                     safety.reminders.isEmpty ? Theme.mint : Theme.amber,
-                                     value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条")
-                      }.buttonStyle(.plain)
-                      NavigationLink { WatchSafetyView() } label: {
-                          SettingRow(icon: "shield.fill", title: "安全预警", color:
-                                     safety.alerts.isEmpty ? Theme.mint : Theme.danger,
-                                     value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条")
-                      }.buttonStyle(.plain)
-                      SettingRow(icon: "bell", title: "允许通知提醒", color: Theme.dim,
-                                 value: "iPhone 设置", chevron: false)
-                      NavigationLink { WatchSentrySettingsPage() } label: {
-                          SettingRow(icon: "shield.fill", title: "哨兵设置", color: Theme.mint,
-                                     value: watchSentrySummary())
-                      }.buttonStyle(.plain)
-                      NavigationLink { WatchChargeSettingsPage() } label: {
-                          SettingRow(icon: "bolt.fill", title: "充电上限与预约", color: Theme.accent,
-                                     value: "\(model.status?.chargeLimit ?? 100)%")
-                      }.buttonStyle(.plain)
-                      NavigationLink { WatchModelSettingsPage() } label: {
-                          SettingRow(icon: "car.fill", title: "车型", color: Theme.accent,
-                                     value: model.carTitle)
-                      }.buttonStyle(.plain)
-                      NavigationLink { WatchSkinSettingsPage() } label: {
-                          SettingRow(icon: "paintbrush.fill", title: "车机皮肤", color: Theme.accent,
-                                     value: skinName(model.skinId))
-                      }.buttonStyle(.plain)
-                      SettingRow(icon: "icloud.fill", title: "数据上传", color: Theme.accent,
-                                 value: "已开启", chevron: false)
-                      NavigationLink { WatchActionLogPage() } label: {
-                          SettingRow(icon: "list.bullet.rectangle", title: "操作日志", color: Theme.dim)
-                      }.buttonStyle(.plain)
-                      NavigationLink { AboutPage() } label: {
-                          SettingRow(icon: "info.circle.fill", title: "关于与帮助", color: Theme.dim)
-                      }.buttonStyle(.plain)
-                  }
-              }
-              private var serverStateText: String {
-                  if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "未设置" }
-                  return model.errorText == nil ? "正常" : "异常"
-              }
-              private var serverStateColor: Color {
-                  if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Theme.dim }
-                  return model.errorText == nil ? Theme.mint : Theme.danger
-              }
-              private var infoCard: some View {
-                  VStack(alignment: .leading, spacing: 6) {
-                      RowView(title: "连接", value: serverStateText, color: serverStateColor)
-                      RowView(title: "车型", value: model.carTitle)
-                      RowView(title: "皮肤", value: skinName(model.skinId), color: Theme.accent)
-                      RowView(title: "哨兵", value: model.status?.sentryText ?? "--",
-                              color: model.status?.sentryOn == true ? Theme.mint : .white)
-                      RowView(title: "哨兵设置", value: watchSentrySummary(), color: Theme.mint)
-                      RowView(title: "充电上限", value: "\(model.status?.chargeLimit ?? 100)%")
-                      RowView(title: "刷新", value: "每 3 秒")
-                  }
-                  .padding(10)
-                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
-              }
-              private var quickActions: some View {
-                  HStack(spacing: 6) {
-                      Button { runSentry() } label: {
-                          Label("哨兵", systemImage: "shield.fill")
-                              .font(.system(size: 12, weight: .semibold))
-                              .frame(maxWidth: .infinity).frame(height: 30)
-                      }
-                      .buttonStyle(.bordered).tint(Theme.mint)
-                      Button { Task { await model.refresh() } } label: {
-                          Label("刷新", systemImage: "arrow.clockwise")
-                              .font(.system(size: 12, weight: .semibold))
-                              .frame(maxWidth: .infinity).frame(height: 30)
-                      }
-                      .buttonStyle(.bordered).tint(Theme.accent)
-                  }
-              }
-              private func runSentry() {
-                  let willTurnOn = !(model.status?.sentryOn == true)
-                  let cmd = willTurnOn ? "sentryOn" : "sentryOff"
-                  link.sendControlDirect(cmd, label: willTurnOn ? "开哨兵" : "关哨兵")
-              }
+          @ObservedObject var model = CarModel.shared
+          @ObservedObject var link = WatchLink.shared
+          @ObservedObject private var safety = WatchSafety.shared
+          @Binding var tab: Int
+          @State private var showSentryConfirm = false
+          init(tab: Binding<Int>) {
+          self._tab = tab
+          }
+          var body: some View {
+          NavigationStack {
+          ScrollView {
+          VStack(spacing: 7) {
+          primaryLinks
+          settingsLinks
+          infoCard
+          quickActions
+          if !link.controlFeedback.isEmpty {
+          Text(link.controlFeedback)
+          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+          .lineLimit(2).multilineTextAlignment(.center)
+          }
+          }
+          .padding(.horizontal, 8)
+          .padding(.vertical, 4)
+          }
+          .navigationTitle("设置")
+          .onAppear { model.reloadSettings() }
+          .alert("确认车控", isPresented: $showSentryConfirm) {
+          Button("取消") { }
+          Button("确定") {
+          let willTurnOn = !(model.status?.sentryOn == true)
+          link.sendControlDirect(willTurnOn ? "sentryOn" : "sentryOff",
+          label: willTurnOn ? "开哨兵" : "关哨兵")
+          }
+          } message: {
+          Text("确定要\(model.status?.sentryOn == true ? "关闭" : "开启")哨兵吗？")
+          }
+          }
+          }
+          private var primaryLinks: some View {
+          VStack(spacing: 6) {
+          NavigationLink { ControlPage() } label: {
+          SettingRow(icon: "lock.fill", title: "车控", color: Theme.mint)
+          }.buttonStyle(.plain)
+          NavigationLink { ChargePage() } label: {
+          SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
+          }.buttonStyle(.plain)
+          NavigationLink { StatsDetailPage() } label: {
+          SettingRow(icon: "chart.bar.fill", title: "行程统计", color: Theme.accent)
+          }.buttonStyle(.plain)
+          }
+          }
+          private var settingsLinks: some View {
+          VStack(spacing: 6) {
+          NavigationLink { WatchServerSettingsPage() } label: {
+          SettingRow(icon: "server.rack", title: "车况地址与自检", color: Theme.accent,
+          value: serverStateText, valueColor: serverStateColor)
+          }.buttonStyle(.plain)
+          NavigationLink { WatchRemindersView() } label: {
+          SettingRow(icon: "bell.badge.fill", title: "智能提醒", color:
+          safety.reminders.isEmpty ? Theme.mint : Theme.amber,
+          value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条")
+          }.buttonStyle(.plain)
+          NavigationLink { WatchSafetyView() } label: {
+          SettingRow(icon: "shield.fill", title: "安全预警", color:
+          safety.alerts.isEmpty ? Theme.mint : Theme.danger,
+          value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条")
+          }.buttonStyle(.plain)
+          SettingRow(icon: "bell", title: "允许通知提醒", color: Theme.dim,
+          value: "iPhone 设置", chevron: false)
+          NavigationLink { WatchSentrySettingsPage() } label: {
+          SettingRow(icon: "shield.fill", title: "哨兵设置", color: Theme.mint,
+          value: watchSentrySummary())
+          }.buttonStyle(.plain)
+          NavigationLink { WatchChargeSettingsPage() } label: {
+          SettingRow(icon: "bolt.fill", title: "充电上限与预约", color: Theme.accent,
+          value: "\(model.status?.chargeLimit ?? 100)%")
+          }.buttonStyle(.plain)
+          NavigationLink { WatchModelSettingsPage() } label: {
+          SettingRow(icon: "car.fill", title: "车型", color: Theme.accent,
+          value: model.carTitle)
+          }.buttonStyle(.plain)
+          NavigationLink { WatchSkinSettingsPage() } label: {
+          SettingRow(icon: "paintbrush.fill", title: "车机皮肤", color: Theme.accent,
+          value: skinName(model.skinId))
+          }.buttonStyle(.plain)
+          SettingRow(icon: "icloud.fill", title: "数据上传", color: Theme.accent,
+          value: "已开启", chevron: false)
+          NavigationLink { WatchActionLogPage() } label: {
+          SettingRow(icon: "list.bullet.rectangle", title: "操作日志", color: Theme.dim)
+          }.buttonStyle(.plain)
+          NavigationLink { AboutPage() } label: {
+          SettingRow(icon: "info.circle.fill", title: "关于与帮助", color: Theme.dim)
+          }.buttonStyle(.plain)
+          }
+          }
+          private var serverStateText: String {
+          if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "未设置" }
+          return model.errorText == nil ? "正常" : "异常"
+          }
+          private var serverStateColor: Color {
+          if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Theme.dim }
+          return model.errorText == nil ? Theme.mint : Theme.danger
+          }
+          private var infoCard: some View {
+          VStack(alignment: .leading, spacing: 6) {
+          RowView(title: "连接", value: serverStateText, color: serverStateColor)
+          RowView(title: "车型", value: model.carTitle)
+          RowView(title: "皮肤", value: skinName(model.skinId), color: Theme.accent)
+          RowView(title: "哨兵", value: model.status?.sentryText ?? "--",
+          color: model.status?.sentryOn == true ? Theme.mint : .white)
+          RowView(title: "哨兵设置", value: watchSentrySummary(), color: Theme.mint)
+          RowView(title: "充电上限", value: "\(model.status?.chargeLimit ?? 100)%")
+          RowView(title: "刷新", value: "每 3 秒")
+          }
+          .padding(10)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
+          }
+          private var quickActions: some View {
+          HStack(spacing: 6) {
+          Button { runSentry() } label: {
+          Label("哨兵", systemImage: "shield.fill")
+          .font(.system(size: 12, weight: .semibold))
+          .frame(maxWidth: .infinity).frame(height: 30)
+          }
+          .buttonStyle(.bordered).tint(Theme.mint)
+          Button { Task { await model.refresh() } } label: {
+          Label("刷新", systemImage: "arrow.clockwise")
+          .font(.system(size: 12, weight: .semibold))
+          .frame(maxWidth: .infinity).frame(height: 30)
+          }
+          .buttonStyle(.bordered).tint(Theme.accent)
+          }
+          }
+          private func runSentry() {
+          showSentryConfirm = true
+          }
           }
           struct WatchServerSettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject var link = WatchLink.shared
-              @State private var urlText = SettingsStore.baseURL
-              @State private var token = WatchLink.shared.controlToken
-              @State private var result = ""
-              @State private var requested = false
-              private var savedBase: String {
-                  SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-              }
-              private var linkStateText: String {
-                  if savedBase.isEmpty && model.status == nil { return "未设置地址" }
-                  return model.errorText == nil ? "正常" : "异常"
-              }
-              private var linkStateColor: Color {
-                  if savedBase.isEmpty && model.status == nil { return Theme.dim }
-                  return model.errorText == nil ? Theme.mint : Theme.danger
-              }
-              var body: some View {
-                  ScrollView {
-                      VStack(alignment: .leading, spacing: 8) {
-                          VStack(alignment: .leading, spacing: 4) {
-                              Text("车况地址").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
-                              TextField("http://192.168.x.x:8890", text: $urlText)
-                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                  .font(.system(size: 12))
-                                  .padding(8)
-                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                                  .onChange(of: urlText) { _, v in
-                                      let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                                      guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
-                                      SettingsStore.setBaseURL(t)
-                                      model.reloadSettings()
-                                      Task { await model.refresh() }
-                                  }
-                          }
-                          VStack(alignment: .leading, spacing: 4) {
-                              Text("车控令牌").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
-                              TextField("车控令牌", text: $token)
-                                  .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                  .font(.system(size: 12))
-                                  .padding(8)
-                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                                  .onChange(of: token) { _, v in
-                                      let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                                      UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
-                                  }
-                          }
-                          Button("从 iPhone 重新同步") {
-                              link.requestConfigFromPhone()
-                              result = "正在向 iPhone 请求配置…"
-                          }
-                          .buttonStyle(.bordered).tint(Theme.dim)
-                          .frame(maxWidth: .infinity)
-                          if !result.isEmpty {
-                              Text(result).font(.system(size: 10)).foregroundColor(Theme.dim)
-                                  .padding(8).background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                          }
-                          RowView(title: "连接状态", value: linkStateText, color: linkStateColor)
-                          RowView(title: "刷新频率", value: "每 3 秒")
-                      }
-                      .padding(.vertical, 4)
-                  }
-                  .navigationTitle("地址与自检")
-                  .onAppear {
-                      if urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                          urlText = SettingsStore.baseURL
-                      }
-                      token = WatchLink.shared.controlToken
-                      if !requested {
-                          requested = true
-                          link.requestConfigFromPhone()
-                      }
-                      if !savedBase.isEmpty {
-                          Task { await autoCheck() }
-                      }
-                  }
-                  .onChange(of: model.baseURL) { _, v in
-                      if urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !v.isEmpty {
-                          urlText = v
-                      }
-                  }
-              }
-              private func autoCheck() async {
-                  await checkControl()
-                  let ctrlResult = result
-                  await check(path: "/health")
-                  let healthResult = result
-                  result = "\(healthResult)\n\(ctrlResult)"
-              }
-              private func checkControl() async {
-                  var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-                  if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
-                  base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                  guard !base.isEmpty else {
-                      result = "车况服务暂不可用，请稍后重试"
-                      return
-                  }
-                  guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
-                      result = "地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:8890"
-                      return
-                  }
-                  result = "正在自动识别令牌并自检…"
-                  if let found = await link.autoDetectToken() {
-                      token = found
-                  }
-                  guard var comps = URLComponents(string: base + "/control/status"),
-                        comps.scheme != nil, comps.host != nil else {
-                      result = "地址格式不对，请检查主机名与端口"
-                      return
-                  }
-                  comps.queryItems = [URLQueryItem(name: "token", value: token)]
-                  guard let url = comps.url else {
-                      result = "地址格式不对"
-                      return
-                  }
-                  var req = URLRequest(url: url)
-                  req.timeoutInterval = 12
-                  do {
-                      let (data, resp) = try await URLSession.shared.data(for: req)
-                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                      guard code == 200,
-                            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                          result = "自检失败（\(code)）"
-                          return
-                      }
-                      let connected = obj["connected"] as? Bool ?? false
-                      let err = obj["error"] as? String ?? ""
-                      result = connected
-                          ? "自检通过：令牌正确，车控已连接，可以控车。"
-                          : "令牌正确，但车控未连接：\(err.isEmpty ? "请唤醒车机" : err)"
-                  } catch {
-                      result = "自检连不上：\(error.localizedDescription)"
-                  }
-              }
-              private func check(path: String) async {
-                  var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-                  if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
-                  base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                  guard !base.isEmpty else {
-                      result = "车况服务暂不可用，请稍后重试"
-                      return
-                  }
-                  guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
-                      result = "地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:8890"
-                      return
-                  }
-                  guard let comps = URLComponents(string: base + path), comps.scheme != nil, comps.host != nil,
-                        let url = comps.url else {
-                      result = "地址格式不对，请检查主机名与端口，例如 http://192.168.1.10:8890"
-                      return
-                  }
-                  result = "正在自检…"
-                  var req = URLRequest(url: url)
-                  req.timeoutInterval = 12
-                  do {
-                      let (data, resp) = try await URLSession.shared.data(for: req)
-                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                      let raw = String(data: data, encoding: .utf8) ?? ""
-                      result = code == 200 ? "成功：\(String(raw.prefix(140)))" : "失败（\(code)）：\(String(raw.prefix(140)))"
-                  } catch {
-                      let ns = error as NSError
-                      if ns.domain == NSURLErrorDomain && (ns.code == NSURLErrorCannotFindHost || ns.code == NSURLErrorCannotConnectToHost) {
-                          result = "连不上服务器（\(ns.code)）：请确认地址和端口正确，且手表网络能访问到更新服务"
-                      } else {
-                          result = "连不上：\(error.localizedDescription)"
-                      }
-                  }
-              }
+          @ObservedObject var model = CarModel.shared
+          @ObservedObject var link = WatchLink.shared
+          @State private var urlText = SettingsStore.baseURL
+          @State private var token = WatchLink.shared.controlToken
+          @State private var result = ""
+          @State private var requested = false
+          private var savedBase: String {
+          SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+          private var linkStateText: String {
+          if savedBase.isEmpty && model.status == nil { return "未设置地址" }
+          return model.errorText == nil ? "正常" : "异常"
+          }
+          private var linkStateColor: Color {
+          if savedBase.isEmpty && model.status == nil { return Theme.dim }
+          return model.errorText == nil ? Theme.mint : Theme.danger
+          }
+          var body: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: 4) {
+          Text("车况地址").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+          TextField("http://192.168.x.x:8890", text: $urlText)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .font(.system(size: 12))
+          .padding(8)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          .onChange(of: urlText) { _, v in
+          let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
+          SettingsStore.setBaseURL(t)
+          model.reloadSettings()
+          Task { await model.refresh() }
+          }
+          }
+          VStack(alignment: .leading, spacing: 4) {
+          Text("车控令牌").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+          TextField("车控令牌", text: $token)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .font(.system(size: 12))
+          .padding(8)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          .onChange(of: token) { _, v in
+          let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+          UserDefaults.standard.set(t.isEmpty ? "m03watch" : t, forKey: "control_token")
+          }
+          }
+          Button("从 iPhone 重新同步") {
+          link.requestConfigFromPhone()
+          result = "正在向 iPhone 请求配置…"
+          }
+          .buttonStyle(.bordered).tint(Theme.dim)
+          .frame(maxWidth: .infinity)
+          if !result.isEmpty {
+          Text(result).font(.system(size: 10)).foregroundColor(Theme.dim)
+          .padding(8).background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          }
+          RowView(title: "连接状态", value: linkStateText, color: linkStateColor)
+          RowView(title: "刷新频率", value: "每 3 秒")
+          }
+          .padding(.vertical, 4)
+          }
+          .navigationTitle("地址与自检")
+          .onAppear {
+          if urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          urlText = SettingsStore.baseURL
+          }
+          token = WatchLink.shared.controlToken
+          if !requested {
+          requested = true
+          link.requestConfigFromPhone()
+          }
+          if !savedBase.isEmpty {
+          Task { await autoCheck() }
+          }
+          }
+          .onChange(of: model.baseURL) { _, v in
+          if urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !v.isEmpty {
+          urlText = v
+          }
+          }
+          }
+          private func autoCheck() async {
+          await checkControl()
+          let ctrlResult = result
+          await check(path: "/health")
+          let healthResult = result
+          result = "\(healthResult)\n\(ctrlResult)"
+          }
+          private func checkControl() async {
+          var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+          if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+          base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard !base.isEmpty else {
+          result = "车况服务暂不可用，请稍后重试"
+          return
+          }
+          guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
+          result = "地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:8890"
+          return
+          }
+          result = "正在自动识别令牌并自检…"
+          if let found = await link.autoDetectToken() {
+          token = found
+          }
+          guard var comps = URLComponents(string: base + "/control/status"),
+          comps.scheme != nil, comps.host != nil else {
+          result = "地址格式不对，请检查主机名与端口"
+          return
+          }
+          comps.queryItems = [URLQueryItem(name: "token", value: token)]
+          guard let url = comps.url else {
+          result = "地址格式不对"
+          return
+          }
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 12
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          guard code == 200,
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+          result = "自检失败（\(code)）"
+          return
+          }
+          let connected = obj["connected"] as? Bool ?? false
+          let err = obj["error"] as? String ?? ""
+          result = connected
+          ? "自检通过：令牌正确，车控已连接，可以控车。"
+          : "令牌正确，但车控未连接：\(err.isEmpty ? "请唤醒车机" : err)"
+          } catch {
+          result = "自检连不上：\(error.localizedDescription)"
+          }
+          }
+          private func check(path: String) async {
+          var base = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+          if base.isEmpty { base = SettingsStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+          base = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard !base.isEmpty else {
+          result = "车况服务暂不可用，请稍后重试"
+          return
+          }
+          guard base.hasPrefix("http://") || base.hasPrefix("https://") else {
+          result = "地址要以 http:// 或 https:// 开头，例如 http://192.168.1.10:8890"
+          return
+          }
+          guard let comps = URLComponents(string: base + path), comps.scheme != nil, comps.host != nil,
+          let url = comps.url else {
+          result = "地址格式不对，请检查主机名与端口，例如 http://192.168.1.10:8890"
+          return
+          }
+          result = "正在自检…"
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 12
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          let raw = String(data: data, encoding: .utf8) ?? ""
+          result = code == 200 ? "成功：\(String(raw.prefix(140)))" : "失败（\(code)）：\(String(raw.prefix(140)))"
+          } catch {
+          let ns = error as NSError
+          if ns.domain == NSURLErrorDomain && (ns.code == NSURLErrorCannotFindHost || ns.code == NSURLErrorCannotConnectToHost) {
+          result = "连不上服务器（\(ns.code)）：请确认地址和端口正确，且手表网络能访问到更新服务"
+          } else {
+          result = "连不上：\(error.localizedDescription)"
+          }
+          }
+          }
           }
           struct WatchSentrySettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject var link = WatchLink.shared
-              @State private var enabled = false
-              @State private var mode = "interval"
-              @State private var intervalHours = 4
-              @State private var alwaysOn = true
-              @State private var durationMin = 30
-              @State private var startHour = 22
-              @State private var endHour = 8
-              @State private var autoOff = true
-              @State private var status = ""
-              var body: some View {
-                  ScrollView {
-                      VStack(alignment: .leading, spacing: 8) {
-                          mainOptions
-                          timingOptions
-                          saveOptions
-                      }
-                      .padding(.vertical, 4)
-                  }
-                  .navigationTitle("哨兵设置")
-                  .onAppear { restoreLocal(); Task { await loadFromServer() } }
-              }
-              private var mainOptions: some View {
-                  VStack(alignment: .leading, spacing: 6) {
-                      Toggle("启用哨兵自动管理", isOn: $enabled)
-                          .font(.system(size: 12))
-                      Picker("方式", selection: $mode) {
-                          Text("每隔几小时").tag("interval")
-                          Text("固定时段").tag("window")
-                      }
-                      .font(.system(size: 12))
-                      if mode == "interval" {
-                          Stepper(value: $intervalHours, in: 1...72) {
-                              RowView(title: "每隔", value: "\(intervalHours) 小时")
-                          }
-                          Picker("持续", selection: $alwaysOn) {
-                              Text("一直持续").tag(true)
-                              Text("指定分钟").tag(false)
-                          }
-                          .font(.system(size: 12))
-                          if !alwaysOn {
-                              Stepper(value: $durationMin, in: 5...240, step: 5) {
-                                  RowView(title: "持续", value: "\(durationMin) 分钟")
-                              }
-                          }
-                      }
-                  }
-                  .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-              }
-              private var timingOptions: some View {
-                  VStack(alignment: .leading, spacing: 6) {
-                      if mode == "window" {
-                          Stepper(value: $startHour, in: 0...23) {
-                              RowView(title: "开启时间", value: "\(startHour):00")
-                          }
-                          Stepper(value: $endHour, in: 0...23) {
-                              RowView(title: "结束时间", value: "\(endHour):00")
-                          }
-                          Toggle("时段外自动关闭", isOn: $autoOff).font(.system(size: 12))
-                      } else {
-                          RowView(title: "当前哨兵", value: model.status?.sentryText ?? "--",
-                                  color: model.status?.sentryOn == true ? Theme.mint : .white)
-                          RowView(title: "持续方式", value: alwaysOn ? "一直持续" : "\(durationMin) 分钟",
-                                  color: Theme.mint)
-                      }
-                  }
-                  .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-              }
-              private var saveOptions: some View {
-                  VStack(alignment: .leading, spacing: 5) {
-                      Button("保存哨兵设置") { Task { await save() } }
-                          .buttonStyle(.borderedProminent).tint(Theme.mint)
-                          .frame(maxWidth: .infinity)
-                      if !status.isEmpty {
-                          Text(status).font(.system(size: 10)).foregroundColor(Theme.dim2)
-                      }
-                      Text("默认一直持续，到点只重新开启哨兵，不自动关闭。")
-                          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
-                  }
-              }
-              private func cacheLocal() {
-                  UserDefaults.standard.set([
-                      "enabled": enabled, "mode": mode, "intervalHours": intervalHours,
-                      "durationMin": alwaysOn ? 0 : durationMin, "alwaysOn": alwaysOn,
-                      "startHour": startHour, "endHour": endHour, "autoOff": autoOff
-                  ], forKey: "watch_sentry_schedule")
-              }
-              private func restoreLocal() {
-                  guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else { return }
-                  enabled = d["enabled"] as? Bool ?? false
-                  mode = d["mode"] as? String ?? "interval"
-                  intervalHours = d["intervalHours"] as? Int ?? 4
-                  let dm = d["durationMin"] as? Int ?? 0
-                  alwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
-                  durationMin = dm > 0 ? dm : 30
-                  startHour = d["startHour"] as? Int ?? 22
-                  endHour = d["endHour"] as? Int ?? 8
-                  autoOff = d["autoOff"] as? Bool ?? true
-              }
-              private func loadFromServer() async {
-                  let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                  guard let url = URL(string: base + "/sentry/schedule?token=" + link.controlToken) else { return }
-                  do {
-                      let (data, _) = try await URLSession.shared.data(from: url)
-                      guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                            (obj["ok"] as? Bool) == true else { return }
-                      guard UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") == nil else { return }
-                      enabled = obj["enabled"] as? Bool ?? false
-                      mode = obj["mode"] as? String ?? "interval"
-                      intervalHours = obj["intervalHours"] as? Int ?? 4
-                      let dm = obj["durationMin"] as? Int ?? 0
-                      alwaysOn = dm <= 0
-                      durationMin = dm > 0 ? dm : 30
-                      startHour = obj["startHour"] as? Int ?? 22
-                      endHour = obj["endHour"] as? Int ?? 8
-                      autoOff = obj["autoOff"] as? Bool ?? true
-                      cacheLocal()
-                  } catch { /* 静默：保留本机设置 */ }
-              }
-              private func save() async {
-                  let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                  guard let url = URL(string: base + "/sentry/schedule") else {
-                      status = "地址格式不对"
-                      return
-                  }
-                  var req = URLRequest(url: url)
-                  req.httpMethod = "POST"
-                  req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                  req.timeoutInterval = 12
-                  req.httpBody = try? JSONSerialization.data(withJSONObject: [
-                      "token": link.controlToken, "enabled": enabled, "mode": mode,
-                      "intervalHours": intervalHours, "durationMin": alwaysOn ? 0 : durationMin,
-                      "alwaysOn": alwaysOn, "startHour": startHour, "endHour": endHour, "autoOff": autoOff
-                  ])
-                  do {
-                      let (data, resp) = try await URLSession.shared.data(for: req)
-                      let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                      let ok = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["ok"] as? Bool) ?? false
-                      if code == 200 && ok {
-                          cacheLocal()
-                          status = "已保存，下一次轮询生效"
-                      } else {
-                          status = "保存失败（\(code)），已存在本机"
-                      }
-                  } catch {
-                      cacheLocal()
-                      status = "保存失败，已存在本机"
-                  }
-              }
+          @ObservedObject var model = CarModel.shared
+          @ObservedObject var link = WatchLink.shared
+          @State private var enabled = false
+          @State private var mode = "interval"
+          @State private var intervalHours = 4
+          @State private var alwaysOn = true
+          @State private var durationMin = 30
+          @State private var startHour = 22
+          @State private var endHour = 8
+          @State private var autoOff = true
+          @State private var status = ""
+          var body: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 8) {
+          mainOptions
+          timingOptions
+          saveOptions
+          }
+          .padding(.vertical, 4)
+          }
+          .navigationTitle("哨兵设置")
+          .onAppear { restoreLocal(); Task { await loadFromServer() } }
+          }
+          private var mainOptions: some View {
+          VStack(alignment: .leading, spacing: 6) {
+          Toggle("启用哨兵自动管理", isOn: $enabled)
+          .font(.system(size: 12))
+          Picker("方式", selection: $mode) {
+          Text("每隔几小时").tag("interval")
+          Text("固定时段").tag("window")
+          }
+          .font(.system(size: 12))
+          if mode == "interval" {
+          Stepper(value: $intervalHours, in: 1...72) {
+          RowView(title: "每隔", value: "\(intervalHours) 小时")
+          }
+          Picker("持续", selection: $alwaysOn) {
+          Text("一直持续").tag(true)
+          Text("指定分钟").tag(false)
+          }
+          .font(.system(size: 12))
+          if !alwaysOn {
+          Stepper(value: $durationMin, in: 5...240, step: 5) {
+          RowView(title: "持续", value: "\(durationMin) 分钟")
+          }
+          }
+          }
+          }
+          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          }
+          private var timingOptions: some View {
+          VStack(alignment: .leading, spacing: 6) {
+          if mode == "window" {
+          Stepper(value: $startHour, in: 0...23) {
+          RowView(title: "开启时间", value: "\(startHour):00")
+          }
+          Stepper(value: $endHour, in: 0...23) {
+          RowView(title: "结束时间", value: "\(endHour):00")
+          }
+          Toggle("时段外自动关闭", isOn: $autoOff).font(.system(size: 12))
+          } else {
+          RowView(title: "当前哨兵", value: model.status?.sentryText ?? "--",
+          color: model.status?.sentryOn == true ? Theme.mint : .white)
+          RowView(title: "持续方式", value: alwaysOn ? "一直持续" : "\(durationMin) 分钟",
+          color: Theme.mint)
+          }
+          }
+          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          }
+          private var saveOptions: some View {
+          VStack(alignment: .leading, spacing: 5) {
+          Button("保存哨兵设置") { Task { await save() } }
+          .buttonStyle(.borderedProminent).tint(Theme.mint)
+          .frame(maxWidth: .infinity)
+          if !status.isEmpty {
+          Text(status).font(.system(size: 10)).foregroundColor(Theme.dim2)
+          }
+          Text("默认一直持续，到点只重新开启哨兵，不自动关闭。")
+          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+          }
+          }
+          private func cacheLocal() {
+          UserDefaults.standard.set([
+          "enabled": enabled, "mode": mode, "intervalHours": intervalHours,
+          "durationMin": alwaysOn ? 0 : durationMin, "alwaysOn": alwaysOn,
+          "startHour": startHour, "endHour": endHour, "autoOff": autoOff
+          ], forKey: "watch_sentry_schedule")
+          }
+          private func restoreLocal() {
+          guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else { return }
+          enabled = d["enabled"] as? Bool ?? false
+          mode = d["mode"] as? String ?? "interval"
+          intervalHours = d["intervalHours"] as? Int ?? 4
+          let dm = d["durationMin"] as? Int ?? 0
+          alwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
+          durationMin = dm > 0 ? dm : 30
+          startHour = d["startHour"] as? Int ?? 22
+          endHour = d["endHour"] as? Int ?? 8
+          autoOff = d["autoOff"] as? Bool ?? true
+          }
+          private func loadFromServer() async {
+          let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard let url = URL(string: base + "/sentry/schedule?token=" + link.controlToken) else { return }
+          do {
+          let (data, _) = try await URLSession.shared.data(from: url)
+          guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          (obj["ok"] as? Bool) == true else { return }
+          guard UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") == nil else { return }
+          enabled = obj["enabled"] as? Bool ?? false
+          mode = obj["mode"] as? String ?? "interval"
+          intervalHours = obj["intervalHours"] as? Int ?? 4
+          let dm = obj["durationMin"] as? Int ?? 0
+          alwaysOn = dm <= 0
+          durationMin = dm > 0 ? dm : 30
+          startHour = obj["startHour"] as? Int ?? 22
+          endHour = obj["endHour"] as? Int ?? 8
+          autoOff = obj["autoOff"] as? Bool ?? true
+          cacheLocal()
+          } catch { /* 静默：保留本机设置 */ }
+          }
+          private func save() async {
+          let base = SettingsStore.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard let url = URL(string: base + "/sentry/schedule") else {
+          status = "地址格式不对"
+          return
+          }
+          var req = URLRequest(url: url)
+          req.httpMethod = "POST"
+          req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+          req.timeoutInterval = 12
+          req.httpBody = try? JSONSerialization.data(withJSONObject: [
+          "token": link.controlToken, "enabled": enabled, "mode": mode,
+          "intervalHours": intervalHours, "durationMin": alwaysOn ? 0 : durationMin,
+          "alwaysOn": alwaysOn, "startHour": startHour, "endHour": endHour, "autoOff": autoOff
+          ])
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          let ok = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["ok"] as? Bool) ?? false
+          if code == 200 && ok {
+          cacheLocal()
+          status = "已保存，下一次轮询生效"
+          } else {
+          status = "保存失败（\(code)），已存在本机"
+          }
+          } catch {
+          cacheLocal()
+          status = "保存失败，已存在本机"
+          }
+          }
           }
           struct WatchChargeSettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject var link = WatchLink.shared
-              @State private var limit = 100
-              var body: some View {
-                  ScrollView {
-                      VStack(alignment: .leading, spacing: 8) {
-                          VStack(alignment: .leading, spacing: 6) {
-                              RowView(title: "充电上限", value: "\(limit)%", color: Theme.mint)
-                              Slider(value: Binding(get: { Double(limit) }, set: { limit = Int($0) }),
-                                     in: 50...100, step: 5)
-                              Button("保存充电上限") {
-                                  link.sendControlDirect("setChargeLimit", label: "充电上限设为 \(limit)%", value: limit)
-                              }
-                              .buttonStyle(.borderedProminent).tint(Theme.accent)
-                              .frame(maxWidth: .infinity)
-                          }
-                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                          VStack(alignment: .leading, spacing: 5) {
-                              RowView(title: "预约充电", value: model.status?.scheduleText ?? "--")
-                              RowView(title: "充电状态", value: model.status?.chargeStateText ?? "--")
-                              Text("充电上限下发给车辆，50–100% 每 5% 一档；预约充电请在小鹏汽车 App 设置。")
-                                  .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
-                          }
-                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                          NavigationLink { ChargePage() } label: {
-                              SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
-                          }.buttonStyle(.plain)
-                      }
-                      .padding(.vertical, 4)
-                  }
-                  .navigationTitle("充电设置")
-                  .onAppear { limit = model.status?.chargeLimit ?? 100 }
-              }
+          @ObservedObject var model = CarModel.shared
+          @ObservedObject var link = WatchLink.shared
+          @State private var limit = 100
+          @State private var showLimitConfirm = false
+          var body: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: 6) {
+          RowView(title: "充电上限", value: "\(limit)%", color: Theme.mint)
+          Slider(value: Binding(get: { Double(limit) }, set: { limit = Int($0) }),
+          in: 50...100, step: 5)
+          Button("保存充电上限") {
+          showLimitConfirm = true
+          }
+          .buttonStyle(.borderedProminent).tint(Theme.accent)
+          .frame(maxWidth: .infinity)
+          }
+          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          VStack(alignment: .leading, spacing: 5) {
+          RowView(title: "预约充电", value: model.status?.scheduleText ?? "--")
+          RowView(title: "充电状态", value: model.status?.chargeStateText ?? "--")
+          Text("充电上限下发给车辆，50–100% 每 5% 一档；预约充电请在小鹏汽车 App 设置。")
+          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+          }
+          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          NavigationLink { ChargePage() } label: {
+          SettingRow(icon: "bolt.fill", title: "充电管理", color: Theme.accent)
+          }.buttonStyle(.plain)
+          }
+          .padding(.vertical, 4)
+          }
+          .navigationTitle("充电设置")
+          .alert("确认车控", isPresented: $showLimitConfirm) {
+          Button("取消") { }
+          Button("确定") {
+          link.sendControlDirect("setChargeLimit", label: "充电上限设为 \(limit)%", value: limit)
+          }
+          } message: {
+          Text("确定要将充电上限设为 \(limit)% 吗？")
+          }
+          .onAppear { limit = model.status?.chargeLimit ?? 100 }
+          }
           }
           struct WatchModelSettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              private struct WatchModelOption: Identifiable {
-                  let id: String
-                  let title: String
-                  let capacity: Double
-                  let range: Int
-              }
-              private let models: [WatchModelOption] = [
-                  WatchModelOption(id: "m03_24_515", title: "24款 M03 515", capacity: 51.8, range: 515),
-                  WatchModelOption(id: "m03_24_620", title: "24款 M03 620", capacity: 62.2, range: 620),
-                  WatchModelOption(id: "m03_25_515plus", title: "25款 M03 515Plus", capacity: 51.8, range: 515),
-                  WatchModelOption(id: "m03_25_620plus", title: "25款 M03 620Plus", capacity: 62.2, range: 620),
-                  WatchModelOption(id: "m03_25_502max", title: "25款 M03 502Max", capacity: 51.8, range: 502),
-                  WatchModelOption(id: "m03_25_600max", title: "25款 M03 600Max", capacity: 62.2, range: 600),
-                  WatchModelOption(id: "m03_26_540", title: "26款 M03 540Plus", capacity: 51.8, range: 540),
-                  WatchModelOption(id: "m03_26_640plus", title: "26款 M03 640Plus", capacity: 62.2, range: 640),
-                  WatchModelOption(id: "m03_26_510max", title: "26款 M03 510Max", capacity: 51.8, range: 510),
-                  WatchModelOption(id: "m03_26_610max", title: "26款 M03 610Max", capacity: 61.6, range: 610),
-                  WatchModelOption(id: "m03_26_510ultrase", title: "26款 M03 510Ultra", capacity: 51.8, range: 510),
-                  WatchModelOption(id: "m03_26_610ultrase", title: "26款 M03 610Ultra", capacity: 61.6, range: 610),
-                  WatchModelOption(id: "m03_biz_515", title: "M03 商务 515", capacity: 51.8, range: 515),
-                  WatchModelOption(id: "m03_biz_620", title: "M03 商务 620", capacity: 62.2, range: 620)
-              ]
-              var body: some View {
-                  ScrollView {
-                      VStack(spacing: 5) {
-                          ForEach(models, id: \.id) { m in
-                              Button {
-                                  SettingsStore.setCarTitle(m.title)
-                                  SettingsStore.setCapacity(m.capacity)
-                                  SettingsStore.setNominalRange(Double(m.range))
-                                  UserDefaults.standard.set(m.id, forKey: "watch_car_model_id")
-                                  model.reloadSettings()
-                              } label: {
-                                  HStack {
-                                      Text(m.title).font(.system(size: 12, weight: .semibold))
-                                          .foregroundColor(.white)
-                                      Spacer(minLength: 0)
-                                      if model.carTitle == m.title {
-                                          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-                                              .foregroundColor(Theme.mint)
-                                      }
-                                  }
-                                  .padding(.horizontal, 10).frame(height: 34)
-                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                              }.buttonStyle(.plain)
-                          }
-                      }
-                      .padding(.vertical, 3)
-                  }
-                  .navigationTitle("车型")
-              }
+          @ObservedObject var model = CarModel.shared
+          private struct WatchModelOption: Identifiable {
+          let id: String
+          let title: String
+          let capacity: Double
+          let range: Int
+          }
+          private let models: [WatchModelOption] = [
+          WatchModelOption(id: "m03_24_515", title: "24款 M03 515", capacity: 51.8, range: 515),
+          WatchModelOption(id: "m03_24_620", title: "24款 M03 620", capacity: 62.2, range: 620),
+          WatchModelOption(id: "m03_25_515plus", title: "25款 M03 515Plus", capacity: 51.8, range: 515),
+          WatchModelOption(id: "m03_25_620plus", title: "25款 M03 620Plus", capacity: 62.2, range: 620),
+          WatchModelOption(id: "m03_25_502max", title: "25款 M03 502Max", capacity: 51.8, range: 502),
+          WatchModelOption(id: "m03_25_600max", title: "25款 M03 600Max", capacity: 62.2, range: 600),
+          WatchModelOption(id: "m03_26_540", title: "26款 M03 540Plus", capacity: 51.8, range: 540),
+          WatchModelOption(id: "m03_26_640plus", title: "26款 M03 640Plus", capacity: 62.2, range: 640),
+          WatchModelOption(id: "m03_26_510max", title: "26款 M03 510Max", capacity: 51.8, range: 510),
+          WatchModelOption(id: "m03_26_610max", title: "26款 M03 610Max", capacity: 61.6, range: 610),
+          WatchModelOption(id: "m03_26_510ultrase", title: "26款 M03 510Ultra", capacity: 51.8, range: 510),
+          WatchModelOption(id: "m03_26_610ultrase", title: "26款 M03 610Ultra", capacity: 61.6, range: 610),
+          WatchModelOption(id: "m03_biz_515", title: "M03 商务 515", capacity: 51.8, range: 515),
+          WatchModelOption(id: "m03_biz_620", title: "M03 商务 620", capacity: 62.2, range: 620)
+          ]
+          var body: some View {
+          ScrollView {
+          VStack(spacing: 5) {
+          ForEach(models, id: \.id) { m in
+          Button {
+          SettingsStore.setCarTitle(m.title)
+          SettingsStore.setCapacity(m.capacity)
+          SettingsStore.setNominalRange(Double(m.range))
+          UserDefaults.standard.set(m.id, forKey: "watch_car_model_id")
+          model.reloadSettings()
+          } label: {
+          HStack {
+          Text(m.title).font(.system(size: 12, weight: .semibold))
+          .foregroundColor(.white)
+          Spacer(minLength: 0)
+          if model.carTitle == m.title {
+          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+          .foregroundColor(Theme.mint)
+          }
+          }
+          .padding(.horizontal, 10).frame(height: 34)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          }.buttonStyle(.plain)
+          }
+          }
+          .padding(.vertical, 3)
+          }
+          .navigationTitle("车型")
+          }
           }
           struct WatchSkinSettingsPage: View {
-              @ObservedObject var model = CarModel.shared
-              private let skins: [String] = [
-                  "white", "black", "blue", "red", "green", "gold", "nadogray", "khakigreen",
-                  "glacierblue", "porcelainblue", "mirroskpink", "pepperwhite", "asagray",
-                  "sandyellow", "volcanogray", "alexsilver", "iceberry", "lavendergray",
-                  "blackknight", "chrome", "txt_m03_black", "txt_xpeng_gray", "txt_m03_silver",
-                  "txt_620_white", "txt_awd_green", "txt_elec_blue", "txt_max_vol", "txt_m03_porce",
-                  "grad_sky", "grad_sakura", "grad_mint", "grad_champagne", "grad_aurora",
-                  "grad_turquoise", "grad_coral", "grad_lavender", "grad_lemon", "grad_iceblue",
-                  "grad_rosegold", "grad_lime", "grad_violet", "grad_peach"
-              ]
-              var body: some View {
-                  ScrollView {
-                      VStack(spacing: 5) {
-                          ForEach(skins, id: \.self) { sid in
-                              Button {
-                                  SkinStore.apply(id: sid, r: 0.20, g: 0.78, b: 1.00)
-                                  model.reloadSettings()
-                                  model.skinVersion += 1
-                              } label: {
-                                  HStack {
-                                      Text(skinName(sid)).font(.system(size: 12, weight: .semibold))
-                                          .foregroundColor(.white)
-                                      Spacer(minLength: 0)
-                                      if model.skinId == sid {
-                                          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-                                              .foregroundColor(Theme.mint)
-                                      }
-                                  }
-                                  .padding(.horizontal, 10).frame(height: 32)
-                                  .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-                              }.buttonStyle(.plain)
-                          }
-                      }
-                      .padding(.vertical, 3)
-                  }
-                  .navigationTitle("车机皮肤")
-              }
+          @ObservedObject var model = CarModel.shared
+          private let skins: [String] = [
+          "white", "black", "blue", "red", "green", "gold", "nadogray", "khakigreen",
+          "glacierblue", "porcelainblue", "mirroskpink", "pepperwhite", "asagray",
+          "sandyellow", "volcanogray", "alexsilver", "iceberry", "lavendergray",
+          "blackknight", "chrome", "txt_m03_black", "txt_xpeng_gray", "txt_m03_silver",
+          "txt_620_white", "txt_awd_green", "txt_elec_blue", "txt_max_vol", "txt_m03_porce",
+          "grad_sky", "grad_sakura", "grad_mint", "grad_champagne", "grad_aurora",
+          "grad_turquoise", "grad_coral", "grad_lavender", "grad_lemon", "grad_iceblue",
+          "grad_rosegold", "grad_lime", "grad_violet", "grad_peach"
+          ]
+          var body: some View {
+          ScrollView {
+          VStack(spacing: 5) {
+          ForEach(skins, id: \.self) { sid in
+          Button {
+          SkinStore.apply(id: sid, r: 0.20, g: 0.78, b: 1.00)
+          model.reloadSettings()
+          model.skinVersion += 1
+          } label: {
+          HStack {
+          Text(skinName(sid)).font(.system(size: 12, weight: .semibold))
+          .foregroundColor(.white)
+          Spacer(minLength: 0)
+          if model.skinId == sid {
+          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+          .foregroundColor(Theme.mint)
+          }
+          }
+          .padding(.horizontal, 10).frame(height: 32)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          }.buttonStyle(.plain)
+          }
+          }
+          .padding(.vertical, 3)
+          }
+          .navigationTitle("车机皮肤")
+          }
           }
           struct WatchActionLogPage: View {
-              @ObservedObject var link = WatchLink.shared
-              @ObservedObject var model = CarModel.shared
-              @ObservedObject private var safety = WatchSafety.shared
-              var body: some View {
-                  ScrollView {
-                      VStack(alignment: .leading, spacing: 8) {
-                          VStack(alignment: .leading, spacing: 5) {
-                              Text("最近车控回执").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
-                              Text(link.controlFeedback.isEmpty ? "暂无车控指令" : link.controlFeedback)
-                                  .font(.system(size: 11)).foregroundColor(.white)
-                          }
-                          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                          RowView(title: "智能提醒", value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条",
-                                  color: safety.reminders.isEmpty ? Theme.mint : Theme.amber)
-                          RowView(title: "安全预警", value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条",
-                                  color: safety.alerts.isEmpty ? Theme.mint : Theme.danger)
-                          RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
-                                  color: model.errorText == nil ? Theme.mint : Theme.danger)
-                          Text("完整操作日志可在 iPhone 端查看。")
-                              .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
-                      }
-                      .padding(.vertical, 4)
-                  }
-                  .navigationTitle("操作日志")
-              }
+          @ObservedObject var link = WatchLink.shared
+          @ObservedObject var model = CarModel.shared
+          @ObservedObject private var safety = WatchSafety.shared
+          var body: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: 5) {
+          Text("最近车控回执").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.dim)
+          Text(link.controlFeedback.isEmpty ? "暂无车控指令" : link.controlFeedback)
+          .font(.system(size: 11)).foregroundColor(.white)
+          }
+          .padding(9).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+          RowView(title: "智能提醒", value: safety.reminders.isEmpty ? "车况良好" : "\(safety.reminders.count) 条",
+          color: safety.reminders.isEmpty ? Theme.mint : Theme.amber)
+          RowView(title: "安全预警", value: safety.alerts.isEmpty ? "无预警" : "\(safety.alerts.count) 条",
+          color: safety.alerts.isEmpty ? Theme.mint : Theme.danger)
+          RowView(title: "连接", value: model.errorText == nil ? "正常" : "异常",
+          color: model.errorText == nil ? Theme.mint : Theme.danger)
+          Text("完整操作日志可在 iPhone 端查看。")
+          .font(.system(size: 9.5)).foregroundColor(Theme.dim2)
+          }
+          .padding(.vertical, 4)
+          }
+          .navigationTitle("操作日志")
+          }
           }
           private func watchSentrySummary() -> String {
-              guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else {
-                  return "一直持续"
-              }
-              let alwaysOn = d["alwaysOn"] as? Bool ?? true
-              let dm = d["durationMin"] as? Int ?? 0
-              return alwaysOn || dm <= 0 ? "一直持续" : "\(dm) 分钟"
+          guard let d = UserDefaults.standard.dictionary(forKey: "watch_sentry_schedule") else {
+          return "一直持续"
+          }
+          let alwaysOn = d["alwaysOn"] as? Bool ?? true
+          let dm = d["durationMin"] as? Int ?? 0
+          return alwaysOn || dm <= 0 ? "一直持续" : "\(dm) 分钟"
           }
           WATCH_SETTINGS_EOF
           cat > M03Watch-Info.plist <<'IOS_PLIST_EOF'
@@ -729,11 +747,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.45</string>
+            <string>3.4.46</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>85</string>
+            <string>86</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -759,9 +777,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.45</string>
+            <string>3.4.46</string>
             <key>CFBundleVersion</key>
-            <string>85</string>
+            <string>86</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1057,56 +1075,65 @@ jobs:
           cat > iPhoneApp/ChargeSettingsDetailView.swift <<'IOS_CHARGESETTINGSDETAILVIEW_EOF'
           import SwiftUI
           struct ChargeSettingsDetailView: View {
-              @Binding var chargeLimit: Int
-              @ObservedObject var car = PhoneCarModel.shared
-              @ObservedObject private var control = PhoneControl.shared
-              var body: some View {
-                  Form {
-                      Section {
-                          VStack(alignment: .leading, spacing: 8) {
-                              HStack {
-                                  Label("充电上限", systemImage: "battery.100.bolt")
-                                  Spacer()
-                                  Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
-                              }
-                              Slider(value: Binding(
-                                  get: { Double(chargeLimit) },
-                                  set: { chargeLimit = Int($0) }
-                              ), in: 50...100, step: 5)
-                              Button("下发到车辆") {
-                                  control.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
-                              }
-                          }
-                      } footer: {
-                          Text("车辆充到该电量自动停止。50–100%，每 5% 一档；下发后等车辆确认。")
-                      }
-                      Section {
-                          HStack {
-                              Label("预约充电", systemImage: "clock.fill")
-                              Spacer()
-                              Text(scheduleText).foregroundColor(.secondary)
-                          }
-                          if let start = car.status?.chargeStart {
-                              HStack {
-                                  Text("开始时间")
-                                  Spacer()
-                                  Text(start).foregroundColor(.secondary)
-                              }
-                          }
-                      } footer: {
-                          Text("预约充电状态由车况读取。开启/修改预约充电请在小鹏汽车 App 内设置，本 App 不改动车辆预约计划。")
-                      }
-                      if let msg = control.feedback {
-                          Section { Text(msg).foregroundColor(.secondary) }
-                      }
-                  }
-                  .navigationTitle("充电设置")
-                  .navigationBarTitleDisplayMode(.inline)
-              }
-              private var scheduleText: String {
-                  guard let on = car.status?.chargeScheduled else { return "读取中" }
-                  return on ? "已开启" : "未开启"
-              }
+          @Binding var chargeLimit: Int
+          @ObservedObject var car = PhoneCarModel.shared
+          @ObservedObject private var control = PhoneControl.shared
+          @State private var showConfirm = false
+          var body: some View {
+          Form {
+          Section {
+          VStack(alignment: .leading, spacing: 8) {
+          HStack {
+          Label("充电上限", systemImage: "battery.100.bolt")
+          Spacer()
+          Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
+          }
+          Slider(value: Binding(
+          get: { Double(chargeLimit) },
+          set: { chargeLimit = Int($0) }
+          ), in: 50...100, step: 5)
+          Button("下发到车辆") {
+          showConfirm = true
+          }
+          }
+          } footer: {
+          Text("车辆充到该电量自动停止。50–100%，每 5% 一档；下发后等车辆确认。")
+          }
+          Section {
+          HStack {
+          Label("预约充电", systemImage: "clock.fill")
+          Spacer()
+          Text(scheduleText).foregroundColor(.secondary)
+          }
+          if let start = car.status?.chargeStart {
+          HStack {
+          Text("开始时间")
+          Spacer()
+          Text(start).foregroundColor(.secondary)
+          }
+          }
+          } footer: {
+          Text("预约充电状态由车况读取。开启/修改预约充电请在小鹏汽车 App 内设置，本 App 不改动车辆预约计划。")
+          }
+          if let msg = control.feedback {
+          Section { Text(msg).foregroundColor(.secondary) }
+          }
+          }
+          .navigationTitle("充电设置")
+          .navigationBarTitleDisplayMode(.inline)
+          .alert("确认车控", isPresented: $showConfirm) {
+          Button("取消", role: .cancel) { }
+          Button("确定") {
+          control.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
+          }
+          } message: {
+          Text("确定要将充电上限设为 \(chargeLimit)% 吗？")
+          }
+          }
+          private var scheduleText: String {
+          guard let on = car.status?.chargeScheduled else { return "读取中" }
+          return on ? "已开启" : "未开启"
+          }
           }
           IOS_CHARGESETTINGSDETAILVIEW_EOF
           cat > iPhoneApp/M03WatchApp.swift <<'IOS_M03WATCHAPP_EOF'
@@ -2271,20 +2298,26 @@ jobs:
           }
           .padding(.top, 6)
           Spacer(minLength: 8)
+          VStack(spacing: 0) {
+          HStack(alignment: .firstTextBaseline, spacing: 5) {
+          Text("\(range)")
+          .font(.system(size: 54, weight: .bold, design: .rounded))
+          .foregroundColor(PhoneTheme.ink)
+          Text("km")
+          .font(.system(size: 20, weight: .semibold, design: .rounded))
+          .foregroundColor(PhoneTheme.ink.opacity(0.62))
+          }
+          .frame(maxWidth: .infinity, alignment: .center)
+          .padding(.top, 2)
           ZStack {
-          Text("\(range) km")
-          .font(.system(size: 74, weight: .bold, design: .rounded))
-          .foregroundColor(PhoneTheme.ink.opacity(0.08))
-          .offset(y: -28)
-          .minimumScaleFactor(0.6)
           if let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui)
           .resizable().scaledToFit()
-          .frame(maxWidth: .infinity, maxHeight: 170)
+          .frame(maxWidth: .infinity, maxHeight: 158)
           .shadow(color: Color.black.opacity(0.16), radius: 16, y: 10)
           } else {
           Image(systemName: "car.fill")
-          .font(.system(size: 130))
+          .font(.system(size: 120))
           .foregroundColor(PhoneTheme.ink.opacity(0.4))
           }
           if charging {
@@ -2292,7 +2325,7 @@ jobs:
           .fill(PhoneTheme.green.opacity(0.42))
           .frame(width: 34, height: 34)
           .blur(radius: 15)
-          .offset(x: 92, y: 34)
+          .offset(x: 92, y: 30)
           Capsule()
           .stroke(
           PhoneTheme.green.opacity(0.92),
@@ -2301,10 +2334,12 @@ jobs:
           )
           .frame(width: 78, height: 13)
           .rotationEffect(.degrees(-20))
-          .offset(x: 96, y: 38)
+          .offset(x: 96, y: 34)
           }
           }
-          .frame(height: 230)
+          .frame(height: 166)
+          }
+          .frame(height: 232)
           Spacer(minLength: 8)
           VStack(alignment: .leading, spacing: 12) {
           HStack(alignment: .top) {
@@ -2400,10 +2435,12 @@ jobs:
           @State private var appeared = false
           @State private var home3DReady = false
           @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
+          @AppStorage("m03_home_3d") private var home3DMode = true
           @ObservedObject private var carLock = Car3DLockState.shared
           @State private var chargePhase: CGFloat = 0
           @State private var forecastPulse = false
           @State private var homeTireTip: String? = nil
+          @State private var pendingControl: (cmd: String, label: String)? = nil
           @State private var refreshToast: String? = nil
           @State private var refreshWork: DispatchWorkItem? = nil
           private let chargeTimer = Timer.publish(every: 0.04, on: .main, in: .common).autoconnect()
@@ -2452,6 +2489,7 @@ jobs:
           }
           .padding(.horizontal, 16).padding(.top, 12)
           ZStack(alignment: .bottom) {
+          if home3DMode {
           Car3DView(
           carColor: CarSkins.paintColor(for: skin.skinId),
           livery: CarModels.isLivery(skin.skinId),
@@ -2466,6 +2504,13 @@ jobs:
           if !home3DReady, let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit()
           .frame(width: 282, height: 120)
+          .shadow(color: Color.black.opacity(0.45), radius: 12, y: 8)
+          .allowsHitTesting(false)
+          }
+          } else if let ui = PhoneCarAssets.image(for: skin.skinId) {
+          Image(uiImage: ui).resizable().scaledToFit()
+          .frame(width: 282, height: 120)
+          .blur(radius: 0.3)
           .shadow(color: Color.black.opacity(0.45), radius: 12, y: 8)
           .allowsHitTesting(false)
           }
@@ -2495,18 +2540,35 @@ jobs:
           }
           .frame(height: 150)
           .overlay(alignment: .topTrailing) {
-          Button { carLock.toggle() } label: {
-          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
-          .font(.system(size: 11, weight: .semibold))
-          .foregroundColor(.white.opacity(carLock.locked ? 0.95 : 0.68))
-          .frame(width: 26, height: 26)
-          .background(Color.white.opacity(carLock.locked ? 0.20 : 0.10),
-          in: RoundedRectangle(cornerRadius: 8))
-          .overlay(RoundedRectangle(cornerRadius: 8)
-          .stroke(Color.white.opacity(0.18), lineWidth: 0.6))
+          HStack(spacing: 6) {
+          Button { home3DMode.toggle() } label: {
+          Text(home3DMode ? "精修车图" : "3D 车模")
+          .font(.system(size: 10, weight: .semibold))
+          .foregroundColor(.white.opacity(0.82))
+          .padding(.horizontal, 8).padding(.vertical, 5)
+          .background(Color.white.opacity(0.13), in: Capsule())
+          .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.6))
           }
           .buttonStyle(.plain)
-          .padding(.top, 6).padding(.trailing, 12)
+          if home3DMode {
+          Button { carLock.toggle() } label: {
+          HStack(spacing: 4) {
+          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
+          .font(.system(size: 10, weight: .semibold))
+          Text(carLock.locked ? "已锁定" : "锁定视角")
+          .font(.system(size: 10, weight: .semibold))
+          }
+          .foregroundColor(.white.opacity(carLock.locked ? 1.0 : 0.82))
+          .padding(.horizontal, 8).padding(.vertical, 5)
+          .background(Color.white.opacity(carLock.locked ? 0.24 : 0.13),
+          in: Capsule())
+          .overlay(Capsule()
+          .stroke(Color.white.opacity(0.24), lineWidth: 0.6))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          .padding(.top, 4).padding(.trailing, 12)
           }
           .animation(.easeInOut(duration: 0.2), value: homeTireTip)
           VStack(spacing: 0) {
@@ -2515,36 +2577,36 @@ jobs:
           cmd: (model.status?.doorLocked ?? false) ? "unlock" : "lock",
           isOn: model.status?.doorLocked ?? false) {
           let willLock = !(model.status?.doorLocked ?? false)
-          control.send(willLock ? "lock" : "unlock", label: willLock ? "锁车" : "解锁")
+          askControl(willLock ? "lock" : "unlock", label: willLock ? "锁车" : "解锁")
           }
           homeCtrlButton("window", "车窗",
           cmd: (model.status?.windowsClosed ?? true) ? "windowOpen" : "windowClose",
           isOn: model.status?.windowsClosed ?? true) {
           let willVent = (model.status?.windowsClosed ?? true)
-          control.send(willVent ? "windowOpen" : "windowClose",
+          askControl(willVent ? "windowOpen" : "windowClose",
           label: willVent ? "车窗通风" : "关窗")
           }
           homeCtrlButton("trunk", "后备箱", cmd: "trunk", isOn: false) {
-          control.send("trunk", label: "开后备箱")
+          askControl("trunk", label: "开后备箱")
           }
           homeCtrlButton("flash", "闪灯", cmd: "flash", isOn: false) {
-          control.send("flash", label: "闪灯寻车")
+          askControl("flash", label: "闪灯寻车")
           }
           }
           Rectangle().fill(PhoneTheme.border).frame(height: 1)
           .padding(.horizontal, 12)
           HStack(spacing: 0) {
           homeCtrlButton("horn", "鸣笛", cmd: "honk", isOn: false) {
-          control.send("honk", label: "鸣笛")
+          askControl("honk", label: "鸣笛")
           }
           homeCtrlButton("ac", "空调", cmd: "acOn", isOn: false) {
-          control.send("acOn", label: "开空调")
+          askControl("acOn", label: "开空调")
           }
           homeCtrlButton("sentry", "哨兵",
           cmd: (model.status?.sentryOn ?? false) ? "sentryOff" : "sentryOn",
           isOn: model.status?.sentryOn ?? false, green: true) {
           let next = !(model.status?.sentryOn ?? false)
-          control.send(next ? "sentryOn" : "sentryOff", label: next ? "开哨兵" : "关哨兵")
+          askControl(next ? "sentryOn" : "sentryOff", label: next ? "开哨兵" : "关哨兵")
           }
           NavigationLink { PhoneSafetyAlertsView() } label: {
           homeCtrlButtonView("guard", "安全预警", isOn: true, green: true)
@@ -2736,6 +2798,20 @@ jobs:
           .animation(.easeInOut(duration: 0.2), value: refreshToast)
           .navigationTitle("M03")
           .navigationBarTitleDisplayMode(.inline)
+          .alert("确认车控", isPresented: Binding(
+          get: { pendingControl != nil },
+          set: { if !$0 { pendingControl = nil } }
+          )) {
+          Button("取消", role: .cancel) { pendingControl = nil }
+          Button("确定") {
+          if let p = pendingControl { control.send(p.cmd, label: p.label) }
+          pendingControl = nil
+          }
+          } message: {
+          if let p = pendingControl {
+          Text("确定要\(p.label)吗？确认后指令将立即下发给车辆。")
+          }
+          }
           .onAppear { withAnimation(.easeOut(duration: 0.45)) { appeared = true } }
           .onReceive(chargeTimer) { _ in
           if model.status?.charging == true {
@@ -2762,6 +2838,9 @@ jobs:
           }
           }
           }
+          }
+          private func askControl(_ cmd: String, label: String) {
+          pendingControl = (cmd, label)
           }
           private func quickLink(_ icon: String, _ title: String) -> some View {
           HStack(spacing: 6) {
@@ -3003,8 +3082,8 @@ jobs:
           .init(color: Color(red: 0.035, green: 0.060, blue: 0.125), location: 0.0),
           .init(color: Color(red: 0.060, green: 0.105, blue: 0.205), location: 0.50),
           .init(color: Color(red: 0.135, green: 0.205, blue: 0.320), location: 0.76),
-          .init(color: Color(red: 0.420, green: 0.480, blue: 0.550), location: 0.86),
-          .init(color: Color(red: 0.085, green: 0.125, blue: 0.195), location: 0.88),
+          .init(color: Color(red: 0.275, green: 0.345, blue: 0.430), location: 0.88),
+          .init(color: Color(red: 0.075, green: 0.110, blue: 0.175), location: 0.96),
           .init(color: Color(red: 0.040, green: 0.065, blue: 0.115), location: 1.0)
           ]), startPoint: .top, endPoint: .bottom)
           case .christmas:
@@ -3012,8 +3091,8 @@ jobs:
           .init(color: Color(red: 0.030, green: 0.095, blue: 0.085), location: 0.0),
           .init(color: Color(red: 0.060, green: 0.160, blue: 0.135), location: 0.48),
           .init(color: Color(red: 0.150, green: 0.255, blue: 0.215), location: 0.76),
-          .init(color: Color(red: 0.560, green: 0.620, blue: 0.600), location: 0.86),
-          .init(color: Color(red: 0.070, green: 0.145, blue: 0.125), location: 0.88),
+          .init(color: Color(red: 0.360, green: 0.440, blue: 0.410), location: 0.88),
+          .init(color: Color(red: 0.065, green: 0.135, blue: 0.115), location: 0.96),
           .init(color: Color(red: 0.025, green: 0.075, blue: 0.065), location: 1.0)
           ]), startPoint: .top, endPoint: .bottom)
           case .aurora:
@@ -3021,8 +3100,8 @@ jobs:
           .init(color: Color(red: 0.020, green: 0.065, blue: 0.105), location: 0.0),
           .init(color: Color(red: 0.035, green: 0.140, blue: 0.175), location: 0.48),
           .init(color: Color(red: 0.090, green: 0.270, blue: 0.285), location: 0.76),
-          .init(color: Color(red: 0.320, green: 0.480, blue: 0.480), location: 0.86),
-          .init(color: Color(red: 0.050, green: 0.115, blue: 0.145), location: 0.88),
+          .init(color: Color(red: 0.220, green: 0.365, blue: 0.375), location: 0.88),
+          .init(color: Color(red: 0.045, green: 0.105, blue: 0.135), location: 0.96),
           .init(color: Color(red: 0.020, green: 0.055, blue: 0.085), location: 1.0)
           ]), startPoint: .top, endPoint: .bottom)
           case .dusk:
@@ -3030,8 +3109,8 @@ jobs:
           .init(color: Color(red: 0.105, green: 0.085, blue: 0.165), location: 0.0),
           .init(color: Color(red: 0.190, green: 0.145, blue: 0.220), location: 0.48),
           .init(color: Color(red: 0.430, green: 0.285, blue: 0.300), location: 0.76),
-          .init(color: Color(red: 0.780, green: 0.560, blue: 0.420), location: 0.86),
-          .init(color: Color(red: 0.150, green: 0.125, blue: 0.165), location: 0.88),
+          .init(color: Color(red: 0.610, green: 0.445, blue: 0.365), location: 0.88),
+          .init(color: Color(red: 0.140, green: 0.115, blue: 0.155), location: 0.96),
           .init(color: Color(red: 0.075, green: 0.065, blue: 0.105), location: 1.0)
           ]), startPoint: .top, endPoint: .bottom)
           }
@@ -4408,7 +4487,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.45").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.46").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -7744,6 +7823,7 @@ jobs:
           @ObservedObject var link = WatchLink.shared
           @ObservedObject var model = CarModel.shared
           @State private var showMore = false
+          @State private var pendingControl: (label: String, cmd: String, value: Int?)? = nil
           private var locked: Bool { model.status?.doorLocked ?? true }
           private var sentryOn: Bool { model.status?.sentryOn ?? false }
           private var primary: [(ControlAction, String, Bool)] {
@@ -7808,6 +7888,22 @@ jobs:
           }
           .padding(.vertical, 2)
           }
+          .alert("确认车控", isPresented: Binding(
+          get: { pendingControl != nil },
+          set: { if !$0 { pendingControl = nil } }
+          )) {
+          Button("取消") { pendingControl = nil }
+          Button("确定") {
+          if let p = pendingControl {
+          link.sendControlDirect(p.cmd, label: p.label, value: p.value)
+          }
+          pendingControl = nil
+          }
+          } message: {
+          if let p = pendingControl {
+          Text("确定要\(p.label)吗？")
+          }
+          }
           }
           private func cell(action: ControlAction, name: String, on: Bool) -> some View {
           Button { run(action) } label: {
@@ -7864,11 +7960,11 @@ jobs:
           }
           if action == .sentry {
           let willTurnOn = !sentryOn
-          link.sendControlDirect(willTurnOn ? "sentryOn" : "sentryOff",
-          label: willTurnOn ? "开哨兵" : "关哨兵")
+          pendingControl = (willTurnOn ? "开哨兵" : "关哨兵",
+          willTurnOn ? "sentryOn" : "sentryOff", nil)
           return
           }
-          link.sendControlDirect(action.rawValue, label: action.label)
+          pendingControl = (action.label, action.rawValue, nil)
           }
           }
           struct ChargePage: View {
@@ -7876,6 +7972,7 @@ jobs:
           @ObservedObject var link = WatchLink.shared
           @State private var flow: CGFloat = 0
           @State private var chargeLimit = 100
+          @State private var showLimitConfirm = false
           private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
           private var s: CarStatus { model.status ?? CarStatus() }
           private var charging: Bool { s.charging == true }
@@ -7954,7 +8051,7 @@ jobs:
           Text("\(chargeLimit)%").font(.system(size: 13, weight: .bold)).foregroundColor(Theme.mint)
           }
           }
-          Button { link.sendControlDirect("setChargeLimit", label: "充电上限 \(chargeLimit)%", value: chargeLimit) } label: {
+          Button { showLimitConfirm = true } label: {
           Text("下发到车辆").font(.system(size: 12, weight: .semibold))
           .frame(maxWidth: .infinity).frame(height: 30)
           }
@@ -7967,6 +8064,14 @@ jobs:
           }
           }
           .navigationTitle("充电")
+          .alert("确认车控", isPresented: $showLimitConfirm) {
+          Button("取消") { }
+          Button("确定") {
+          link.sendControlDirect("setChargeLimit", label: "充电上限 \(chargeLimit)%", value: chargeLimit)
+          }
+          } message: {
+          Text("确定要将充电上限设为 \(chargeLimit)% 吗？")
+          }
           .onAppear { if let v = s.chargeLimit { chargeLimit = v } }
           .onReceive(timer) { _ in
           if charging { flow = flow >= 1 ? 0 : flow + 0.02 }
@@ -8013,7 +8118,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.45").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.46").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -9081,12 +9186,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.45.ipa Payload
-          ls -lh M03Watch-v3.4.45.ipa
+          zip -q -r M03Watch-v3.4.46.ipa Payload
+          ls -lh M03Watch-v3.4.46.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.45-IPA
-          path: M03Watch-v3.4.45.ipa
+          name: M03Watch-v3.4.46-IPA
+          path: M03Watch-v3.4.46.ipa
           retention-days: 30
