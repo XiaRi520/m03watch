@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.62"
-              CURRENT_PROJECT_VERSION: "102"
+              MARKETING_VERSION: "3.4.63"
+              CURRENT_PROJECT_VERSION: "103"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.62</string>
+            <string>3.4.63</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>102</string>
+            <string>103</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.62</string>
+            <string>3.4.63</string>
             <key>CFBundleVersion</key>
-            <string>102</string>
+            <string>103</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -5866,6 +5866,7 @@ jobs:
           @ObservedObject private var store = PhoneReminderStore.shared
           @ObservedObject private var model = PhoneCarModel.shared
           @State private var tab = 0
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var forecast: ChargeForecast? {
           let car = PhoneLink.shared.carModel
           let st = PhoneDriveStats.compute(capacity: car.capacity, nominalRange: Double(car.nominalRange))
@@ -5888,12 +5889,12 @@ jobs:
           Section {
           VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 6) {
-          Image(systemName: "bolt.fill").foregroundColor(.blue)
+          Image(systemName: "bolt.fill").foregroundColor(PhoneAccent.color(accentId))
           Text("智能续航预测").font(.subheadline.bold())
           Spacer()
-          Text("建议充电").font(.caption2.bold()).foregroundColor(.blue)
+          Text("建议充电").font(.caption2.bold()).foregroundColor(PhoneAccent.color(accentId))
           .padding(.horizontal, 8).padding(.vertical, 3)
-          .background(Color.blue.opacity(0.12), in: Capsule())
+          .background(PhoneAccent.color(accentId).opacity(0.12), in: Capsule())
           }
           HStack(alignment: .firstTextBaseline, spacing: 4) {
           Text("\(fc.days)").font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
@@ -5901,7 +5902,7 @@ jobs:
           Text("跌至 100km，请及时充电").font(.caption).foregroundColor(.secondary)
           }
           ProgressView(value: min(1, max(0.05, 1 - Double(fc.days) / 14)))
-          .tint(PhoneTheme.green)
+          .tint(PhoneAccent.color(accentId))
           HStack {
           Text("现在 \(modelRange)km").font(.caption2).foregroundColor(.secondary)
           Spacer()
@@ -5933,7 +5934,7 @@ jobs:
           .frame(maxWidth: .infinity)
           }
           .buttonStyle(.borderedProminent)
-          .tint(store.isSnoozed ? Color.gray : PhoneTheme.green)
+          .tint(store.isSnoozed ? Color.gray : PhoneAccent.color(accentId))
           .disabled(store.isSnoozed)
           }
           if store.active.isEmpty {
@@ -6004,8 +6005,8 @@ jobs:
           private func toneColor(_ tone: String) -> Color {
           switch tone {
           case "warn": return .orange
-          case "info": return .blue
-          default: return PhoneTheme.green
+          case "info": return PhoneAccent.color(accentId)
+          default: return PhoneAccent.color(accentId)
           }
           }
           }
@@ -6474,10 +6475,11 @@ jobs:
           Image(systemName: "paintbrush.fill").font(.system(size: 17)).foregroundColor(
           PhoneAccent.color(accentId))
           .frame(width: 19, alignment: .leading)
-          Text("按钮强调色").font(.system(size: 14, weight: .medium)).foregroundColor(lifeColorInk)
+          Text("主题强调色").font(.system(size: 14, weight: .medium)).foregroundColor(lifeColorInk)
           Spacer()
           Text(PhoneAccent.item(accentId).name).font(.system(size: 13)).foregroundColor(lifeMuted)
           }
+          Text("统一应用到车控圆钮、确认按钮、底部胶囊、续航预测柱状图与统计图表颜色").font(.caption2).foregroundColor(lifeMuted)
           HStack(spacing: 0) {
           ForEach(PhoneAccent.items, id: \.id) { item in
           Button {
@@ -7421,6 +7423,7 @@ jobs:
           @State private var stationText = ""
           @State private var noteText = ""
           @State private var date = Date()
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private let capacity: Double = {
           CarModels.find(UserDefaults.standard.string(forKey: "car_model_id") ?? "")?.capacity ?? 51.8
           }()
@@ -7443,7 +7446,7 @@ jobs:
           Text("百公里成本").font(.caption).foregroundColor(.secondary)
           Text(PhoneChargeOrderStore.costPer100km(recordedKm: recordedKm, capacity: capacity)
           .map { String(format: "¥%.1f", $0) } ?? "—")
-          .font(.title3.bold()).foregroundColor(PhoneTheme.green)
+          .font(.title3.bold()).foregroundColor(PhoneAccent.color(accentId))
           }
           }
           HStack {
@@ -7487,7 +7490,7 @@ jobs:
           Spacer()
           if let loss = s.avgLoss {
           Text("损耗 \(String(format: "%.1f", loss))%")
-          .foregroundColor(PhoneTheme.green)
+          .foregroundColor(PhoneAccent.color(accentId))
           } else {
           Text("损耗 —").foregroundColor(.secondary)
           }
@@ -7506,7 +7509,7 @@ jobs:
           } else {
           ForEach(orders) { o in
           HStack {
-          Image(systemName: "bolt.car.fill").foregroundColor(PhoneTheme.green)
+          Image(systemName: "bolt.car.fill").foregroundColor(PhoneAccent.color(accentId))
           VStack(alignment: .leading, spacing: 2) {
           Text(o.date.formatted(date: .abbreviated, time: .shortened))
           if !o.note.isEmpty {
@@ -7524,7 +7527,7 @@ jobs:
           }
           if let loss = PhoneChargeOrderStore.lossRate(for: o, capacity: capacity) {
           Text(String(format: "损耗 %.1f%%", loss))
-          .font(.caption2).foregroundColor(PhoneTheme.green)
+          .font(.caption2).foregroundColor(PhoneAccent.color(accentId))
           }
           }
           }
@@ -7953,6 +7956,7 @@ jobs:
           @State private var carSkinId = SkinStorePhone.shared.skinId
           @State private var picked: Set<String> = Set(PhoneShareSection.all.map { $0.id })
           @AppStorage(PhoneStatsPeriod.key) private var periodRaw = PhoneStatsPeriod.d7.rawValue
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
           private var theme: PosterTheme { posterThemes[min(max(themeIdx, 0), posterThemes.count - 1)] }
           private var accent: Color {
@@ -7995,7 +7999,7 @@ jobs:
           Label("生成长图并预览", systemImage: "wand.and.stars")
           .frame(maxWidth: .infinity).frame(height: 46)
           }
-          .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
+          .buttonStyle(.borderedProminent).tint(PhoneAccent.color(accentId))
           if let img = posterImage {
           Text("长图预览 · 确认后再保存")
           .font(.caption.weight(.semibold)).foregroundColor(.secondary)
@@ -8011,7 +8015,7 @@ jobs:
           Label("保存长图", systemImage: "photo")
           .frame(maxWidth: .infinity).frame(height: 44)
           }
-          .buttonStyle(.borderedProminent).tint(PhoneTheme.green)
+          .buttonStyle(.borderedProminent).tint(PhoneAccent.color(accentId))
           Button {
           showingShare = true
           } label: {
@@ -8047,7 +8051,7 @@ jobs:
           Text(t.name).font(.subheadline.weight(.semibold))
           .padding(.horizontal, 14).padding(.vertical, 7)
           .foregroundColor(themeIdx == idx ? .white : PhoneTheme.ink.opacity(0.75))
-          .background(themeIdx == idx ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+          .background(themeIdx == idx ? PhoneAccent.color(accentId) : PhoneTheme.card, in: Capsule())
           .overlay(
           Capsule().stroke(themeIdx == idx ? Color.clear : PhoneTheme.border, lineWidth: 1))
           }
@@ -8077,7 +8081,7 @@ jobs:
           }
           .padding(.horizontal, 10).padding(.vertical, 7)
           .foregroundColor(carSkinId == s.id ? .white : PhoneTheme.ink.opacity(0.75))
-          .background(carSkinId == s.id ? PhoneTheme.green : PhoneTheme.card, in: Capsule())
+          .background(carSkinId == s.id ? PhoneAccent.color(accentId) : PhoneTheme.card, in: Capsule())
           .overlay(
           Capsule().stroke(carSkinId == s.id ? Color.clear : PhoneTheme.border, lineWidth: 1))
           }
@@ -8103,7 +8107,7 @@ jobs:
           ? [] : Set(PhoneShareSection.all.map { $0.id })
           }
           }
-          .font(.caption).foregroundColor(PhoneTheme.green)
+          .font(.caption).foregroundColor(PhoneAccent.color(accentId))
           }
           LazyVGrid(
           columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8
@@ -8120,7 +8124,7 @@ jobs:
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 8).padding(.vertical, 7)
-          .foregroundColor(on ? PhoneTheme.green : .secondary)
+          .foregroundColor(on ? PhoneAccent.color(accentId) : .secondary)
           .background(PhoneTheme.card, in: RoundedRectangle(cornerRadius: 10))
           .overlay(RoundedRectangle(cornerRadius: 10).stroke(PhoneTheme.border, lineWidth: 1))
           }
@@ -8554,6 +8558,7 @@ jobs:
           @State private var st = PhoneDriveStats()
           @Namespace private var selection
           @AppStorage(PhoneStatsPeriod.key) private var periodRaw = PhoneStatsPeriod.d7.rawValue
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var period: PhoneStatsPeriod { PhoneStatsPeriod(rawValue: periodRaw) ?? .d7 }
           private static let tabKey = "m03_stats_last_tab"
           @State private var tab: StatsTab =
@@ -8800,7 +8805,7 @@ jobs:
           } label: {
           HStack(spacing: 12) {
           Image(systemName: "shield.lefthalf.filled.badge.exclamationmark")
-          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          .font(.system(size: 24)).foregroundColor(PhoneAccent.color(accentId))
           VStack(alignment: .leading, spacing: 3) {
           Text("安全预警历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
           Text("查看全部触发时间与详情")
@@ -8888,7 +8893,7 @@ jobs:
           } label: {
           HStack(spacing: 12) {
           Image(systemName: "bell.badge.fill")
-          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          .font(.system(size: 24)).foregroundColor(PhoneAccent.color(accentId))
           VStack(alignment: .leading, spacing: 3) {
           Text("智能提醒历史").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
           Text("查看当前提醒与全量历史")
@@ -8910,7 +8915,7 @@ jobs:
           } label: {
           HStack(spacing: 12) {
           Image(systemName: "yuan.sign.circle.fill")
-          .font(.system(size: 24)).foregroundColor(PhoneTheme.green)
+          .font(.system(size: 24)).foregroundColor(PhoneAccent.color(accentId))
           VStack(alignment: .leading, spacing: 3) {
           Text("充电订单").font(.subheadline.bold()).foregroundColor(PhoneTheme.ink)
           Text("填花费，自动算百公里成本与平均电价")
@@ -8933,7 +8938,7 @@ jobs:
           if days > 0 {
           HStack(spacing: 6) {
           Image(systemName: "parkingsign.circle.fill")
-          .font(.system(size: 14, weight: .semibold)).foregroundColor(PhoneTheme.green)
+          .font(.system(size: 14, weight: .semibold)).foregroundColor(PhoneAccent.color(accentId))
           Text("已停放 \(String(format: "%.1f", days)) 天")
           .font(.system(size: 13, weight: .bold)).foregroundColor(PhoneTheme.ink)
           Spacer(minLength: 0)
@@ -8946,7 +8951,7 @@ jobs:
           Text("kWh/天").font(.caption).foregroundColor(.secondary)
           Spacer(minLength: 0)
           Text("掉 \(st.parkedSocDrop)% 电量")
-          .font(.caption.weight(.semibold)).foregroundColor(.orange)
+          .font(.caption.weight(.semibold)).foregroundColor(PhoneAccent.color(accentId))
           }
           Text(
           "累计停放耗电 \(String(format: "%.1f", st.parkedSegmentKWh)) kWh · 哨兵约 \(String(format: "%.1f", st.parkedSentryKWh)) kWh"
@@ -8955,7 +8960,7 @@ jobs:
           GeometryReader { geo in
           ZStack(alignment: .leading) {
           Capsule().fill(Color(.systemGray5)).frame(height: 8)
-          Capsule().fill(Color.orange.opacity(0.85))
+          Capsule().fill(PhoneAccent.color(accentId).opacity(0.85))
           .frame(width: geo.size.width * CGFloat(share / 100), height: 8)
           }
           }
@@ -8965,7 +8970,7 @@ jobs:
           .font(.caption2).foregroundColor(.secondary)
           Spacer(minLength: 0)
           Text("其中哨兵占 \(String(format: "%.0f", share))%")
-          .font(.caption2.weight(.semibold)).foregroundColor(.orange)
+          .font(.caption2.weight(.semibold)).foregroundColor(PhoneAccent.color(accentId))
           }
           } else {
           HStack(spacing: 8) {
@@ -8982,7 +8987,7 @@ jobs:
           }
           private func sectionTitle(_ title: String, icon: String) -> some View {
           HStack(spacing: 6) {
-          Image(systemName: icon).font(.subheadline.bold()).foregroundColor(PhoneTheme.green)
+          Image(systemName: icon).font(.subheadline.bold()).foregroundColor(PhoneAccent.color(accentId))
           Text(title).font(.headline).foregroundColor(PhoneTheme.ink)
           Spacer()
           }
@@ -9011,6 +9016,7 @@ jobs:
           }
           struct PhoneWeekChart: View {
           let days: [PhoneDayKm]
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var picked: Date?
           @Environment(\.accessibilityReduceMotion) private var reduce
           private var selected: PhoneDayKm? { days.first { $0.date == picked } }
@@ -9038,7 +9044,7 @@ jobs:
           } label: {
           VStack(spacing: 7) {
           Text("\(d.km)").font(.caption2).foregroundStyle(.secondary)
-          RoundedRectangle(cornerRadius: 7).fill(Color.blue.opacity(focus ? 1 : 0.18))
+          RoundedRectangle(cornerRadius: 7).fill(PhoneAccent.color(accentId).opacity(focus ? 1 : 0.18))
           .frame(width: 22, height: max(4, 112 * CGFloat(d.km) / maximum))
           Text(weekday(d.date)).font(.caption)
           }.frame(maxWidth: .infinity, minHeight: 154, alignment: .bottom).contentShape(
@@ -9055,6 +9061,7 @@ jobs:
           }
           }
           struct PhoneStatCard: View {
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           let icon: String
           let title: String
           let value: String
@@ -9062,7 +9069,7 @@ jobs:
           var body: some View {
           VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 6) {
-          Image(systemName: icon).foregroundColor(PhoneTheme.green)
+          Image(systemName: icon).foregroundColor(PhoneAccent.color(accentId))
           Text(title).font(.caption).foregroundColor(.secondary)
           }
           HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -10857,7 +10864,7 @@ jobs:
           .sheet(isPresented: $showChargeSheet) { PhoneChargeSheetView() }
           .sheet(item: $pending) { action in
           confirmation(action).presentationDetents(
-          typeSize.isAccessibilitySize ? [.medium, .large] : [.height(242), .medium]
+          typeSize.isAccessibilitySize ? [.medium, .large] : [.height(206), .medium]
           )
           .presentationDragIndicator(.visible).presentationCornerRadius(30)
           }
@@ -11029,7 +11036,7 @@ jobs:
           ForEach(0..<12, id: \.self) { n in
           RoundedRectangle(cornerRadius: 1.5).fill(
           n * 100 < (status?.soc ?? 0) * 12
-          ? energyTint : heroInk.opacity(0.16)
+          ? (accentId == "classic" ? energyTint : PhoneAccent.color(accentId)) : heroInk.opacity(0.16)
           )
           .frame(width: 4, height: 13)
           }
@@ -11112,16 +11119,26 @@ jobs:
           status?.ok == true && model.errorText == nil && (status?.speedKmh ?? 0) == 0 && !control.busy
           }
           private func confirmation(_ action: DriveAction) -> some View {
-          VStack(alignment: .leading, spacing: 17) {
-          Text(action.label + "？").font(.title2.bold())
+          VStack(alignment: .leading, spacing: 0) {
+          HStack {
+          Text(action.label + "？").font(.system(size: 21, weight: .bold))
+          Spacer(minLength: 0)
+          Button { pending = nil } label: {
+          Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .frame(width: 34, height: 34)
+          .background(Color(red: 0.929, green: 0.945, blue: 0.965), in: Circle())
+          }.buttonStyle(.plain).accessibilityLabel("关闭")
+          }.frame(height: 34)
           #if DRIVE_PREVIEW
-          Text("模拟操作，仅更新演示车况。").foregroundStyle(.secondary)
+          Text("模拟操作，仅更新演示车况。").font(.system(size: 14)).foregroundStyle(.secondary)
+          .padding(.top, 13).lineLimit(1).minimumScaleFactor(0.85)
           #else
-          Text("确认后将向车辆发送指令，请先确认周围安全。").foregroundStyle(.secondary)
+          Text("确认后将向车辆发送指令，请先确认周围安全。").font(.system(size: 14)).foregroundStyle(.secondary)
+          .padding(.top, 13).lineLimit(1).minimumScaleFactor(0.85)
           #endif
-          HStack(spacing: 12) {
-          Button("取消", role: .cancel) { pending = nil }.frame(maxWidth: .infinity, minHeight: 52)
-          .background(Color(.systemGray6), in: Capsule())
+          HStack(spacing: 10) {
+          Button("取消", role: .cancel) { pending = nil }.frame(maxWidth: .infinity, minHeight: 51)
+          .background(Color(red: 0.933, green: 0.949, blue: 0.969), in: RoundedRectangle(cornerRadius: 28))
           Button {
           pending = nil
           guard enabled, items.contains(where: { $0.cmd == action.cmd }) else {
@@ -11130,11 +11147,11 @@ jobs:
           }
           control.send(action.cmd, label: action.label, retry: false)
           } label: {
-          Text("确定").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(
-          PhoneAccent.color(accentId), in: Capsule())
+          Text("确定").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 51).background(
+          PhoneAccent.color(accentId), in: RoundedRectangle(cornerRadius: 28))
           }
-          }.buttonStyle(.plain).font(.headline)
-          }.padding(22)
+          }.buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).padding(.top, 19)
+          }.padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 4)
           }
           private var forecastCard: some View {
           NavigationLink {
@@ -11165,9 +11182,8 @@ jobs:
           ForEach(0..<16, id: \.self) { i in
           Capsule().fill(
           LinearGradient(
-          colors: studio
-          ? [energyTint.opacity(0.85), energyTint.opacity(0.38)]
-          : [.blue, .blue.opacity(0.36)], startPoint: .top, endPoint: .bottom)
+          colors: [PhoneAccent.color(accentId).opacity(0.92), PhoneAccent.color(accentId).opacity(0.38)],
+          startPoint: .top, endPoint: .bottom)
           )
           .frame(width: 4, height: CGFloat(53 - i * 3))
           }
@@ -11752,13 +11768,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.62.ipa Payload
-          ls -lh M03Watch-v3.4.62.ipa
+          zip -q -r M03Watch-v3.4.63.ipa Payload
+          ls -lh M03Watch-v3.4.63.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.62-IPA
-          path: M03Watch-v3.4.62.ipa
+          name: M03Watch-v3.4.63-IPA
+          path: M03Watch-v3.4.63.ipa
           retention-days: 30
 
