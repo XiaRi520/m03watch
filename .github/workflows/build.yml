@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.56"
-              CURRENT_PROJECT_VERSION: "96"
+              MARKETING_VERSION: "3.4.57"
+              CURRENT_PROJECT_VERSION: "97"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.56</string>
+            <string>3.4.57</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>96</string>
+            <string>97</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.56</string>
+            <string>3.4.57</string>
             <key>CFBundleVersion</key>
-            <string>96</string>
+            <string>97</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4474,6 +4474,7 @@ jobs:
           var view: String? = nil
           var locked: Bool = false
           var resetTick: Int = 0
+          var heroGeometry: (width: CGFloat, height: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)? = nil
           private func channel(_ v: Double) -> Int { min(255, max(0, Int((v * 255).rounded()))) }
           private var hexString: String {
           String(format: "#%02x%02x%02x", channel(carColor.0), channel(carColor.1), channel(carColor.2))
@@ -4496,7 +4497,9 @@ jobs:
           context.coordinator.view = view
           context.coordinator.locked = locked
           context.coordinator.resetTick = resetTick
-          loadModel(into: web, hex: hexString, locked: locked)
+          context.coordinator.hex = hexString
+          context.coordinator.lastHex = hexString
+          loadModel(into: web, hex: hexString, locked: locked, hero: heroGeometry)
           return web
           }
           func updateUIView(_ web: WKWebView, context: Context) {
@@ -4506,7 +4509,8 @@ jobs:
           c.view = view
           c.locked = locked
           c.resetTick = resetTick
-          web.isUserInteractionEnabled = true
+          c.hex = hexString
+          web.isUserInteractionEnabled = !locked
           c.flushDiff()
           }
           static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
@@ -4515,13 +4519,17 @@ jobs:
           web.configuration.userContentController.removeAllScriptMessageHandlers()
           web.loadHTMLString("", baseURL: nil)
           }
-          private func loadModel(into web: WKWebView, hex: String, locked: Bool) {
+          private func loadModel(
+          into web: WKWebView, hex: String, locked: Bool,
+          hero: (width: CGFloat, height: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)?
+          ) {
           guard let src = Bundle.main.url(forResource: "car3d-official", withExtension: "html") else { return }
           let fm = FileManager.default
+          let folder = hero == nil ? "M03Drive3D" : "M03Drive3DHero"
           guard
           let base = try? fm.url(
           for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-          .appendingPathComponent("M03Drive3D", isDirectory: true)
+          .appendingPathComponent(folder, isDirectory: true)
           else { return }
           try? fm.createDirectory(at: base, withIntermediateDirectories: true)
           let dst = base.appendingPathComponent("car3d-official.html")
@@ -4532,11 +4540,20 @@ jobs:
           try? fm.copyItem(at: src, to: dst)
           }
           let lockText = locked ? "true" : "false"
+          let css: String
+          if let h = hero {
+          let w = Int(h.width.rounded()), vh = Int(h.height.rounded())
+          let ih = Int(h.iframeHeight.rounded()), top = Int(h.iframeTop.rounded())
+          css = "html,body{margin:0;padding:0;width:\(w)px;height:\(vh)px;background:transparent;overflow:hidden}"
+          + "iframe{position:absolute;left:0;top:\(top)px;width:\(w)px;height:\(ih)px;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
+          } else {
+          css = "html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}"
+          + "iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
+          }
           let shell = """
           <!doctype html><html><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-          <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
-          iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.01;transition:opacity .25s;background:transparent}</style>
+          <style>\(css)</style>
           </head><body>
           <iframe id="f" src="car3d-official.html" title="M03"></iframe>
           <script>
@@ -4572,6 +4589,8 @@ jobs:
           var view: String? = nil
           var locked: Bool = false
           var resetTick: Int = 0
+          var hex: String = ""
+          var lastHex: String?
           private var lastParts: [String: Bool] = [:]
           private var lastLights: [String: Bool] = [:]
           private var lastView: String?
@@ -4598,6 +4617,10 @@ jobs:
           }
           func flushDiff(force: Bool = false) {
           guard isReady else { return }
+          if hex != lastHex, !hex.isEmpty {
+          send("window.driveSend('init','\(hex)',\(locked ? "true" : "false"))")
+          lastHex = hex
+          }
           for (key, open) in parts {
           if force || lastParts[key] != open { sendPart(key, open) }
           }
@@ -10584,9 +10607,11 @@ jobs:
           @ObservedObject private var model = PhoneCarModel.shared
           @ObservedObject private var control = PhoneControl.shared
           @ObservedObject private var skin = SkinStorePhone.shared
+          @ObservedObject private var carLock = Car3DLockState.shared
           @ObservedObject private var reminders = PhoneReminderStore.shared
           @ObservedObject private var alerts = PhoneSentryMonitor.shared
           @AppStorage(HeroTheme.storageKey) private var theme = HeroTheme.studio.rawValue
+          @State private var home3DReady = false
           @Environment(\.accessibilityReduceMotion) private var reduce
           @Environment(\.dynamicTypeSize) private var typeSize
           @State private var tip = false
@@ -10746,19 +10771,36 @@ jobs:
           }
           }.font(.system(size: 13, weight: .medium)).frame(height: 34)
           ZStack(alignment: .top) {
-          Button {
-          showroom = true
-          } label: {
+          ZStack {
           Color.clear.frame(height: w * 0.401)
           .overlay {
+          Drive3DView(
+          carColor: CarSkins.paintColor(for: skin.skinId),
+          ready: $home3DReady,
+          locked: carLock.locked,
+          heroGeometry: (
+          width: w * 1.18,
+          height: w * 0.50,
+          iframeHeight: w * 0.711,
+          iframeTop: -w * 0.124
+          )
+          )
+          .frame(width: w * 1.18, height: w * 0.50)
+          .offset(x: -w * 0.012, y: -4)
+          .opacity(home3DReady ? 1 : 0.01)
+          }
+          .allowsHitTesting(carLock.locked ? false : true)
+          if !home3DReady {
           Image(uiImage: PhoneCarAssets.image(for: skin.skinId) ?? UIImage())
           .resizable().scaledToFit().frame(width: w * 1.18)
           .offset(x: -w * 0.012, y: -4).shadow(
           color: .black.opacity(studio ? 0.18 : 0.4), radius: 8, y: 9
           )
-          .id(skin.skinId).transition(.opacity)
-          }.contentShape(Rectangle())
-          }.accessibilityLabel("打开 3D 展厅").animation(motion, value: skin.skinId)
+          .allowsHitTesting(false)
+          .transition(.opacity)
+          }
+          }
+          .animation(motion, value: home3DReady)
           if let msg = control.feedback ?? model.errorText {
           Text(msg).foregroundStyle(Color.white).font(.caption.weight(.medium)).lineLimit(2)
           .padding(.horizontal, 14).padding(
@@ -11530,13 +11572,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.56.ipa Payload
-          ls -lh M03Watch-v3.4.56.ipa
+          zip -q -r M03Watch-v3.4.57.ipa Payload
+          ls -lh M03Watch-v3.4.57.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.56-IPA
-          path: M03Watch-v3.4.56.ipa
+          name: M03Watch-v3.4.57-IPA
+          path: M03Watch-v3.4.57.ipa
           retention-days: 30
 
