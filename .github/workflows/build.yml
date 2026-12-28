@@ -1958,203 +1958,203 @@ jobs:
           }
           IOS_PHONECHARGEORDERSTORE_EOF
           cat > iPhoneApp/PhoneControl.swift <<'IOS_PHONECONTROL_EOF'
-import Foundation
-import SwiftUI
-import UIKit
-enum PhoneHaptic {
-static func tap() {
-let g = UIImpactFeedbackGenerator(style: .medium)
-g.prepare()
-g.impactOccurred()
-}
-static func notify(_ ok: Bool) {
-let g = UINotificationFeedbackGenerator()
-g.prepare()
-g.notificationOccurred(ok ? .success : .error)
-}
-}
-func probeControlToken(base: String, candidate: String) async -> Bool {
-let root = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-guard var comps = URLComponents(string: root + "/control") else { return false }
-comps.queryItems = [
-URLQueryItem(name: "cmd", value: "__ping__"),
-URLQueryItem(name: "token", value: candidate)
-]
-guard let url = comps.url else { return false }
-var req = URLRequest(url: url)
-req.timeoutInterval = 8
-do {
-let (data, resp) = try await URLSession.shared.data(for: req)
-guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
-guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
-let msg = obj["msg"] as? String ?? ""
-return msg.contains("未知命令") || msg.contains("unknown")
-} catch {
-return false
-}
-}
-@MainActor
-final class PhoneControl: ObservableObject {
-static let shared = PhoneControl()
-@Published var feedback: String?
-@Published var feedbackOK = true
-@Published var busy = false
-@Published var activeCmd: String?
-private var feedbackWork: DispatchWorkItem?
-private var inFlightCmd: String?
-private static var directInFlight = false
-private static let controlSession: URLSession = {
-let cfg = URLSessionConfiguration.ephemeral
-cfg.timeoutIntervalForRequest = 22
-cfg.timeoutIntervalForResource = 26
-cfg.waitsForConnectivity = false
-return URLSession(configuration: cfg)
-}()
-var baseURL: String {
-PhoneLink.shared.savedURL
-}
-var token: String {
-let v = UserDefaults.standard.string(forKey: "control_token") ?? ""
-return v.isEmpty ? "m03watch" : v
-}
-@discardableResult
-func autoDetectToken() async -> String? {
-let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-guard !base.isEmpty else { return nil }
-let current = token
-let candidates = current == "m03watch" ? ["m03watch"] : [current, "m03watch"]
-for c in candidates {
-if await probeControlToken(base: base, candidate: c) {
-if c != current {
-UserDefaults.standard.set(c, forKey: "control_token")
-PhoneLink.shared.syncToWatch()
-}
-UserDefaults.standard.set(true, forKey: "token_auto_detected")
-return c
-}
-}
-return nil
-}
-private func isTransient(_ cmd: String) -> Bool {
-["flash", "honk", "trunk", "trunkClose", "windowOpen", "windowClose"].contains(cmd)
-}
-func send(_ cmd: String, label: String, value: Int? = nil, retry: Bool = true) {
-let allowRetry = retry && !isTransient(cmd)
-if DirectCarControl.shared.enabled && DirectCarControl.shared.supports(cmd) {
-guard !Self.directInFlight else {
-flash("正在执行上一条车控，请稍候", ok: true)
-return
-}
-Self.directInFlight = true
-inFlightCmd = cmd
-activeCmd = cmd
-flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
-Task {
-let res = await DirectCarControl.shared.send(cmd, value: value)
-await MainActor.run {
-Self.directInFlight = false
-self.inFlightCmd = nil
-self.activeCmd = nil
-self.flash(res.0 ? "\(label)成功" : res.1, ok: res.0)
-if res.0 { PhoneCarModel.shared.applyControlResult(cmd) }
-PhoneCarModel.shared.refresh()
-}
-}
-return
-}
-guard !baseURL.isEmpty,
-var comps = URLComponents(string: baseURL + "/control") else {
-flash("车况服务暂不可用", ok: false)
-return
-}
-var items = [
-URLQueryItem(name: "cmd", value: cmd),
-URLQueryItem(name: "token", value: token)
-]
-if let value = value { items.append(URLQueryItem(name: "value", value: String(value))) }
-comps.queryItems = items
-guard let url = comps.url else {
-flash("车控地址无效", ok: false)
-return
-}
-if let running = inFlightCmd {
-if running != cmd { flash("正在执行上一条车控，请稍候", ok: true) }
-return
-}
-inFlightCmd = cmd
-activeCmd = cmd
-flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
-var req = URLRequest(url: url)
-req.timeoutInterval = 22
-busy = true
-Self.controlSession.dataTask(with: req) { data, resp, error in
-DispatchQueue.main.async {
-self.inFlightCmd = nil
-self.activeCmd = nil
-self.busy = false
-if let error = error {
-let timedOut = (error as? URLError)?.code == .timedOut
-if timedOut && allowRetry {
-self.flash("\(label)等待超时，3 秒后唤醒车机重发…", ok: true)
-DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-self.send(cmd, label: label, value: value, retry: false)
-}
-return
-}
-let msg = timedOut
-? "\(label)等待超时，请唤醒车机后重试；可在设置中做车控自检"
-: "连接失败：\(error.localizedDescription)"
-self.flash(msg, ok: false)
-PhoneCarModel.shared.refresh()
-return
-}
-let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-guard let data = data,
-let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-self.flash("响应异常(\(code))", ok: false)
-return
-}
-let ok = obj["ok"] as? Bool ?? false
-let msg = obj["msg"] as? String ?? (ok ? "\(label)成功" : "\(label)失败")
-if code == 403 || msg.contains("token 错误") {
-self.flash("令牌与服务端不一致，正在自动识别…", ok: false)
-Task {
-if let found = await self.autoDetectToken() {
-self.flash("令牌已自动识别（\(found)）并同步，请再点一次\(label)", ok: true)
-} else {
-self.flash("令牌自动识别未命中，请在服务端 config.json 中查看 control_token", ok: false)
-}
-}
-return
-}
-if !ok && allowRetry && msg.contains("未收到车辆确认") {
-self.flash("车机休眠，3 秒后自动唤醒重发…", ok: true)
-DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-self.send(cmd, label: label, value: value, retry: false)
-}
-return
-}
-let finalMsg = (!ok && msg.contains("未收到车辆确认"))
-? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
-: msg
-self.flash(finalMsg, ok: ok)
-if ok { PhoneCarModel.shared.applyControlResult(cmd) }
-PhoneCarModel.shared.refresh()
-}
-}.resume()
-}
-private func flash(_ msg: String, ok: Bool, stick: Bool = false) {
-feedbackWork?.cancel()
-feedback = msg
-feedbackOK = ok
-if !stick {
-PhoneHaptic.notify(ok)
-let w = DispatchWorkItem { [weak self] in self?.feedback = nil }
-feedbackWork = w
-DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 2 : 3.5), execute: w)
-}
-}
-}
+          import Foundation
+          import SwiftUI
+          import UIKit
+          enum PhoneHaptic {
+          static func tap() {
+          let g = UIImpactFeedbackGenerator(style: .medium)
+          g.prepare()
+          g.impactOccurred()
+          }
+          static func notify(_ ok: Bool) {
+          let g = UINotificationFeedbackGenerator()
+          g.prepare()
+          g.notificationOccurred(ok ? .success : .error)
+          }
+          }
+          func probeControlToken(base: String, candidate: String) async -> Bool {
+          let root = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard var comps = URLComponents(string: root + "/control") else { return false }
+          comps.queryItems = [
+          URLQueryItem(name: "cmd", value: "__ping__"),
+          URLQueryItem(name: "token", value: candidate)
+          ]
+          guard let url = comps.url else { return false }
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 8
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+          guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+          let msg = obj["msg"] as? String ?? ""
+          return msg.contains("未知命令") || msg.contains("unknown")
+          } catch {
+          return false
+          }
+          }
+          @MainActor
+          final class PhoneControl: ObservableObject {
+          static let shared = PhoneControl()
+          @Published var feedback: String?
+          @Published var feedbackOK = true
+          @Published var busy = false
+          @Published var activeCmd: String?
+          private var feedbackWork: DispatchWorkItem?
+          private var inFlightCmd: String?
+          private static var directInFlight = false
+          private static let controlSession: URLSession = {
+          let cfg = URLSessionConfiguration.ephemeral
+          cfg.timeoutIntervalForRequest = 22
+          cfg.timeoutIntervalForResource = 26
+          cfg.waitsForConnectivity = false
+          return URLSession(configuration: cfg)
+          }()
+          var baseURL: String {
+          PhoneLink.shared.savedURL
+          }
+          var token: String {
+          let v = UserDefaults.standard.string(forKey: "control_token") ?? ""
+          return v.isEmpty ? "m03watch" : v
+          }
+          @discardableResult
+          func autoDetectToken() async -> String? {
+          let base = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          guard !base.isEmpty else { return nil }
+          let current = token
+          let candidates = current == "m03watch" ? ["m03watch"] : [current, "m03watch"]
+          for c in candidates {
+          if await probeControlToken(base: base, candidate: c) {
+          if c != current {
+          UserDefaults.standard.set(c, forKey: "control_token")
+          PhoneLink.shared.syncToWatch()
+          }
+          UserDefaults.standard.set(true, forKey: "token_auto_detected")
+          return c
+          }
+          }
+          return nil
+          }
+          private func isTransient(_ cmd: String) -> Bool {
+          ["flash", "honk", "trunk", "trunkClose", "windowOpen", "windowClose"].contains(cmd)
+          }
+          func send(_ cmd: String, label: String, value: Int? = nil, retry: Bool = true) {
+          let allowRetry = retry && !isTransient(cmd)
+          if DirectCarControl.shared.enabled && DirectCarControl.shared.supports(cmd) {
+          guard !Self.directInFlight else {
+          flash("正在执行上一条车控，请稍候", ok: true)
+          return
+          }
+          Self.directInFlight = true
+          inFlightCmd = cmd
+          activeCmd = cmd
+          flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
+          Task {
+          let res = await DirectCarControl.shared.send(cmd, value: value)
+          await MainActor.run {
+          Self.directInFlight = false
+          self.inFlightCmd = nil
+          self.activeCmd = nil
+          self.flash(res.0 ? "\(label)成功" : res.1, ok: res.0)
+          if res.0 { PhoneCarModel.shared.applyControlResult(cmd) }
+          PhoneCarModel.shared.refresh()
+          }
+          }
+          return
+          }
+          guard !baseURL.isEmpty,
+          var comps = URLComponents(string: baseURL + "/control") else {
+          flash("车况服务暂不可用", ok: false)
+          return
+          }
+          var items = [
+          URLQueryItem(name: "cmd", value: cmd),
+          URLQueryItem(name: "token", value: token)
+          ]
+          if let value = value { items.append(URLQueryItem(name: "value", value: String(value))) }
+          comps.queryItems = items
+          guard let url = comps.url else {
+          flash("车控地址无效", ok: false)
+          return
+          }
+          if let running = inFlightCmd {
+          if running != cmd { flash("正在执行上一条车控，请稍候", ok: true) }
+          return
+          }
+          inFlightCmd = cmd
+          activeCmd = cmd
+          flash("已发出\(label)，等待车辆确认…", ok: true, stick: true)
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 22
+          busy = true
+          Self.controlSession.dataTask(with: req) { data, resp, error in
+          DispatchQueue.main.async {
+          self.inFlightCmd = nil
+          self.activeCmd = nil
+          self.busy = false
+          if let error = error {
+          let timedOut = (error as? URLError)?.code == .timedOut
+          if timedOut && allowRetry {
+          self.flash("\(label)等待超时，3 秒后唤醒车机重发…", ok: true)
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+          self.send(cmd, label: label, value: value, retry: false)
+          }
+          return
+          }
+          let msg = timedOut
+          ? "\(label)等待超时，请唤醒车机后重试；可在设置中做车控自检"
+          : "连接失败：\(error.localizedDescription)"
+          self.flash(msg, ok: false)
+          PhoneCarModel.shared.refresh()
+          return
+          }
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          guard let data = data,
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+          self.flash("响应异常(\(code))", ok: false)
+          return
+          }
+          let ok = obj["ok"] as? Bool ?? false
+          let msg = obj["msg"] as? String ?? (ok ? "\(label)成功" : "\(label)失败")
+          if code == 403 || msg.contains("token 错误") {
+          self.flash("令牌与服务端不一致，正在自动识别…", ok: false)
+          Task {
+          if let found = await self.autoDetectToken() {
+          self.flash("令牌已自动识别（\(found)）并同步，请再点一次\(label)", ok: true)
+          } else {
+          self.flash("令牌自动识别未命中，请在服务端 config.json 中查看 control_token", ok: false)
+          }
+          }
+          return
+          }
+          if !ok && allowRetry && msg.contains("未收到车辆确认") {
+          self.flash("车机休眠，3 秒后自动唤醒重发…", ok: true)
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+          self.send(cmd, label: label, value: value, retry: false)
+          }
+          return
+          }
+          let finalMsg = (!ok && msg.contains("未收到车辆确认"))
+          ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
+          : msg
+          self.flash(finalMsg, ok: ok)
+          if ok { PhoneCarModel.shared.applyControlResult(cmd) }
+          PhoneCarModel.shared.refresh()
+          }
+          }.resume()
+          }
+          private func flash(_ msg: String, ok: Bool, stick: Bool = false) {
+          feedbackWork?.cancel()
+          feedback = msg
+          feedbackOK = ok
+          if !stick {
+          PhoneHaptic.notify(ok)
+          let w = DispatchWorkItem { [weak self] in self?.feedback = nil }
+          feedbackWork = w
+          DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 2 : 3.5), execute: w)
+          }
+          }
+          }
           IOS_PHONECONTROL_EOF
           cat > iPhoneApp/PhoneDetailView.swift <<'IOS_PHONEDETAILVIEW_EOF'
           import SwiftUI
@@ -4100,516 +4100,516 @@ DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 2 : 3.5), execute: w)
           }
           IOS_PHONESENTRYMONITOR_EOF
           cat > iPhoneApp/PhoneSettingsView.swift <<'IOS_PHONESETTINGSVIEW_EOF'
-import SwiftUI
-import UniformTypeIdentifiers
-struct PhoneSettingsView: View {
-@StateObject private var link = PhoneLink.shared
-@ObservedObject private var reminders = PhoneReminderStore.shared
-@ObservedObject private var sentryEvents = PhoneSentryMonitor.shared
-@State private var urlText = ""
-@State private var testResult = ""
-@State private var controlCheckResult = ""
-@State private var carModelId = CarModels.default.id
-@State private var controlToken = "m03watch"
-@State private var directClearConfirm = false
-@State private var sentryEnabled = false
-@State private var sentryMode = "interval"
-@State private var sentryIntervalHours = 4
-@State private var sentryDurationMin = 30
-@State private var sentryAlwaysOn = true
-@State private var sentryStart = 22
-@State private var sentryEnd = 8
-@State private var sentryAutoOff = true
-@State private var scheduleStatus = ""
-@State private var chargeLimit = 100
-@AppStorage("m03_stats_period") private var statsPeriod = PhoneStatsPeriod.d7.rawValue
-@AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
-@ObservedObject private var carLock = Car3DLockState.shared
-@ObservedObject private var carModel = PhoneCarModel.shared
-@ObservedObject private var direct = DirectCarControl.shared
-var body: some View {
-NavigationStack {
-Form {
-addressSection
-tokenSection
-directSection
-remindersSection
-statsPeriodSection
-heroThemeSection
-sentrySection
-chargeSection
-modelSection
-moreSection
-}
-.navigationTitle("设置")
-.onAppear {
-if urlText.isEmpty { urlText = link.savedURL }
-controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
-carModelId = link.carModel.id
-if let limit = carModel.status?.chargeLimit { chargeLimit = limit }
-restoreSentryLocally()
-Task { await loadSentrySchedule() }
-Task { await testConnection() }
-Task { await checkControlStatus() }
-reminders.syncNotificationStatus()
-direct.reload()
-}
-.onDisappear { cacheSentryLocally() }
-.onChange(of: urlText) { _, newValue in
-var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-while t.hasSuffix("/") { t.removeLast() }
-guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
-link.save(t)
-link.sendToWatch(url: t)
-PhoneCarModel.shared.startLoop()
-}
-.onChange(of: controlToken) { _, newValue in
-let t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-let final = t.isEmpty ? "m03watch" : t
-UserDefaults.standard.set(final, forKey: "control_token")
-link.syncToWatch()
-}
-.onChange(of: carModelId) { _, newValue in
-link.carModel = CarModels.find(newValue) ?? CarModels.default
-link.syncToWatch()
-}
-}
-}
-private var addressSection: some View {
-Section {
-TextField("已内置车况地址（如需更换可在此修改）", text: $urlText)
-.keyboardType(.URL)
-.textInputAutocapitalization(.never)
-.autocorrectionDisabled()
-.accessibilityIdentifier("nas_url")
-if !testResult.isEmpty {
-Text(testResult).font(.footnote).foregroundColor(.secondary)
-}
-} header: {
-Text("车况地址")
-} footer: {
-Text("已内置车况地址，安装即用并自动同步到手表；进入设置页会自动检测连接，无需手动测试。")
-}
-}
-private var tokenSection: some View {
-Section {
-TextField("车控令牌", text: $controlToken)
-.textInputAutocapitalization(.never).autocorrectionDisabled()
-if !controlCheckResult.isEmpty {
-Text(controlCheckResult).font(.footnote).foregroundColor(.secondary)
-}
-} header: {
-Text("车控令牌")
-} footer: {
-Text("自动识别服务端令牌并同步到手表，进入设置页自动自检车控通道，无需手动操作。")
-}
-}
-private var directSection: some View {
-Section {
-Toggle("启用直连车控", isOn: Binding(
-get: { direct.enabled },
-set: { direct.setEnabled($0) }
-))
-HStack {
-Circle().frame(width: 7, height: 7)
-.foregroundColor(direct.connected ? PhoneTheme.green : .secondary)
-Text(direct.statusText).font(.footnote).foregroundColor(.secondary)
-}
-NavigationLink {
-DirectCredentialsView()
-} label: {
-HStack {
-Label("导入直连授权信息", systemImage: "key.fill")
-Spacer()
-Text(direct.credentialsReady ? "已就绪" : "未导入")
-.font(.caption).foregroundColor(.secondary)
-}
-}
-if direct.credentialsReady {
-Button("清除直连授权", role: .destructive) { directClearConfirm = true }
-}
-} header: {
-Text("直连车控")
-} footer: {
-Text("开启后由手机直接下发车控指令；授权信息仅保存在本机钥匙串，失败时不会假报成功。")
-}
-.alert("清除直连授权", isPresented: $directClearConfirm) {
-Button("取消", role: .cancel) {}
-Button("清除", role: .destructive) { direct.clearCredentials() }
-} message: {
-Text("清除后需重新导入授权信息才能启用直连车控。")
-}
-}
-private var remindersSection: some View {
-Section {
-NavigationLink {
-PhoneRemindersView()
-} label: {
-HStack {
-Label("智能提醒", systemImage: "bell.badge.fill")
-Spacer()
-Text(reminders.active.isEmpty ? "车况良好" : "\(reminders.active.count) 条待处理")
-.font(.caption).foregroundColor(.secondary)
-}
-}
-NavigationLink {
-PhoneSafetyAlertsView()
-} label: {
-HStack {
-Label("安全预警记录", systemImage: "shield.fill")
-Spacer()
-Text(sentryEvents.events.isEmpty ? "无预警" : "\(sentryEvents.events.count) 条")
-.font(.caption).foregroundColor(.secondary)
-}
-}
-Toggle("允许通知提醒", isOn: Binding(
-get: { reminders.notificationsEnabled },
-set: { on in
-if on { reminders.requestNotifications() }
-else { reminders.openSystemSettings() }
-}
-))
-if !reminders.notificationHint.isEmpty {
-Text(reminders.notificationHint).font(.footnote).foregroundColor(.orange)
-}
-} header: {
-Text("智能提醒")
-} footer: {
-Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
-}
-}
-private var statsPeriodSection: some View {
-Section {
-Picker("统计时间范围", selection: $statsPeriod) {
-ForEach(PhoneStatsPeriod.allCases) { p in
-Text(p.rawValue).tag(p.rawValue)
-}
-}
-} header: {
-Text("统计范围")
-} footer: {
-Text("用于统计页的能耗与停放、充电记录、哨兵与守护、用车成本，以及长图导出对应统计。")
-}
-}
-private var heroThemeSection: some View {
-Section {
-Picker("车模背景", selection: $heroTheme) {
-ForEach(HeroTheme.allCases) { t in
-Text(t.rawValue).tag(t.rawValue)
-}
-}
-Toggle("锁定车模视角", isOn: $carLock.locked)
-} header: {
-Text("首页展台")
-} footer: {
-Text("切换首页车模背景主题（星空夜景、圣诞主题、极光夜色、暮色流光）；开启「锁定车模视角」后不可拖拽旋转或缩放，首页与 3D 车模、皮肤页同步生效。")
-}
-}
-private var sentrySection: some View {
-Section {
-Toggle("启用哨兵自动管理", isOn: $sentryEnabled)
-Picker("方式", selection: $sentryMode) {
-Text("每隔几小时").tag("interval")
-Text("固定时段").tag("window")
-}
-if sentryMode == "interval" {
-Stepper(value: $sentryIntervalHours, in: 1...72) {
-HStack { Text("每隔"); Spacer()
-Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary) }
-}
-Picker("持续", selection: $sentryAlwaysOn) {
-Text("一直持续（不自动关闭）").tag(true)
-Text("指定分钟").tag(false)
-}
-if !sentryAlwaysOn {
-Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
-HStack { Text("持续"); Spacer()
-Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
-}
-}
-} else {
-Stepper(value: $sentryStart, in: 0...23) {
-Text("开启时间 \(sentryStart):00")
-}
-Stepper(value: $sentryEnd, in: 0...23) {
-Text("结束时间 \(sentryEnd):00")
-}
-Toggle("时段外自动关闭", isOn: $sentryAutoOff)
-}
-Button("保存哨兵设置") { Task { await saveSentrySchedule() } }
-if !scheduleStatus.isEmpty {
-Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
-}
-} header: {
-Text("哨兵设置")
-} footer: {
-Text("由更新服务执行，不依赖手机。默认一直持续不关闭，每隔设定小时确认/重新开启哨兵；也可改为每次只持续指定分钟。")
-}
-}
-private var chargeSection: some View {
-Section {
-VStack(alignment: .leading, spacing: 6) {
-HStack {
-Text("充电上限").foregroundColor(.primary)
-Spacer()
-Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
-}
-Slider(value: Binding(
-get: { Double(chargeLimit) },
-set: { chargeLimit = Int($0) }
-), in: 50...100, step: 5)
-Button("保存充电上限") {
-PhoneControl.shared.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
-}
-}
-NavigationLink {
-ChargeSettingsDetailView(chargeLimit: $chargeLimit)
-} label: {
-Label("预约充电与更多", systemImage: "clock.fill")
-}
-} header: {
-Text("充电设置")
-} footer: {
-Text("充电上限下发给车辆，50–100% 每 5% 一档。预约充电状态从车况读取，设置请在小鹏汽车 App 完成。")
-}
-}
-private var modelSection: some View {
-Section {
-Picker("车型", selection: $carModelId) {
-ForEach(CarModels.all) { m in Text(m.name).tag(m.id) }
-}
-} header: {
-Text("车型")
-}
-}
-private var moreSection: some View {
-Section {
-NavigationLink { ActionLogView() } label: { Label("操作日志", systemImage: "list.bullet.rectangle") }
-NavigationLink { PhoneAboutView() } label: { Label("关于与帮助", systemImage: "info.circle") }
-} header: {
-Text("更多")
-}
-}
-private var cleaned: String {
-var t = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-while t.hasSuffix("/") { t.removeLast() }
-return t
-}
-private func testConnection() async {
-guard let u = URL(string: cleaned + "/health") else {
-testResult = "地址格式不对。"
-return
-}
-var req = URLRequest(url: u)
-req.timeoutInterval = 8
-do {
-let (data, resp) = try await URLSession.shared.data(for: req)
-let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-if code == 200, let s = String(data: data, encoding: .utf8) {
-testResult = "自动检测 · 连接成功：\(s)"
-} else {
-testResult = "自动检测 · 服务有响应，但状态码是 \(code)。"
-}
-} catch {
-testResult = "自动检测 · 连不上：\(error.localizedDescription)"
-}
-}
-private func checkControlStatus() async {
-guard var comps = URLComponents(string: cleaned + "/control/status") else {
-controlCheckResult = "地址格式不对。"
-return
-}
-controlCheckResult = "正在自动识别令牌并自检…"
-if let found = await PhoneControl.shared.autoDetectToken(), found != controlToken {
-controlToken = found
-}
-comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
-guard let url = comps.url else {
-controlCheckResult = "车控自检地址无效。"
-return
-}
-var req = URLRequest(url: url)
-req.timeoutInterval = 12
-do {
-let (data, resp) = try await URLSession.shared.data(for: req)
-let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-guard code == 200,
-let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-let raw = String(data: data, encoding: .utf8) ?? ""
-controlCheckResult = "自检失败（HTTP \(code)）：\(String(raw.prefix(160)))"
-return
-}
-let connected = obj["connected"] as? Bool ?? false
-let err = obj["error"] as? String ?? ""
-if connected {
-controlCheckResult = "自动自检通过：令牌正确，车控通道已连接，可以控车。"
-} else {
-controlCheckResult = "自动自检：令牌正确，但车控未连接车辆：\(err.isEmpty ? "请唤醒车机" : err)。"
-}
-} catch {
-controlCheckResult = "自动自检连不上：\(error.localizedDescription)"
-}
-}
-private var sentryCacheKey: String { "sentry_schedule_cache_" + link.savedURL }
-private func cacheSentryLocally() {
-UserDefaults.standard.set([
-"enabled": sentryEnabled,
-"mode": sentryMode,
-"intervalHours": sentryIntervalHours,
-"durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
-"alwaysOn": sentryAlwaysOn,
-"startHour": sentryStart,
-"endHour": sentryEnd,
-"autoOff": sentryAutoOff,
-"savedAt": Date().timeIntervalSince1970
-], forKey: sentryCacheKey)
-}
-@discardableResult
-private func restoreSentryLocally() -> Bool {
-guard let d = UserDefaults.standard.dictionary(forKey: sentryCacheKey) else { return false }
-sentryEnabled = d["enabled"] as? Bool ?? false
-sentryMode = d["mode"] as? String ?? "interval"
-sentryIntervalHours = d["intervalHours"] as? Int ?? 4
-let dm = d["durationMin"] as? Int ?? 0
-sentryAlwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
-sentryDurationMin = dm > 0 ? dm : 30
-sentryStart = d["startHour"] as? Int ?? 22
-sentryEnd = d["endHour"] as? Int ?? 8
-sentryAutoOff = d["autoOff"] as? Bool ?? true
-return true
-}
-private func loadSentrySchedule() async {
-guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else { return }
-comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
-guard let url = comps.url else { return }
-do {
-let (data, _) = try await URLSession.shared.data(from: url)
-guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-(obj["ok"] as? Bool) == true else { return }
-let svrEnabled = obj["enabled"] as? Bool ?? false
-let svrMode = obj["mode"] as? String ?? "interval"
-let svrInterval = obj["intervalHours"] as? Int ?? 4
-let svrDuration = obj["durationMin"] as? Int ?? 0
-let svrAlwaysOn = svrDuration <= 0
-let svrStart = obj["startHour"] as? Int ?? 22
-let svrEnd = obj["endHour"] as? Int ?? 8
-let svrAutoOff = obj["autoOff"] as? Bool ?? true
-if !restoreSentryLocally() {
-sentryEnabled = svrEnabled
-sentryMode = svrMode
-sentryIntervalHours = svrInterval
-sentryAlwaysOn = svrAlwaysOn
-sentryDurationMin = svrDuration > 0 ? svrDuration : 30
-sentryStart = svrStart
-sentryEnd = svrEnd
-sentryAutoOff = svrAutoOff
-cacheSentryLocally()
-} else if svrAlwaysOn != sentryAlwaysOn || svrEnabled != sentryEnabled || svrMode != sentryMode {
-scheduleStatus = "本机已保留「\(sentryAlwaysOn ? "一直持续" : "指定分钟")」；服务端读回「\(svrAlwaysOn ? "一直持续" : "\(svrDuration) 分钟")」"
-}
-} catch {
-scheduleStatus = "读取定时设置失败：\(error.localizedDescription)"
-}
-}
-private func saveSentrySchedule() async {
-guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else {
-scheduleStatus = "地址格式不对。"
-return
-}
-comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
-guard let url = comps.url else {
-scheduleStatus = "地址格式不对。"
-return
-}
-var req = URLRequest(url: url)
-req.httpMethod = "POST"
-req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-req.httpBody = try? JSONSerialization.data(withJSONObject: [
-"token": controlToken,
-"enabled": sentryEnabled,
-"mode": sentryMode,
-"intervalHours": sentryIntervalHours,
-"durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
-"alwaysOn": sentryAlwaysOn,
-"startHour": sentryStart,
-"endHour": sentryEnd,
-"autoOff": sentryAutoOff
-])
-do {
-let (data, resp) = try await URLSession.shared.data(for: req)
-let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-let okFlag = (obj?["ok"] as? Bool) ?? false
-if code == 200 && okFlag {
-cacheSentryLocally()
-scheduleStatus = "已保存，下一次轮询生效。"
-} else {
-scheduleStatus = "保存失败（HTTP \(code)）"
-}
-} catch {
-scheduleStatus = "保存失败：\(error.localizedDescription)"
-}
-}
-}
-struct PhoneAboutView: View {
-var body: some View {
-ScrollView {
-VStack(alignment: .leading, spacing: 14) {
-Image(systemName: "car.fill").font(.system(size: 54)).foregroundColor(.accentColor)
-Text("M03 手表助手").font(.title2.bold())
-Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
-Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-Text("版本 3.4.50").font(.footnote).foregroundColor(.secondary)
-}
-.frame(maxWidth: .infinity, alignment: .leading)
-.padding()
-}
-.navigationTitle("关于")
-}
-}
-struct DirectCredentialsView: View {
-@State private var raw = ""
-@State private var message = ""
-@State private var showFile = false
-@ObservedObject private var direct = DirectCarControl.shared
-var body: some View {
-Form {
-Section {
-TextEditor(text: $raw)
-.frame(minHeight: 210)
-.font(.system(size: 11, design: .monospaced))
-.autocorrectionDisabled()
-} header: {
-Text("授权信息")
-} footer: {
-Text("粘贴或选择授权配置、密钥池、连接凭据及证书私钥，系统自动识别并合并；仅保存在本机钥匙串。")
-}
-if !message.isEmpty {
-Section { Text(message).font(.footnote).foregroundColor(.secondary) }
-}
-Section {
-Button("导入并保存") {
-let ok = direct.importRaw(raw)
-message = ok ? "导入成功，已保存到本机钥匙串" : "信息不完整，请确认已包含授权配置、密钥池与连接凭据"
-}
-Button("从文件追加") { showFile = true }
-}
-}
-.navigationTitle("直连授权")
-.fileImporter(isPresented: $showFile, allowedContentTypes: fileTypes) { result in
-if case .success(let url) = result {
-let scoped = url.startAccessingSecurityScopedResource()
-defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-if let s = try? String(contentsOf: url, encoding: .utf8) {
-raw += "\n" + s
-}
-}
-}
-}
-private var fileTypes: [UTType] {
-[.json, .plainText, .data, UTType(filenameExtension: "pem"), UTType(filenameExtension: "key")].compactMap { $0 }
-}
-}
+          import SwiftUI
+          import UniformTypeIdentifiers
+          struct PhoneSettingsView: View {
+          @StateObject private var link = PhoneLink.shared
+          @ObservedObject private var reminders = PhoneReminderStore.shared
+          @ObservedObject private var sentryEvents = PhoneSentryMonitor.shared
+          @State private var urlText = ""
+          @State private var testResult = ""
+          @State private var controlCheckResult = ""
+          @State private var carModelId = CarModels.default.id
+          @State private var controlToken = "m03watch"
+          @State private var directClearConfirm = false
+          @State private var sentryEnabled = false
+          @State private var sentryMode = "interval"
+          @State private var sentryIntervalHours = 4
+          @State private var sentryDurationMin = 30
+          @State private var sentryAlwaysOn = true
+          @State private var sentryStart = 22
+          @State private var sentryEnd = 8
+          @State private var sentryAutoOff = true
+          @State private var scheduleStatus = ""
+          @State private var chargeLimit = 100
+          @AppStorage("m03_stats_period") private var statsPeriod = PhoneStatsPeriod.d7.rawValue
+          @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
+          @ObservedObject private var carLock = Car3DLockState.shared
+          @ObservedObject private var carModel = PhoneCarModel.shared
+          @ObservedObject private var direct = DirectCarControl.shared
+          var body: some View {
+          NavigationStack {
+          Form {
+          addressSection
+          tokenSection
+          directSection
+          remindersSection
+          statsPeriodSection
+          heroThemeSection
+          sentrySection
+          chargeSection
+          modelSection
+          moreSection
+          }
+          .navigationTitle("设置")
+          .onAppear {
+          if urlText.isEmpty { urlText = link.savedURL }
+          controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
+          carModelId = link.carModel.id
+          if let limit = carModel.status?.chargeLimit { chargeLimit = limit }
+          restoreSentryLocally()
+          Task { await loadSentrySchedule() }
+          Task { await testConnection() }
+          Task { await checkControlStatus() }
+          reminders.syncNotificationStatus()
+          direct.reload()
+          }
+          .onDisappear { cacheSentryLocally() }
+          .onChange(of: urlText) { _, newValue in
+          var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          while t.hasSuffix("/") { t.removeLast() }
+          guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
+          link.save(t)
+          link.sendToWatch(url: t)
+          PhoneCarModel.shared.startLoop()
+          }
+          .onChange(of: controlToken) { _, newValue in
+          let t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          let final = t.isEmpty ? "m03watch" : t
+          UserDefaults.standard.set(final, forKey: "control_token")
+          link.syncToWatch()
+          }
+          .onChange(of: carModelId) { _, newValue in
+          link.carModel = CarModels.find(newValue) ?? CarModels.default
+          link.syncToWatch()
+          }
+          }
+          }
+          private var addressSection: some View {
+          Section {
+          TextField("已内置车况地址（如需更换可在此修改）", text: $urlText)
+          .keyboardType(.URL)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityIdentifier("nas_url")
+          if !testResult.isEmpty {
+          Text(testResult).font(.footnote).foregroundColor(.secondary)
+          }
+          } header: {
+          Text("车况地址")
+          } footer: {
+          Text("已内置车况地址，安装即用并自动同步到手表；进入设置页会自动检测连接，无需手动测试。")
+          }
+          }
+          private var tokenSection: some View {
+          Section {
+          TextField("车控令牌", text: $controlToken)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          if !controlCheckResult.isEmpty {
+          Text(controlCheckResult).font(.footnote).foregroundColor(.secondary)
+          }
+          } header: {
+          Text("车控令牌")
+          } footer: {
+          Text("自动识别服务端令牌并同步到手表，进入设置页自动自检车控通道，无需手动操作。")
+          }
+          }
+          private var directSection: some View {
+          Section {
+          Toggle("启用直连车控", isOn: Binding(
+          get: { direct.enabled },
+          set: { direct.setEnabled($0) }
+          ))
+          HStack {
+          Circle().frame(width: 7, height: 7)
+          .foregroundColor(direct.connected ? PhoneTheme.green : .secondary)
+          Text(direct.statusText).font(.footnote).foregroundColor(.secondary)
+          }
+          NavigationLink {
+          DirectCredentialsView()
+          } label: {
+          HStack {
+          Label("导入直连授权信息", systemImage: "key.fill")
+          Spacer()
+          Text(direct.credentialsReady ? "已就绪" : "未导入")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          }
+          if direct.credentialsReady {
+          Button("清除直连授权", role: .destructive) { directClearConfirm = true }
+          }
+          } header: {
+          Text("直连车控")
+          } footer: {
+          Text("开启后由手机直接下发车控指令；授权信息仅保存在本机钥匙串，失败时不会假报成功。")
+          }
+          .alert("清除直连授权", isPresented: $directClearConfirm) {
+          Button("取消", role: .cancel) {}
+          Button("清除", role: .destructive) { direct.clearCredentials() }
+          } message: {
+          Text("清除后需重新导入授权信息才能启用直连车控。")
+          }
+          }
+          private var remindersSection: some View {
+          Section {
+          NavigationLink {
+          PhoneRemindersView()
+          } label: {
+          HStack {
+          Label("智能提醒", systemImage: "bell.badge.fill")
+          Spacer()
+          Text(reminders.active.isEmpty ? "车况良好" : "\(reminders.active.count) 条待处理")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          }
+          NavigationLink {
+          PhoneSafetyAlertsView()
+          } label: {
+          HStack {
+          Label("安全预警记录", systemImage: "shield.fill")
+          Spacer()
+          Text(sentryEvents.events.isEmpty ? "无预警" : "\(sentryEvents.events.count) 条")
+          .font(.caption).foregroundColor(.secondary)
+          }
+          }
+          Toggle("允许通知提醒", isOn: Binding(
+          get: { reminders.notificationsEnabled },
+          set: { on in
+          if on { reminders.requestNotifications() }
+          else { reminders.openSystemSettings() }
+          }
+          ))
+          if !reminders.notificationHint.isEmpty {
+          Text(reminders.notificationHint).font(.footnote).foregroundColor(.orange)
+          }
+          } header: {
+          Text("智能提醒")
+          } footer: {
+          Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
+          }
+          }
+          private var statsPeriodSection: some View {
+          Section {
+          Picker("统计时间范围", selection: $statsPeriod) {
+          ForEach(PhoneStatsPeriod.allCases) { p in
+          Text(p.rawValue).tag(p.rawValue)
+          }
+          }
+          } header: {
+          Text("统计范围")
+          } footer: {
+          Text("用于统计页的能耗与停放、充电记录、哨兵与守护、用车成本，以及长图导出对应统计。")
+          }
+          }
+          private var heroThemeSection: some View {
+          Section {
+          Picker("车模背景", selection: $heroTheme) {
+          ForEach(HeroTheme.allCases) { t in
+          Text(t.rawValue).tag(t.rawValue)
+          }
+          }
+          Toggle("锁定车模视角", isOn: $carLock.locked)
+          } header: {
+          Text("首页展台")
+          } footer: {
+          Text("切换首页车模背景主题（星空夜景、圣诞主题、极光夜色、暮色流光）；开启「锁定车模视角」后不可拖拽旋转或缩放，首页与 3D 车模、皮肤页同步生效。")
+          }
+          }
+          private var sentrySection: some View {
+          Section {
+          Toggle("启用哨兵自动管理", isOn: $sentryEnabled)
+          Picker("方式", selection: $sentryMode) {
+          Text("每隔几小时").tag("interval")
+          Text("固定时段").tag("window")
+          }
+          if sentryMode == "interval" {
+          Stepper(value: $sentryIntervalHours, in: 1...72) {
+          HStack { Text("每隔"); Spacer()
+          Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary) }
+          }
+          Picker("持续", selection: $sentryAlwaysOn) {
+          Text("一直持续（不自动关闭）").tag(true)
+          Text("指定分钟").tag(false)
+          }
+          if !sentryAlwaysOn {
+          Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
+          HStack { Text("持续"); Spacer()
+          Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary) }
+          }
+          }
+          } else {
+          Stepper(value: $sentryStart, in: 0...23) {
+          Text("开启时间 \(sentryStart):00")
+          }
+          Stepper(value: $sentryEnd, in: 0...23) {
+          Text("结束时间 \(sentryEnd):00")
+          }
+          Toggle("时段外自动关闭", isOn: $sentryAutoOff)
+          }
+          Button("保存哨兵设置") { Task { await saveSentrySchedule() } }
+          if !scheduleStatus.isEmpty {
+          Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
+          }
+          } header: {
+          Text("哨兵设置")
+          } footer: {
+          Text("由更新服务执行，不依赖手机。默认一直持续不关闭，每隔设定小时确认/重新开启哨兵；也可改为每次只持续指定分钟。")
+          }
+          }
+          private var chargeSection: some View {
+          Section {
+          VStack(alignment: .leading, spacing: 6) {
+          HStack {
+          Text("充电上限").foregroundColor(.primary)
+          Spacer()
+          Text("\(chargeLimit)%").font(.headline).foregroundColor(.accentColor)
+          }
+          Slider(value: Binding(
+          get: { Double(chargeLimit) },
+          set: { chargeLimit = Int($0) }
+          ), in: 50...100, step: 5)
+          Button("保存充电上限") {
+          PhoneControl.shared.send("setChargeLimit", label: "充电上限设为 \(chargeLimit)%", value: chargeLimit)
+          }
+          }
+          NavigationLink {
+          ChargeSettingsDetailView(chargeLimit: $chargeLimit)
+          } label: {
+          Label("预约充电与更多", systemImage: "clock.fill")
+          }
+          } header: {
+          Text("充电设置")
+          } footer: {
+          Text("充电上限下发给车辆，50–100% 每 5% 一档。预约充电状态从车况读取，设置请在小鹏汽车 App 完成。")
+          }
+          }
+          private var modelSection: some View {
+          Section {
+          Picker("车型", selection: $carModelId) {
+          ForEach(CarModels.all) { m in Text(m.name).tag(m.id) }
+          }
+          } header: {
+          Text("车型")
+          }
+          }
+          private var moreSection: some View {
+          Section {
+          NavigationLink { ActionLogView() } label: { Label("操作日志", systemImage: "list.bullet.rectangle") }
+          NavigationLink { PhoneAboutView() } label: { Label("关于与帮助", systemImage: "info.circle") }
+          } header: {
+          Text("更多")
+          }
+          }
+          private var cleaned: String {
+          var t = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+          while t.hasSuffix("/") { t.removeLast() }
+          return t
+          }
+          private func testConnection() async {
+          guard let u = URL(string: cleaned + "/health") else {
+          testResult = "地址格式不对。"
+          return
+          }
+          var req = URLRequest(url: u)
+          req.timeoutInterval = 8
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          if code == 200, let s = String(data: data, encoding: .utf8) {
+          testResult = "自动检测 · 连接成功：\(s)"
+          } else {
+          testResult = "自动检测 · 服务有响应，但状态码是 \(code)。"
+          }
+          } catch {
+          testResult = "自动检测 · 连不上：\(error.localizedDescription)"
+          }
+          }
+          private func checkControlStatus() async {
+          guard var comps = URLComponents(string: cleaned + "/control/status") else {
+          controlCheckResult = "地址格式不对。"
+          return
+          }
+          controlCheckResult = "正在自动识别令牌并自检…"
+          if let found = await PhoneControl.shared.autoDetectToken(), found != controlToken {
+          controlToken = found
+          }
+          comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
+          guard let url = comps.url else {
+          controlCheckResult = "车控自检地址无效。"
+          return
+          }
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 12
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          guard code == 200,
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+          let raw = String(data: data, encoding: .utf8) ?? ""
+          controlCheckResult = "自检失败（HTTP \(code)）：\(String(raw.prefix(160)))"
+          return
+          }
+          let connected = obj["connected"] as? Bool ?? false
+          let err = obj["error"] as? String ?? ""
+          if connected {
+          controlCheckResult = "自动自检通过：令牌正确，车控通道已连接，可以控车。"
+          } else {
+          controlCheckResult = "自动自检：令牌正确，但车控未连接车辆：\(err.isEmpty ? "请唤醒车机" : err)。"
+          }
+          } catch {
+          controlCheckResult = "自动自检连不上：\(error.localizedDescription)"
+          }
+          }
+          private var sentryCacheKey: String { "sentry_schedule_cache_" + link.savedURL }
+          private func cacheSentryLocally() {
+          UserDefaults.standard.set([
+          "enabled": sentryEnabled,
+          "mode": sentryMode,
+          "intervalHours": sentryIntervalHours,
+          "durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
+          "alwaysOn": sentryAlwaysOn,
+          "startHour": sentryStart,
+          "endHour": sentryEnd,
+          "autoOff": sentryAutoOff,
+          "savedAt": Date().timeIntervalSince1970
+          ], forKey: sentryCacheKey)
+          }
+          @discardableResult
+          private func restoreSentryLocally() -> Bool {
+          guard let d = UserDefaults.standard.dictionary(forKey: sentryCacheKey) else { return false }
+          sentryEnabled = d["enabled"] as? Bool ?? false
+          sentryMode = d["mode"] as? String ?? "interval"
+          sentryIntervalHours = d["intervalHours"] as? Int ?? 4
+          let dm = d["durationMin"] as? Int ?? 0
+          sentryAlwaysOn = d["alwaysOn"] as? Bool ?? (dm <= 0)
+          sentryDurationMin = dm > 0 ? dm : 30
+          sentryStart = d["startHour"] as? Int ?? 22
+          sentryEnd = d["endHour"] as? Int ?? 8
+          sentryAutoOff = d["autoOff"] as? Bool ?? true
+          return true
+          }
+          private func loadSentrySchedule() async {
+          guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else { return }
+          comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
+          guard let url = comps.url else { return }
+          do {
+          let (data, _) = try await URLSession.shared.data(from: url)
+          guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          (obj["ok"] as? Bool) == true else { return }
+          let svrEnabled = obj["enabled"] as? Bool ?? false
+          let svrMode = obj["mode"] as? String ?? "interval"
+          let svrInterval = obj["intervalHours"] as? Int ?? 4
+          let svrDuration = obj["durationMin"] as? Int ?? 0
+          let svrAlwaysOn = svrDuration <= 0
+          let svrStart = obj["startHour"] as? Int ?? 22
+          let svrEnd = obj["endHour"] as? Int ?? 8
+          let svrAutoOff = obj["autoOff"] as? Bool ?? true
+          if !restoreSentryLocally() {
+          sentryEnabled = svrEnabled
+          sentryMode = svrMode
+          sentryIntervalHours = svrInterval
+          sentryAlwaysOn = svrAlwaysOn
+          sentryDurationMin = svrDuration > 0 ? svrDuration : 30
+          sentryStart = svrStart
+          sentryEnd = svrEnd
+          sentryAutoOff = svrAutoOff
+          cacheSentryLocally()
+          } else if svrAlwaysOn != sentryAlwaysOn || svrEnabled != sentryEnabled || svrMode != sentryMode {
+          scheduleStatus = "本机已保留「\(sentryAlwaysOn ? "一直持续" : "指定分钟")」；服务端读回「\(svrAlwaysOn ? "一直持续" : "\(svrDuration) 分钟")」"
+          }
+          } catch {
+          scheduleStatus = "读取定时设置失败：\(error.localizedDescription)"
+          }
+          }
+          private func saveSentrySchedule() async {
+          guard var comps = URLComponents(string: cleaned + "/sentry/schedule") else {
+          scheduleStatus = "地址格式不对。"
+          return
+          }
+          comps.queryItems = [URLQueryItem(name: "token", value: controlToken)]
+          guard let url = comps.url else {
+          scheduleStatus = "地址格式不对。"
+          return
+          }
+          var req = URLRequest(url: url)
+          req.httpMethod = "POST"
+          req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+          req.httpBody = try? JSONSerialization.data(withJSONObject: [
+          "token": controlToken,
+          "enabled": sentryEnabled,
+          "mode": sentryMode,
+          "intervalHours": sentryIntervalHours,
+          "durationMin": sentryAlwaysOn ? 0 : sentryDurationMin,
+          "alwaysOn": sentryAlwaysOn,
+          "startHour": sentryStart,
+          "endHour": sentryEnd,
+          "autoOff": sentryAutoOff
+          ])
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+          let okFlag = (obj?["ok"] as? Bool) ?? false
+          if code == 200 && okFlag {
+          cacheSentryLocally()
+          scheduleStatus = "已保存，下一次轮询生效。"
+          } else {
+          scheduleStatus = "保存失败（HTTP \(code)）"
+          }
+          } catch {
+          scheduleStatus = "保存失败：\(error.localizedDescription)"
+          }
+          }
+          }
+          struct PhoneAboutView: View {
+          var body: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
+          Image(systemName: "car.fill").font(.system(size: 54)).foregroundColor(.accentColor)
+          Text("M03 手表助手").font(.title2.bold())
+          Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
+          Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
+          Text("版本 3.4.50").font(.footnote).foregroundColor(.secondary)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding()
+          }
+          .navigationTitle("关于")
+          }
+          }
+          struct DirectCredentialsView: View {
+          @State private var raw = ""
+          @State private var message = ""
+          @State private var showFile = false
+          @ObservedObject private var direct = DirectCarControl.shared
+          var body: some View {
+          Form {
+          Section {
+          TextEditor(text: $raw)
+          .frame(minHeight: 210)
+          .font(.system(size: 11, design: .monospaced))
+          .autocorrectionDisabled()
+          } header: {
+          Text("授权信息")
+          } footer: {
+          Text("粘贴或选择授权配置、密钥池、连接凭据及证书私钥，系统自动识别并合并；仅保存在本机钥匙串。")
+          }
+          if !message.isEmpty {
+          Section { Text(message).font(.footnote).foregroundColor(.secondary) }
+          }
+          Section {
+          Button("导入并保存") {
+          let ok = direct.importRaw(raw)
+          message = ok ? "导入成功，已保存到本机钥匙串" : "信息不完整，请确认已包含授权配置、密钥池与连接凭据"
+          }
+          Button("从文件追加") { showFile = true }
+          }
+          }
+          .navigationTitle("直连授权")
+          .fileImporter(isPresented: $showFile, allowedContentTypes: fileTypes) { result in
+          if case .success(let url) = result {
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          if let s = try? String(contentsOf: url, encoding: .utf8) {
+          raw += "\n" + s
+          }
+          }
+          }
+          }
+          private var fileTypes: [UTType] {
+          [.json, .plainText, .data, UTType(filenameExtension: "pem"), UTType(filenameExtension: "key")].compactMap { $0 }
+          }
+          }
           IOS_PHONESETTINGSVIEW_EOF
           cat > iPhoneApp/PhoneSharePosterView.swift <<'IOS_PHONESHAREPOSTERVIEW_EOF'
           import SwiftUI
@@ -5065,1173 +5065,1173 @@ private var fileTypes: [UTType] {
           }
           IOS_PHONESHAREPOSTERVIEW_EOF
           cat > iPhoneApp/XPSigner.swift <<'IOS_XPSIGNER_EOF'
-import Foundation
-import CryptoKit
-enum XPSignError: Error, LocalizedError {
-case invalidKey(String)
-case invalidEnvelope(String)
-case decryptFailed
-case httpFailed(Int, String)
-case apiFailed(String, String)
-var errorDescription: String? {
-switch self {
-case .invalidKey(let s): return "凭据字段无效：\(s)"
-case .invalidEnvelope(let s): return "信封解析失败：\(s)"
-case .decryptFailed: return "凭据解封失败，请重新导入授权信息"
-case .httpFailed(let c, let m): return "请求失败(\(c))：\(m)"
-case .apiFailed(let c, let m): return "服务返回 \(c)：\(m)"
-}
-}
-}
-struct XPKeyPool {
-let keys: [Data]
-init(hexKeys: [String]) throws {
-var out: [Data] = []
-for k in hexKeys {
-guard let d = Data(hexString: k), d.count == 16 else {
-throw XPSignError.invalidKey("密钥池条目必须为 16 字节十六进制")
-}
-out.append(d)
-}
-guard !out.isEmpty else { throw XPSignError.invalidKey("密钥池为空") }
-self.keys = out
-}
-}
-enum XPSigner {
-static let appId = "xp_xmart_android"
-static let clientUA = "com.xiaopeng.mycarinfo/5.25.0 (10885; 23127PN0CC; Android; 15; Xiaomi; %@; androidstore)"
-static let authzHost = "apps-uc.xiaopeng.com"
-static let authzPath = "/sso/app/v3/token/refresh"
-static let mintHost = "apps.xiaopeng.com"
-static let mintPath = "/biz/v5/mqtt/createMqttAccount/app"
-static func hmacHex(_ secret: String, _ text: String) -> String {
-let key = SymmetricKey(data: Data(secret.utf8))
-let mac = HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key)
-return Data(mac).map { String(format: "%02x", $0) }.joined()
-}
-static func canonical(method: String, headers: [String: String], bodyMD5: String) -> String {
-let items = headers
-.filter { $0.key.uppercased().hasPrefix("XP-") && $0.key.uppercased() != "XP-SIGNATURE" }
-.map { ($0.key.uppercased(), $0.value) }
-.sorted { $0.0 < $1.0 }
-let kv = items.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
-return "\(method)&\(kv)&\(bodyMD5)"
-}
-static func randomAscii(_ n: Int) -> Data {
-let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".utf8)
-var out = Data()
-out.reserveCapacity(n)
-for _ in 0..<n {
-let b = UInt8.random(in: 0...255)
-out.append(alphabet[Int(b) % alphabet.count])
-}
-return out
-}
-static func buildAuthorization(
-firstSignature: String,
-key: Data,
-deviceId: String,
-teeId: String,
-keyIndex: Int,
-accessToken: String,
-refreshToken: String
-) throws -> String {
-guard key.count == 16 else { throw XPSignError.invalidKey("GCM 签名密钥") }
-let sigJSON = "{\"xpSign\":\"\(firstSignature)\"}"
-var content = sigJSON.data(using: .utf8)!.base64EncodedString()
-content += "&accessToken=\(accessToken)&refreshToken=\(refreshToken)"
-let nonce = randomAscii(36)
-let iv = randomAscii(12)
-let plaintext = nonce + Data(content.utf8)
-let sealed = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: iv))
-let cipher = sealed.ciphertext + sealed.tag
-var env = Data()
-if !teeId.isEmpty {
-let t = Data(teeId.utf8)
-guard t.count <= 255 else { throw XPSignError.invalidEnvelope("teeId 过长") }
-env.append(UInt8(t.count))
-env.append(t)
-}
-env.append(contentsOf: Array("XA".utf8))
-env.append(2)
-env.append(UInt8(keyIndex & 0xFF))
-let dev = Data(deviceId.utf8)
-guard dev.count <= 255 else { throw XPSignError.invalidEnvelope("deviceId 过长") }
-env.append(UInt8(dev.count))
-env.append(dev)
-env.append(UInt8(nonce.count))
-let ts = UInt64(Date().timeIntervalSince1970 * 1000)
-for shift in stride(from: 56, through: 0, by: -8) {
-env.append(UInt8((ts >> UInt64(shift)) & 0xFF))
-}
-env.append(UInt8(iv.count))
-env.append(iv)
-env.append(cipher)
-return env.base64EncodedString()
-}
-static func buildHeaders(
-config: DirectCredentials,
-method: String,
-bodyMD5: String,
-nonceSuffix: String
-) throws -> [String: String] {
-guard let gcmKey = Data(hexString: config.gcmKeySign), gcmKey.count == 16 else {
-throw XPSignError.invalidKey("gcm_key_sign")
-}
-let ts = String(Int(Date().timeIntervalSince1970 * 1000))
-let xpClient = String(format:
-"di=%@;ve=5.25.0;br=Xiaomi;mo=23127PN0CC;st=1;sv=15;no=null;pn=com.xiaopeng.mycarinfo;cn=vivo;re=2160x3840;ma=;ro=MIUI null;me=9.39G;cp=ARMv8 processor rev 1 (aarch64);cr=1;rvc=221.0;pvc=;nt=WIFI;t=%@;gp=",
-config.deviceId, ts)
-var xp: [String: String] = [
-"XP-Appid": appId,
-"XP-Brand": "xiaopeng",
-"XP-Client": xpClient,
-"XP-Client-Encoding": "None",
-"XP-Client-Type": "1",
-"XP-Encryption-Type": "2",
-"XP-Nonce": ts + nonceSuffix,
-"XP-Tee-Id": config.teeId,
-"XP-Tee-Version": "2",
-"XP-Uid": config.uid
-]
-let p1 = hmacHex(config.appSecret, canonical(method: method, headers: xp, bodyMD5: bodyMD5))
-xp["XP-Authorization"] = try buildAuthorization(
-firstSignature: p1,
-key: gcmKey,
-deviceId: config.deviceId,
-teeId: config.teeId,
-keyIndex: 6,
-accessToken: config.accessToken,
-refreshToken: config.refreshToken
-)
-xp["XP-Signature"] = hmacHex(config.appSecret, canonical(method: method, headers: xp, bodyMD5: bodyMD5))
-return xp
-}
-private struct ParsedEnvelope {
-var teeId = ""
-var magic = ""
-var version = 0
-var keyIndex = 0
-var deviceId = ""
-var nonceLength = 0
-var iv = Data()
-var ciphertext = Data()
-}
-private static func parseEnvelope(_ data: Data, teePresent: Bool) throws -> ParsedEnvelope {
-var pos = 0
-func take(_ n: Int) throws -> Data {
-guard n >= 0, pos + n <= data.count else {
-throw XPSignError.invalidEnvelope("长度不足")
-}
-let chunk = data[pos..<(pos + n)]
-pos += n
-return Data(chunk)
-}
-var e = ParsedEnvelope()
-if teePresent {
-let l = Int(try take(1)[0])
-e.teeId = String(data: try take(l), encoding: .utf8) ?? ""
-}
-e.magic = String(data: try take(2), encoding: .utf8) ?? ""
-e.version = Int(try take(1)[0])
-e.keyIndex = Int(try take(1)[0])
-let devLen = Int(try take(1)[0])
-e.deviceId = String(data: try take(devLen), encoding: .utf8) ?? ""
-e.nonceLength = Int(try take(1)[0])
-_ = try take(8)
-let ivLen = Int(try take(1)[0])
-e.iv = try take(ivLen)
-e.ciphertext = Data(data[pos...])
-return e
-}
-private static func plausible(_ e: ParsedEnvelope) -> Bool {
-guard e.magic.count == 2,
-e.magic.utf8.allSatisfy({ $0 > 32 && $0 < 127 }),
-(e.version == 1 || e.version == 2),
-!e.deviceId.isEmpty,
-(e.iv.isEmpty || e.iv.count == 12),
-e.ciphertext.count >= 16 else { return false }
-return true
-}
-static func unseal(_ enc: String, pool: XPKeyPool) throws -> String {
-guard let raw = Data(base64Encoded: enc.filter({ !$0.isWhitespace })), raw.count >= 20 else {
-throw XPSignError.invalidEnvelope("Base64 长度不足")
-}
-var env: ParsedEnvelope?
-for teePresent in [false, true] {
-if let p = try? parseEnvelope(raw, teePresent: teePresent), plausible(p) {
-env = p
-break
-}
-}
-guard let e = env, e.keyIndex < pool.keys.count else {
-throw XPSignError.invalidEnvelope("字段不合法")
-}
-guard e.iv.count == 12 else { throw XPSignError.invalidEnvelope("IV 长度异常") }
-let key = SymmetricKey(data: pool.keys[e.keyIndex])
-let tag = e.ciphertext.suffix(16)
-let ct = e.ciphertext.prefix(e.ciphertext.count - 16)
-guard let box = try? AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: e.iv), ciphertext: ct, tag: tag),
-let plain = try? AES.GCM.open(box, using: key) else {
-throw XPSignError.decryptFailed
-}
-let start = min(e.nonceLength, plain.count)
-let s = String(data: plain.suffix(from: start), encoding: .utf8) ?? ""
-let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-if trimmed.hasPrefix("eyJ") { return trimmed }
-if let b = s.firstIndex(of: "{"), s.suffix(from: b).hasPrefix("{") {
-let jsonPart = String(s.suffix(from: b))
-if let obj = try? JSONSerialization.jsonObject(with: Data(jsonPart.utf8)) as? [String: Any] {
-if let jwt = obj["accessToken"] as? String, jwt.hasPrefix("eyJ") { return jwt }
-if let jwt = obj["refreshToken"] as? String, jwt.hasPrefix("eyJ") { return jwt }
-return jsonPart
-}
-return jsonPart
-}
-throw XPSignError.decryptFailed
-}
-static func bodyMD5(_ body: Data) -> String {
-let d = Insecure.MD5.hash(data: body)
-return d.map { String(format: "%02x", $0) }.joined()
-}
-static func parseJSON(_ data: Data) -> [String: Any]? {
-try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-}
-static func md5Hex(_ s: String) -> String {
-bodyMD5(Data(s.utf8))
-}
-}
-extension Data {
-init?(hexString: String) {
-let s = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
-guard s.count % 2 == 0 else { return nil }
-var out = Data()
-var idx = s.startIndex
-while idx < s.endIndex {
-let next = s.index(idx, offsetBy: 2)
-guard let byte = UInt8(s[idx..<next], radix: 16) else { return nil }
-out.append(byte)
-idx = next
-}
-self = out
-}
-}
+          import Foundation
+          import CryptoKit
+          enum XPSignError: Error, LocalizedError {
+          case invalidKey(String)
+          case invalidEnvelope(String)
+          case decryptFailed
+          case httpFailed(Int, String)
+          case apiFailed(String, String)
+          var errorDescription: String? {
+          switch self {
+          case .invalidKey(let s): return "凭据字段无效：\(s)"
+          case .invalidEnvelope(let s): return "信封解析失败：\(s)"
+          case .decryptFailed: return "凭据解封失败，请重新导入授权信息"
+          case .httpFailed(let c, let m): return "请求失败(\(c))：\(m)"
+          case .apiFailed(let c, let m): return "服务返回 \(c)：\(m)"
+          }
+          }
+          }
+          struct XPKeyPool {
+          let keys: [Data]
+          init(hexKeys: [String]) throws {
+          var out: [Data] = []
+          for k in hexKeys {
+          guard let d = Data(hexString: k), d.count == 16 else {
+          throw XPSignError.invalidKey("密钥池条目必须为 16 字节十六进制")
+          }
+          out.append(d)
+          }
+          guard !out.isEmpty else { throw XPSignError.invalidKey("密钥池为空") }
+          self.keys = out
+          }
+          }
+          enum XPSigner {
+          static let appId = "xp_xmart_android"
+          static let clientUA = "com.xiaopeng.mycarinfo/5.25.0 (10885; 23127PN0CC; Android; 15; Xiaomi; %@; androidstore)"
+          static let authzHost = "apps-uc.xiaopeng.com"
+          static let authzPath = "/sso/app/v3/token/refresh"
+          static let mintHost = "apps.xiaopeng.com"
+          static let mintPath = "/biz/v5/mqtt/createMqttAccount/app"
+          static func hmacHex(_ secret: String, _ text: String) -> String {
+          let key = SymmetricKey(data: Data(secret.utf8))
+          let mac = HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key)
+          return Data(mac).map { String(format: "%02x", $0) }.joined()
+          }
+          static func canonical(method: String, headers: [String: String], bodyMD5: String) -> String {
+          let items = headers
+          .filter { $0.key.uppercased().hasPrefix("XP-") && $0.key.uppercased() != "XP-SIGNATURE" }
+          .map { ($0.key.uppercased(), $0.value) }
+          .sorted { $0.0 < $1.0 }
+          let kv = items.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
+          return "\(method)&\(kv)&\(bodyMD5)"
+          }
+          static func randomAscii(_ n: Int) -> Data {
+          let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".utf8)
+          var out = Data()
+          out.reserveCapacity(n)
+          for _ in 0..<n {
+          let b = UInt8.random(in: 0...255)
+          out.append(alphabet[Int(b) % alphabet.count])
+          }
+          return out
+          }
+          static func buildAuthorization(
+          firstSignature: String,
+          key: Data,
+          deviceId: String,
+          teeId: String,
+          keyIndex: Int,
+          accessToken: String,
+          refreshToken: String
+          ) throws -> String {
+          guard key.count == 16 else { throw XPSignError.invalidKey("GCM 签名密钥") }
+          let sigJSON = "{\"xpSign\":\"\(firstSignature)\"}"
+          var content = sigJSON.data(using: .utf8)!.base64EncodedString()
+          content += "&accessToken=\(accessToken)&refreshToken=\(refreshToken)"
+          let nonce = randomAscii(36)
+          let iv = randomAscii(12)
+          let plaintext = nonce + Data(content.utf8)
+          let sealed = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: iv))
+          let cipher = sealed.ciphertext + sealed.tag
+          var env = Data()
+          if !teeId.isEmpty {
+          let t = Data(teeId.utf8)
+          guard t.count <= 255 else { throw XPSignError.invalidEnvelope("teeId 过长") }
+          env.append(UInt8(t.count))
+          env.append(t)
+          }
+          env.append(contentsOf: Array("XA".utf8))
+          env.append(2)
+          env.append(UInt8(keyIndex & 0xFF))
+          let dev = Data(deviceId.utf8)
+          guard dev.count <= 255 else { throw XPSignError.invalidEnvelope("deviceId 过长") }
+          env.append(UInt8(dev.count))
+          env.append(dev)
+          env.append(UInt8(nonce.count))
+          let ts = UInt64(Date().timeIntervalSince1970 * 1000)
+          for shift in stride(from: 56, through: 0, by: -8) {
+          env.append(UInt8((ts >> UInt64(shift)) & 0xFF))
+          }
+          env.append(UInt8(iv.count))
+          env.append(iv)
+          env.append(cipher)
+          return env.base64EncodedString()
+          }
+          static func buildHeaders(
+          config: DirectCredentials,
+          method: String,
+          bodyMD5: String,
+          nonceSuffix: String
+          ) throws -> [String: String] {
+          guard let gcmKey = Data(hexString: config.gcmKeySign), gcmKey.count == 16 else {
+          throw XPSignError.invalidKey("gcm_key_sign")
+          }
+          let ts = String(Int(Date().timeIntervalSince1970 * 1000))
+          let xpClient = String(format:
+          "di=%@;ve=5.25.0;br=Xiaomi;mo=23127PN0CC;st=1;sv=15;no=null;pn=com.xiaopeng.mycarinfo;cn=vivo;re=2160x3840;ma=;ro=MIUI null;me=9.39G;cp=ARMv8 processor rev 1 (aarch64);cr=1;rvc=221.0;pvc=;nt=WIFI;t=%@;gp=",
+          config.deviceId, ts)
+          var xp: [String: String] = [
+          "XP-Appid": appId,
+          "XP-Brand": "xiaopeng",
+          "XP-Client": xpClient,
+          "XP-Client-Encoding": "None",
+          "XP-Client-Type": "1",
+          "XP-Encryption-Type": "2",
+          "XP-Nonce": ts + nonceSuffix,
+          "XP-Tee-Id": config.teeId,
+          "XP-Tee-Version": "2",
+          "XP-Uid": config.uid
+          ]
+          let p1 = hmacHex(config.appSecret, canonical(method: method, headers: xp, bodyMD5: bodyMD5))
+          xp["XP-Authorization"] = try buildAuthorization(
+          firstSignature: p1,
+          key: gcmKey,
+          deviceId: config.deviceId,
+          teeId: config.teeId,
+          keyIndex: 6,
+          accessToken: config.accessToken,
+          refreshToken: config.refreshToken
+          )
+          xp["XP-Signature"] = hmacHex(config.appSecret, canonical(method: method, headers: xp, bodyMD5: bodyMD5))
+          return xp
+          }
+          private struct ParsedEnvelope {
+          var teeId = ""
+          var magic = ""
+          var version = 0
+          var keyIndex = 0
+          var deviceId = ""
+          var nonceLength = 0
+          var iv = Data()
+          var ciphertext = Data()
+          }
+          private static func parseEnvelope(_ data: Data, teePresent: Bool) throws -> ParsedEnvelope {
+          var pos = 0
+          func take(_ n: Int) throws -> Data {
+          guard n >= 0, pos + n <= data.count else {
+          throw XPSignError.invalidEnvelope("长度不足")
+          }
+          let chunk = data[pos..<(pos + n)]
+          pos += n
+          return Data(chunk)
+          }
+          var e = ParsedEnvelope()
+          if teePresent {
+          let l = Int(try take(1)[0])
+          e.teeId = String(data: try take(l), encoding: .utf8) ?? ""
+          }
+          e.magic = String(data: try take(2), encoding: .utf8) ?? ""
+          e.version = Int(try take(1)[0])
+          e.keyIndex = Int(try take(1)[0])
+          let devLen = Int(try take(1)[0])
+          e.deviceId = String(data: try take(devLen), encoding: .utf8) ?? ""
+          e.nonceLength = Int(try take(1)[0])
+          _ = try take(8)
+          let ivLen = Int(try take(1)[0])
+          e.iv = try take(ivLen)
+          e.ciphertext = Data(data[pos...])
+          return e
+          }
+          private static func plausible(_ e: ParsedEnvelope) -> Bool {
+          guard e.magic.count == 2,
+          e.magic.utf8.allSatisfy({ $0 > 32 && $0 < 127 }),
+          (e.version == 1 || e.version == 2),
+          !e.deviceId.isEmpty,
+          (e.iv.isEmpty || e.iv.count == 12),
+          e.ciphertext.count >= 16 else { return false }
+          return true
+          }
+          static func unseal(_ enc: String, pool: XPKeyPool) throws -> String {
+          guard let raw = Data(base64Encoded: enc.filter({ !$0.isWhitespace })), raw.count >= 20 else {
+          throw XPSignError.invalidEnvelope("Base64 长度不足")
+          }
+          var env: ParsedEnvelope?
+          for teePresent in [false, true] {
+          if let p = try? parseEnvelope(raw, teePresent: teePresent), plausible(p) {
+          env = p
+          break
+          }
+          }
+          guard let e = env, e.keyIndex < pool.keys.count else {
+          throw XPSignError.invalidEnvelope("字段不合法")
+          }
+          guard e.iv.count == 12 else { throw XPSignError.invalidEnvelope("IV 长度异常") }
+          let key = SymmetricKey(data: pool.keys[e.keyIndex])
+          let tag = e.ciphertext.suffix(16)
+          let ct = e.ciphertext.prefix(e.ciphertext.count - 16)
+          guard let box = try? AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: e.iv), ciphertext: ct, tag: tag),
+          let plain = try? AES.GCM.open(box, using: key) else {
+          throw XPSignError.decryptFailed
+          }
+          let start = min(e.nonceLength, plain.count)
+          let s = String(data: plain.suffix(from: start), encoding: .utf8) ?? ""
+          let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+          if trimmed.hasPrefix("eyJ") { return trimmed }
+          if let b = s.firstIndex(of: "{"), s.suffix(from: b).hasPrefix("{") {
+          let jsonPart = String(s.suffix(from: b))
+          if let obj = try? JSONSerialization.jsonObject(with: Data(jsonPart.utf8)) as? [String: Any] {
+          if let jwt = obj["accessToken"] as? String, jwt.hasPrefix("eyJ") { return jwt }
+          if let jwt = obj["refreshToken"] as? String, jwt.hasPrefix("eyJ") { return jwt }
+          return jsonPart
+          }
+          return jsonPart
+          }
+          throw XPSignError.decryptFailed
+          }
+          static func bodyMD5(_ body: Data) -> String {
+          let d = Insecure.MD5.hash(data: body)
+          return d.map { String(format: "%02x", $0) }.joined()
+          }
+          static func parseJSON(_ data: Data) -> [String: Any]? {
+          try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+          }
+          static func md5Hex(_ s: String) -> String {
+          bodyMD5(Data(s.utf8))
+          }
+          }
+          extension Data {
+          init?(hexString: String) {
+          let s = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard s.count % 2 == 0 else { return nil }
+          var out = Data()
+          var idx = s.startIndex
+          while idx < s.endIndex {
+          let next = s.index(idx, offsetBy: 2)
+          guard let byte = UInt8(s[idx..<next], radix: 16) else { return nil }
+          out.append(byte)
+          idx = next
+          }
+          self = out
+          }
+          }
           IOS_XPSIGNER_EOF
           cat > iPhoneApp/MonaMQTTClient.swift <<'IOS_MONAMQTT_EOF'
-import Foundation
-import Network
-protocol MonaMQTTDelegate: AnyObject {
-func mqttDidConnect(_ client: MonaMQTTClient)
-func mqttDidDisconnect(_ client: MonaMQTTClient, error: String)
-func mqttDidReceive(_ client: MonaMQTTClient, topic: String, payload: Data)
-}
-final class MonaMQTTClient {
-weak var delegate: MonaMQTTDelegate?
-private var connection: NWConnection?
-private var buffer = Data()
-private var packetId: UInt16 = 0
-private var connectInfo: (clientId: String, username: String, password: String, host: String, port: UInt16)?
-private var recvQoS2 = Set<UInt16>()
-private var recvQoS2Payload: [UInt16: (String, Data)] = [:]
-private var pubRecPending = Set<UInt16>()
-private var pubRelPending = Set<UInt16>()
-private var keepAliveTimer: DispatchSourceTimer?
-private var reconnectTimer: DispatchSourceTimer?
-private var lastInbound = Date()
-private let queue = DispatchQueue(label: "m03.mqtt.queue", qos: .utility)
-private var isConnected = false
-private var shouldReconnect = false
-private var reconnectDelay: Double = 3
-private var subscribedTopics: [(String, UInt8)] = []
-var connected: Bool { isConnected }
-private func nextPacketId() -> UInt16 {
-packetId = packetId == 0xFFFF ? 1 : packetId + 1
-return packetId
-}
-private static func encodeLength(_ n: Int) -> Data {
-var out = Data()
-var x = n
-repeat {
-var b = UInt8(x % 128)
-x /= 128
-if x > 0 { b |= 0x80 }
-out.append(b)
-} while x > 0
-return out
-}
-private static func encodeString(_ s: String) -> Data {
-let d = Data(s.utf8)
-var out = Data()
-out.append(UInt8((d.count >> 8) & 0xFF))
-out.append(UInt8(d.count & 0xFF))
-out.append(d)
-return out
-}
-private static func frame(_ fixed: UInt8, _ payload: Data) -> Data {
-var out = Data([fixed])
-out.append(encodeLength(payload.count))
-out.append(payload)
-return out
-}
-func connect(clientId: String, username: String, password: String, serverSsl: String) {
-disconnect()
-guard let parsed = Self.parseServer(serverSsl) else {
-delegate?.mqttDidDisconnect(self, error: "服务地址无效：\(serverSsl)")
-return
-}
-shouldReconnect = true
-reconnectDelay = 3
-connectInfo = (clientId, username, password, parsed.host, parsed.port)
-startConnection()
-}
-static func parseServer(_ s: String) -> (host: String, port: UInt16)? {
-let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-let parts = t.split(separator: ":")
-guard let host = parts.first, !host.isEmpty else { return nil }
-let port = parts.count > 1 ? UInt16(parts[1]) ?? 8887 : 8887
-return (String(host), port)
-}
-private func startConnection() {
-guard let info = connectInfo else { return }
-let params = NWParameters.tls
-params.sslOptions?.minimumTLSVersion = .tlsv12
-let conn = NWConnection(host: NWEndpoint.Host(info.host), port: NWEndpoint.Port(rawValue: info.port)!, using: params)
-connection = conn
-conn.stateUpdateHandler = { [weak self] state in
-guard let self = self else { return }
-switch state {
-case .ready:
-self.queue.async { self.sendConnect(info: info) }
-case .failed(let err):
-self.handleDisconnect("连接失败：\(err.localizedDescription)")
-case .cancelled:
-self.isConnected = false
-default:
-break
-}
-}
-conn.start(queue: queue)
-receiveLoop(conn)
-}
-private func sendConnect(info: (clientId: String, username: String, password: String, host: String, port: UInt16)) {
-var p = Data()
-p.append(contentsOf: [0x00, 0x04])
-p.append(contentsOf: Array("MQTT".utf8))
-p.append(4)
-p.append(0x02)
-p.append(contentsOf: [0x00, 0x3C])
-p.append(Self.encodeString(info.clientId))
-if !info.username.isEmpty { p.append(Self.encodeString(info.username)) }
-if !info.password.isEmpty { p.append(Self.encodeString(info.password)) }
-sendRaw(Self.frame(0x10, p))
-}
-private func handleDisconnect(_ err: String) {
-guard isConnected || shouldReconnect else { return }
-isConnected = false
-stopKeepAlive()
-connection?.cancel()
-connection = nil
-buffer = Data()
-recvQoS2.removeAll()
-recvQoS2Payload.removeAll()
-pubRecPending.removeAll()
-pubRelPending.removeAll()
-delegate?.mqttDidDisconnect(self, error: err)
-scheduleReconnect()
-}
-private func scheduleReconnect() {
-guard shouldReconnect else { return }
-reconnectTimer?.cancel()
-let t = DispatchSource.makeTimerSource(queue: queue)
-t.schedule(deadline: .now() + reconnectDelay)
-t.setEventHandler { [weak self] in
-guard let self = self, self.shouldReconnect else { return }
-self.reconnectDelay = min(self.reconnectDelay * 1.5, 20)
-self.startConnection()
-}
-t.resume()
-reconnectTimer = t
-}
-func disconnect() {
-shouldReconnect = false
-reconnectTimer?.cancel()
-reconnectTimer = nil
-stopKeepAlive()
-if isConnected {
-sendRaw(Data([0xE0, 0x00]))
-}
-isConnected = false
-connection?.cancel()
-connection = nil
-buffer = Data()
-}
-func subscribe(_ topics: [(String, UInt8)]) {
-subscribedTopics = topics
-guard isConnected else { return }
-var p = Data()
-let pid = nextPacketId()
-p.append(UInt8((pid >> 8) & 0xFF))
-p.append(UInt8(pid & 0xFF))
-for (t, q) in topics {
-p.append(Self.encodeString(t))
-p.append(q)
-}
-sendRaw(Self.frame(0x82, p))
-}
-func publish(topic: String, payload: Data, qos: UInt8 = 2) -> Bool {
-guard isConnected else { return false }
-var p = Self.encodeString(topic)
-if qos > 0 {
-let pid = nextPacketId()
-p.append(UInt8((pid >> 8) & 0xFF))
-p.append(UInt8(pid & 0xFF))
-if qos == 2 { pubRecPending.insert(pid) }
-}
-p.append(payload)
-let fixed = UInt8(0x30 | ((qos & 0x03) << 1))
-sendRaw(Self.frame(fixed, p))
-return true
-}
-private func sendRaw(_ d: Data) {
-guard let conn = connection, conn.state == .ready else { return }
-conn.send(content: d, completion: .contentProcessed { [weak self] err in
-if let err = err {
-self?.handleDisconnect("发送失败：\(err.localizedDescription)")
-}
-})
-}
-private func receiveLoop(_ conn: NWConnection) {
-conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-guard let self = self else { return }
-if let d = data, !d.isEmpty {
-self.buffer.append(d)
-self.parseFrames()
-}
-if let error = error {
-self.handleDisconnect("接收失败：\(error.localizedDescription)")
-return
-}
-if isComplete {
-if self.connection === conn {
-self.handleDisconnect("连接已关闭")
-}
-return
-}
-self.receiveLoop(conn)
-}
-}
-private func parseFrames() {
-while buffer.count >= 2 {
-let fixed = buffer[0]
-var idx = 1
-var remLen = 0
-var mult = 1
-var complete = false
-while idx < buffer.count, idx <= 5 {
-let b = buffer[idx]
-idx += 1
-remLen += Int(b & 0x7F) * mult
-mult *= 128
-if (b & 0x80) == 0 {
-complete = true
-break
-}
-}
-guard complete else { return }
-guard buffer.count >= idx + remLen else { return }
-let body = Data(buffer[idx..<(idx + remLen)])
-buffer.removeSubrange(0..<(idx + remLen))
-lastInbound = Date()
-handlePacket(fixed: fixed, body: body)
-}
-}
-private func handlePacket(fixed: UInt8, body: Data) {
-let type = fixed >> 4
-switch type {
-case 2:
-guard body.count >= 2 else { return }
-let rc = Int(body[1])
-if rc == 0 {
-isConnected = true
-reconnectDelay = 3
-startKeepAlive()
-if !subscribedTopics.isEmpty { subscribe(subscribedTopics) }
-delegate?.mqttDidConnect(self)
-} else {
-delegate?.mqttDidDisconnect(self, error: "认证被拒（rc=\(rc)）")
-}
-case 3:
-var pos = 0
-guard body.count >= 2 else { return }
-let tlen = Int(body[0]) * 256 + Int(body[1])
-pos = 2 + tlen
-guard pos <= body.count else { return }
-let topic = String(data: body[2..<pos], encoding: .utf8) ?? ""
-let qos = (fixed >> 1) & 3
-var pid: UInt16 = 0
-if qos > 0 {
-guard pos + 2 <= body.count else { return }
-pid = UInt16(body[pos]) * 256 + UInt16(body[pos + 1])
-pos += 2
-}
-let payload = Data(body[pos...])
-if qos == 2 {
-recvQoS2.insert(pid)
-recvQoS2Payload[pid] = (topic, payload)
-sendRaw(Self.frame(0x50, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
-} else if qos == 1 {
-sendRaw(Self.frame(0x40, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
-delegate?.mqttDidReceive(self, topic: topic, payload: payload)
-} else {
-delegate?.mqttDidReceive(self, topic: topic, payload: payload)
-}
-case 5:
-guard body.count >= 2 else { return }
-let pid = UInt16(body[0]) * 256 + UInt16(body[1])
-if pubRecPending.contains(pid) {
-pubRecPending.remove(pid)
-pubRelPending.insert(pid)
-sendRaw(Self.frame(0x62, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
-}
-case 6:
-guard body.count >= 2 else { return }
-let pid = UInt16(body[0]) * 256 + UInt16(body[1])
-sendRaw(Self.frame(0x70, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
-if let item = recvQoS2Payload.removeValue(forKey: pid) {
-recvQoS2.remove(pid)
-delegate?.mqttDidReceive(self, topic: item.0, payload: item.1)
-}
-case 7:
-guard body.count >= 2 else { return }
-let pid = UInt16(body[0]) * 256 + UInt16(body[1])
-pubRelPending.remove(pid)
-case 13:
-break
-default:
-break
-}
-}
-private func startKeepAlive() {
-stopKeepAlive()
-let t = DispatchSource.makeTimerSource(queue: queue)
-t.schedule(deadline: .now() + 40, repeating: 40)
-t.setEventHandler { [weak self] in
-guard let self = self, self.isConnected else { return }
-if Date().timeIntervalSince(self.lastInbound) > 110 {
-self.handleDisconnect("心跳超时")
-return
-}
-self.sendRaw(Data([0xC0, 0x00]))
-}
-t.resume()
-keepAliveTimer = t
-}
-private func stopKeepAlive() {
-keepAliveTimer?.cancel()
-keepAliveTimer = nil
-}
-}
+          import Foundation
+          import Network
+          protocol MonaMQTTDelegate: AnyObject {
+          func mqttDidConnect(_ client: MonaMQTTClient)
+          func mqttDidDisconnect(_ client: MonaMQTTClient, error: String)
+          func mqttDidReceive(_ client: MonaMQTTClient, topic: String, payload: Data)
+          }
+          final class MonaMQTTClient {
+          weak var delegate: MonaMQTTDelegate?
+          private var connection: NWConnection?
+          private var buffer = Data()
+          private var packetId: UInt16 = 0
+          private var connectInfo: (clientId: String, username: String, password: String, host: String, port: UInt16)?
+          private var recvQoS2 = Set<UInt16>()
+          private var recvQoS2Payload: [UInt16: (String, Data)] = [:]
+          private var pubRecPending = Set<UInt16>()
+          private var pubRelPending = Set<UInt16>()
+          private var keepAliveTimer: DispatchSourceTimer?
+          private var reconnectTimer: DispatchSourceTimer?
+          private var lastInbound = Date()
+          private let queue = DispatchQueue(label: "m03.mqtt.queue", qos: .utility)
+          private var isConnected = false
+          private var shouldReconnect = false
+          private var reconnectDelay: Double = 3
+          private var subscribedTopics: [(String, UInt8)] = []
+          var connected: Bool { isConnected }
+          private func nextPacketId() -> UInt16 {
+          packetId = packetId == 0xFFFF ? 1 : packetId + 1
+          return packetId
+          }
+          private static func encodeLength(_ n: Int) -> Data {
+          var out = Data()
+          var x = n
+          repeat {
+          var b = UInt8(x % 128)
+          x /= 128
+          if x > 0 { b |= 0x80 }
+          out.append(b)
+          } while x > 0
+          return out
+          }
+          private static func encodeString(_ s: String) -> Data {
+          let d = Data(s.utf8)
+          var out = Data()
+          out.append(UInt8((d.count >> 8) & 0xFF))
+          out.append(UInt8(d.count & 0xFF))
+          out.append(d)
+          return out
+          }
+          private static func frame(_ fixed: UInt8, _ payload: Data) -> Data {
+          var out = Data([fixed])
+          out.append(encodeLength(payload.count))
+          out.append(payload)
+          return out
+          }
+          func connect(clientId: String, username: String, password: String, serverSsl: String) {
+          disconnect()
+          guard let parsed = Self.parseServer(serverSsl) else {
+          delegate?.mqttDidDisconnect(self, error: "服务地址无效：\(serverSsl)")
+          return
+          }
+          shouldReconnect = true
+          reconnectDelay = 3
+          connectInfo = (clientId, username, password, parsed.host, parsed.port)
+          startConnection()
+          }
+          static func parseServer(_ s: String) -> (host: String, port: UInt16)? {
+          let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+          let parts = t.split(separator: ":")
+          guard let host = parts.first, !host.isEmpty else { return nil }
+          let port = parts.count > 1 ? UInt16(parts[1]) ?? 8887 : 8887
+          return (String(host), port)
+          }
+          private func startConnection() {
+          guard let info = connectInfo else { return }
+          let params = NWParameters.tls
+          params.sslOptions?.minimumTLSVersion = .tlsv12
+          let conn = NWConnection(host: NWEndpoint.Host(info.host), port: NWEndpoint.Port(rawValue: info.port)!, using: params)
+          connection = conn
+          conn.stateUpdateHandler = { [weak self] state in
+          guard let self = self else { return }
+          switch state {
+          case .ready:
+          self.queue.async { self.sendConnect(info: info) }
+          case .failed(let err):
+          self.handleDisconnect("连接失败：\(err.localizedDescription)")
+          case .cancelled:
+          self.isConnected = false
+          default:
+          break
+          }
+          }
+          conn.start(queue: queue)
+          receiveLoop(conn)
+          }
+          private func sendConnect(info: (clientId: String, username: String, password: String, host: String, port: UInt16)) {
+          var p = Data()
+          p.append(contentsOf: [0x00, 0x04])
+          p.append(contentsOf: Array("MQTT".utf8))
+          p.append(4)
+          p.append(0x02)
+          p.append(contentsOf: [0x00, 0x3C])
+          p.append(Self.encodeString(info.clientId))
+          if !info.username.isEmpty { p.append(Self.encodeString(info.username)) }
+          if !info.password.isEmpty { p.append(Self.encodeString(info.password)) }
+          sendRaw(Self.frame(0x10, p))
+          }
+          private func handleDisconnect(_ err: String) {
+          guard isConnected || shouldReconnect else { return }
+          isConnected = false
+          stopKeepAlive()
+          connection?.cancel()
+          connection = nil
+          buffer = Data()
+          recvQoS2.removeAll()
+          recvQoS2Payload.removeAll()
+          pubRecPending.removeAll()
+          pubRelPending.removeAll()
+          delegate?.mqttDidDisconnect(self, error: err)
+          scheduleReconnect()
+          }
+          private func scheduleReconnect() {
+          guard shouldReconnect else { return }
+          reconnectTimer?.cancel()
+          let t = DispatchSource.makeTimerSource(queue: queue)
+          t.schedule(deadline: .now() + reconnectDelay)
+          t.setEventHandler { [weak self] in
+          guard let self = self, self.shouldReconnect else { return }
+          self.reconnectDelay = min(self.reconnectDelay * 1.5, 20)
+          self.startConnection()
+          }
+          t.resume()
+          reconnectTimer = t
+          }
+          func disconnect() {
+          shouldReconnect = false
+          reconnectTimer?.cancel()
+          reconnectTimer = nil
+          stopKeepAlive()
+          if isConnected {
+          sendRaw(Data([0xE0, 0x00]))
+          }
+          isConnected = false
+          connection?.cancel()
+          connection = nil
+          buffer = Data()
+          }
+          func subscribe(_ topics: [(String, UInt8)]) {
+          subscribedTopics = topics
+          guard isConnected else { return }
+          var p = Data()
+          let pid = nextPacketId()
+          p.append(UInt8((pid >> 8) & 0xFF))
+          p.append(UInt8(pid & 0xFF))
+          for (t, q) in topics {
+          p.append(Self.encodeString(t))
+          p.append(q)
+          }
+          sendRaw(Self.frame(0x82, p))
+          }
+          func publish(topic: String, payload: Data, qos: UInt8 = 2) -> Bool {
+          guard isConnected else { return false }
+          var p = Self.encodeString(topic)
+          if qos > 0 {
+          let pid = nextPacketId()
+          p.append(UInt8((pid >> 8) & 0xFF))
+          p.append(UInt8(pid & 0xFF))
+          if qos == 2 { pubRecPending.insert(pid) }
+          }
+          p.append(payload)
+          let fixed = UInt8(0x30 | ((qos & 0x03) << 1))
+          sendRaw(Self.frame(fixed, p))
+          return true
+          }
+          private func sendRaw(_ d: Data) {
+          guard let conn = connection, conn.state == .ready else { return }
+          conn.send(content: d, completion: .contentProcessed { [weak self] err in
+          if let err = err {
+          self?.handleDisconnect("发送失败：\(err.localizedDescription)")
+          }
+          })
+          }
+          private func receiveLoop(_ conn: NWConnection) {
+          conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+          guard let self = self else { return }
+          if let d = data, !d.isEmpty {
+          self.buffer.append(d)
+          self.parseFrames()
+          }
+          if let error = error {
+          self.handleDisconnect("接收失败：\(error.localizedDescription)")
+          return
+          }
+          if isComplete {
+          if self.connection === conn {
+          self.handleDisconnect("连接已关闭")
+          }
+          return
+          }
+          self.receiveLoop(conn)
+          }
+          }
+          private func parseFrames() {
+          while buffer.count >= 2 {
+          let fixed = buffer[0]
+          var idx = 1
+          var remLen = 0
+          var mult = 1
+          var complete = false
+          while idx < buffer.count, idx <= 5 {
+          let b = buffer[idx]
+          idx += 1
+          remLen += Int(b & 0x7F) * mult
+          mult *= 128
+          if (b & 0x80) == 0 {
+          complete = true
+          break
+          }
+          }
+          guard complete else { return }
+          guard buffer.count >= idx + remLen else { return }
+          let body = Data(buffer[idx..<(idx + remLen)])
+          buffer.removeSubrange(0..<(idx + remLen))
+          lastInbound = Date()
+          handlePacket(fixed: fixed, body: body)
+          }
+          }
+          private func handlePacket(fixed: UInt8, body: Data) {
+          let type = fixed >> 4
+          switch type {
+          case 2:
+          guard body.count >= 2 else { return }
+          let rc = Int(body[1])
+          if rc == 0 {
+          isConnected = true
+          reconnectDelay = 3
+          startKeepAlive()
+          if !subscribedTopics.isEmpty { subscribe(subscribedTopics) }
+          delegate?.mqttDidConnect(self)
+          } else {
+          delegate?.mqttDidDisconnect(self, error: "认证被拒（rc=\(rc)）")
+          }
+          case 3:
+          var pos = 0
+          guard body.count >= 2 else { return }
+          let tlen = Int(body[0]) * 256 + Int(body[1])
+          pos = 2 + tlen
+          guard pos <= body.count else { return }
+          let topic = String(data: body[2..<pos], encoding: .utf8) ?? ""
+          let qos = (fixed >> 1) & 3
+          var pid: UInt16 = 0
+          if qos > 0 {
+          guard pos + 2 <= body.count else { return }
+          pid = UInt16(body[pos]) * 256 + UInt16(body[pos + 1])
+          pos += 2
+          }
+          let payload = Data(body[pos...])
+          if qos == 2 {
+          recvQoS2.insert(pid)
+          recvQoS2Payload[pid] = (topic, payload)
+          sendRaw(Self.frame(0x50, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
+          } else if qos == 1 {
+          sendRaw(Self.frame(0x40, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
+          delegate?.mqttDidReceive(self, topic: topic, payload: payload)
+          } else {
+          delegate?.mqttDidReceive(self, topic: topic, payload: payload)
+          }
+          case 5:
+          guard body.count >= 2 else { return }
+          let pid = UInt16(body[0]) * 256 + UInt16(body[1])
+          if pubRecPending.contains(pid) {
+          pubRecPending.remove(pid)
+          pubRelPending.insert(pid)
+          sendRaw(Self.frame(0x62, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
+          }
+          case 6:
+          guard body.count >= 2 else { return }
+          let pid = UInt16(body[0]) * 256 + UInt16(body[1])
+          sendRaw(Self.frame(0x70, Data([UInt8((pid >> 8) & 0xFF), UInt8(pid & 0xFF)])))
+          if let item = recvQoS2Payload.removeValue(forKey: pid) {
+          recvQoS2.remove(pid)
+          delegate?.mqttDidReceive(self, topic: item.0, payload: item.1)
+          }
+          case 7:
+          guard body.count >= 2 else { return }
+          let pid = UInt16(body[0]) * 256 + UInt16(body[1])
+          pubRelPending.remove(pid)
+          case 13:
+          break
+          default:
+          break
+          }
+          }
+          private func startKeepAlive() {
+          stopKeepAlive()
+          let t = DispatchSource.makeTimerSource(queue: queue)
+          t.schedule(deadline: .now() + 40, repeating: 40)
+          t.setEventHandler { [weak self] in
+          guard let self = self, self.isConnected else { return }
+          if Date().timeIntervalSince(self.lastInbound) > 110 {
+          self.handleDisconnect("心跳超时")
+          return
+          }
+          self.sendRaw(Data([0xC0, 0x00]))
+          }
+          t.resume()
+          keepAliveTimer = t
+          }
+          private func stopKeepAlive() {
+          keepAliveTimer?.cancel()
+          keepAliveTimer = nil
+          }
+          }
           IOS_MONAMQTT_EOF
           cat > iPhoneApp/DirectCarControl.swift <<'IOS_DIRECTCONTROL_EOF'
-import Foundation
-import SwiftUI
-import CryptoKit
-import Security
-struct DirectCredentials: Codable {
-var deviceId = ""
-var teeId = ""
-var appSecret = ""
-var gcmKeySign = ""
-var uid = ""
-var vin = ""
-var accessToken = ""
-var refreshToken = ""
-var keypoolHex: [String] = []
-var clientCertPEM = ""
-var clientKeyPEM = ""
-var mqttClientId = ""
-var mqttUsername = ""
-var mqttPassword = ""
-var mqttServerSsl = "iot-app.xiaopeng.com:8887"
-var mqttExpireTime: Double = 0
-var cidSuffix = ":2.0:V5.25.0:com.xiaopeng.mycarinfo"
-var ready: Bool {
-!deviceId.isEmpty && !teeId.isEmpty && !appSecret.isEmpty && !gcmKeySign.isEmpty
-&& !uid.isEmpty && !vin.isEmpty && !accessToken.isEmpty && !refreshToken.isEmpty
-&& !keypoolHex.isEmpty && !mqttClientId.isEmpty && !mqttPassword.isEmpty
-}
-var tokenReady: Bool {
-accessToken.hasPrefix("eyJ") && refreshToken.hasPrefix("eyJ")
-}
-}
-enum DirectKeychain {
-static let service = "com.test.M03Watch.direct-control"
-static let account = "credentials"
-static func load() -> DirectCredentials? {
-let q: [String: Any] = [
-kSecClass as String: kSecClassGenericPassword,
-kSecAttrService as String: service,
-kSecAttrAccount as String: account,
-kSecReturnData as String: true,
-kSecMatchLimit as String: kSecMatchLimitOne
-]
-var item: CFTypeRef?
-guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
-let data = item as? Data else { return nil }
-return try? JSONDecoder().decode(DirectCredentials.self, from: data)
-}
-static func save(_ c: DirectCredentials) -> Bool {
-guard let data = try? JSONEncoder().encode(c) else { return false }
-let base: [String: Any] = [
-kSecClass as String: kSecClassGenericPassword,
-kSecAttrService as String: service,
-kSecAttrAccount as String: account
-]
-SecItemDelete(base as CFDictionary)
-var add = base
-add[kSecValueData as String] = data
-add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
-}
-static func clear() {
-let q: [String: Any] = [
-kSecClass as String: kSecClassGenericPassword,
-kSecAttrService as String: service,
-kSecAttrAccount as String: account
-]
-SecItemDelete(q as CFDictionary)
-}
-}
-final class DirectTLSDelegate: NSObject, URLSessionDelegate {
-let certPEM: String
-let keyPEM: String
-init(certPEM: String, keyPEM: String) {
-self.certPEM = certPEM
-self.keyPEM = keyPEM
-}
-func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
-if let identity = makeIdentity() {
-completionHandler(.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .forSession))
-return
-}
-completionHandler(.cancelAuthenticationChallenge, nil)
-return
-}
-completionHandler(.performDefaultHandling, nil)
-}
-private func makeIdentity() -> SecIdentity? {
-guard let certData = pemBody(certPEM, tag: "CERTIFICATE"),
-let keyData = pemBody(keyPEM, tag: "PRIVATE KEY") else { return nil }
-guard let cert = SecCertificateCreateWithData(nil, certData as CFData) else { return nil }
-let attrs: [String: Any] = [
-kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
-kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
-kSecAttrKeySizeInBits as String: 2048
-]
-guard let key = try? SecKeyCreateWithData(keyData as CFData, attrs as CFDictionary, nil) else { return nil }
-return try? SecIdentityCreateWithCertificate(nil, cert, key)
-}
-private func pemBody(_ pem: String, tag: String) -> Data? {
-let begin = "-----BEGIN \(tag)-----"
-let end = "-----END \(tag)-----"
-guard let a = pem.range(of: begin), let b = pem.range(of: end), a.lowerBound < b.lowerBound else { return nil }
-let body = pem[p.range(of: begin)!.upperBound..<b.lowerBound]
-.components(separatedBy: .whitespacesAndNewlines).joined()
-return Data(base64Encoded: body)
-}
-}
-@MainActor
-final class DirectCarControl: ObservableObject {
-static let shared = DirectCarControl()
-@Published private(set) var enabled = false
-@Published private(set) var connected = false
-@Published private(set) var statusText = "未启用直连"
-@Published private(set) var credentialsReady = false
-private let mqtt = MonaMQTTClient()
-private let workQueue = DispatchQueue(label: "m03.direct.queue", qos: .utility)
-private var creds: DirectCredentials?
-private var pending: [String: (rid: String, cont: CheckedContinuation<(Bool, String), Never>, timer: DispatchSourceTimer)] = [:]
-private var connectingTask: Task<Void, Never>?
-private var heartbeatTimer: DispatchSourceTimer?
-private var lastRecovery = Date.distantPast
-private var lastConnectAttempt = Date.distantPast
-private var lastDownlink = Date.distantPast
-private var isRecovering = false
-private static let monaCommands: [String: String] = [
-"lock": "netController#lock",
-"unlock": "netController#unlock",
-"flash": "searchController#doubleFlash",
-"honk": "searchController#whistle",
-"acOn": "v2_P_AcController#turnOn",
-"acOff": "v1_P_AcController#turnOff",
-"trunk": "v2_P_RvcController#openTrunk",
-"trunkClose": "v1_P_RvcController#closeTrunk",
-"windowOpen": "v1_P_RvcController#openWindow",
-"windowClose": "v1_P_RvcController#closeWindow",
-"sentryOn": "vehicleModeController#sentryOn",
-"sentryOff": "vehicleModeController#sentryOff"
-]
-init() {
-mqtt.delegate = self
-reload()
-}
-func reload() {
-creds = DirectKeychain.load()
-credentialsReady = creds?.ready ?? false
-enabled = UserDefaults.standard.bool(forKey: "m03_direct_enabled") && credentialsReady
-statusText = !credentialsReady ? "未导入授权信息" : (enabled ? "直连已启用" : "直连已就绪（未开启）")
-}
-func setEnabled(_ on: Bool) {
-UserDefaults.standard.set(on, forKey: "m03_direct_enabled")
-if on && !(creds?.ready ?? false) {
-enabled = false
-statusText = "请先导入授权信息"
-return
-}
-enabled = on && (creds?.ready ?? false)
-if !enabled {
-mqtt.disconnect()
-stopHeartbeat()
-connected = false
-statusText = "直连已关闭"
-} else {
-statusText = "正在连接车辆…"
-Task { await ensureSession(forceMint: false) }
-}
-}
-func importRaw(_ text: String) -> Bool {
-var c = DirectCredentials()
-var cert = ""
-var key = ""
-for block in extractBlocks(text) {
-if let arr = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String] {
-c.keypoolHex = arr
-continue
-}
-guard let obj = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String: Any] else { continue }
-func s(_ keys: [String]) -> String {
-for k in keys {
-if let v = obj[k] as? String, !v.isEmpty { return v }
-}
-return ""
-}
-let dev = s(["device_id", "deviceId"])
-let at = s(["access_token", "accessToken"])
-let rt = s(["refresh_token", "refreshToken"])
-if !dev.isEmpty || !at.isEmpty || !rt.isEmpty {
-if !dev.isEmpty { c.deviceId = dev }
-if !at.isEmpty { c.accessToken = at }
-if !rt.isEmpty { c.refreshToken = rt }
-let extra = s(["tee_id", "teeId"])
-if !extra.isEmpty { c.teeId = extra }
-let sec = s(["app_secret", "appSecret"])
-if !sec.isEmpty { c.appSecret = sec }
-let gcm = s(["gcm_key_sign", "gcmKeySign"])
-if !gcm.isEmpty { c.gcmKeySign = gcm }
-let u = s(["uid", "USER_ID"])
-if !u.isEmpty { c.uid = u }
-let v = s(["vin", "VIN"])
-if !v.isEmpty { c.vin = v }
-let suffix = s(["mqtt_client_suffix"])
-if !suffix.isEmpty { c.cidSuffix = suffix }
-let certFile = s(["client_cert"])
-if !certFile.isEmpty { cert = certFile }
-let keyFile = s(["client_key"])
-if !keyFile.isEmpty { key = keyFile }
-}
-if let acc = obj["mqttAccount"] as? [String: Any] {
-if let cid = acc["clientId"] as? String { c.mqttClientId = cid }
-if let usr = acc["username"] as? String { c.mqttUsername = usr }
-if let pwd = acc["password"] as? String { c.mqttPassword = pwd }
-if let srv = acc["serverSsl"] as? String { c.mqttServerSsl = srv }
-if let exp = acc["expireTime"] as? NSNumber { c.mqttExpireTime = exp.doubleValue }
-}
-}
-let lines = text.components(separatedBy: .newlines)
-for i in 0..<lines.count {
-if lines[i].contains("BEGIN CERTIFICATE") {
-var j = i
-var buf: [String] = []
-while j < lines.count {
-buf.append(lines[j])
-if lines[j].contains("END CERTIFICATE") { break }
-j += 1
-}
-cert = buf.joined(separator: "\n")
-}
-if lines[i].contains("BEGIN PRIVATE KEY") || lines[i].contains("BEGIN RSA PRIVATE KEY") {
-var j = i
-var buf: [String] = []
-while j < lines.count {
-buf.append(lines[j])
-if lines[j].contains("END PRIVATE KEY") || lines[j].contains("END RSA PRIVATE KEY") { break }
-j += 1
-}
-key = buf.joined(separator: "\n")
-}
-}
-if cert.hasPrefix("-----BEGIN") { c.clientCertPEM = cert }
-if key.hasPrefix("-----BEGIN") { c.clientKeyPEM = key }
-guard c.ready else { return false }
-creds = c
-credentialsReady = true
-return DirectKeychain.save(c)
-}
-private func extractBlocks(_ text: String) -> [String] {
-var out: [String] = []
-let chars = Array(text)
-var i = 0
-while i < chars.count {
-if chars[i] == "{" || chars[i] == "[" {
-let open = chars[i]
-let close: Character = open == "{" ? "}" : "]"
-var depth = 0
-var inStr = false
-var esc = false
-let start = i
-while i < chars.count {
-let ch = chars[i]
-if inStr {
-if esc { esc = false }
-else if ch == "\\" { esc = true }
-else if ch == "\"" { inStr = false }
-} else {
-if ch == "\"" { inStr = true }
-else if ch == open { depth += 1 }
-else if ch == close {
-depth -= 1
-if depth == 0 {
-i += 1
-out.append(String(chars[start..<i]))
-break
-}
-}
-}
-i += 1
-}
-} else {
-i += 1
-}
-}
-return out
-}
-func clearCredentials() {
-DirectKeychain.clear()
-mqtt.disconnect()
-stopHeartbeat()
-creds = nil
-credentialsReady = false
-connected = false
-enabled = false
-UserDefaults.standard.set(false, forKey: "m03_direct_enabled")
-statusText = "已清除授权信息"
-}
-private func sessionRequest(host: String, path: String, body: Data = Data("{}".utf8),
-nonceSuffix: String, cfg: DirectCredentials) async throws -> [String: Any] {
-guard let url = URL(string: "https://\(host)\(path)") else {
-throw XPSignError.invalidEnvelope("请求地址无效")
-}
-let headers = try XPSigner.buildHeaders(
-config: cfg, method: "POST", bodyMD5: XPSigner.bodyMD5(body), nonceSuffix: nonceSuffix)
-var req = URLRequest(url: url)
-req.httpMethod = "POST"
-req.httpBody = body
-req.timeoutInterval = 20
-for (k, v) in headers { req.setValue(v, forHTTPHeaderKey: k) }
-req.setValue("application/json; charset=utf-8", forHTTPHeaderKey: "Content-Type")
-req.setValue(String(format: XPSigner.clientUA, cfg.deviceId), forHTTPHeaderKey: "User-Agent")
-req.setValue("application/json", forHTTPHeaderKey: "Accept")
-req.setValue(host, forHTTPHeaderKey: "Host")
-if path == XPSigner.mintPath {
-req.setValue("5.25.0", forHTTPHeaderKey: "appVersion")
-req.setValue("xiaopeng", forHTTPHeaderKey: "brand")
-req.setValue("23127PN0CC", forHTTPHeaderKey: "deviceModel")
-req.setValue("15", forHTTPHeaderKey: "osVersion")
-req.setValue("10885", forHTTPHeaderKey: "versionCode")
-}
-let delegate = DirectTLSDelegate(certPEM: cfg.clientCertPEM, keyPEM: cfg.clientKeyPEM)
-let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-defer { session.finishTasksAndInvalidate() }
-let (data, resp) = try await session.data(for: req)
-let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-guard let obj = XPSigner.parseJSON(data) else {
-throw XPSignError.httpFailed(code, "非 JSON 响应")
-}
-return obj
-}
-private func refreshAccessToken(_ cfg: DirectCredentials) async throws -> DirectCredentials {
-guard cfg.refreshToken.hasPrefix("eyJ") else {
-throw XPSignError.invalidKey("授权已失效，需重新导入")
-}
-let obj = try await sessionRequest(
-host: XPSigner.authzHost, path: XPSigner.authzPath,
-nonceSuffix: "0000", cfg: cfg)
-let code = String(describing: obj["code"] ?? "")
-guard code == "0" || code == "200" else {
-throw XPSignError.apiFailed(code, String(describing: obj["msg"] ?? obj["desc"] ?? ""))
-}
-guard let data = obj["data"] as? [String: Any] else {
-throw XPSignError.invalidEnvelope("刷新响应缺少 data")
-}
-let pool = try XPKeyPool(hexKeys: cfg.keypoolHex)
-var newAT = ""
-if let enc = data["accessToken"] as? String {
-if enc.hasPrefix("eyJ") { newAT = enc }
-else { newAT = try XPSigner.unseal(enc, pool: pool) }
-}
-guard newAT.hasPrefix("eyJ") else { throw XPSignError.decryptFailed }
-var updated = cfg
-updated.accessToken = newAT
-creds = updated
-_ = DirectKeychain.save(updated)
-return updated
-}
-private func mintMQTT(_ cfg: DirectCredentials) async throws -> DirectCredentials {
-var current = cfg
-var obj = try await sessionRequest(
-host: XPSigner.mintHost, path: XPSigner.mintPath,
-nonceSuffix: "0001", cfg: current)
-var code = String(describing: obj["code"] ?? "")
-if ["12010101", "12010104", "12010202", "12010204"].contains(code) {
-current = try await refreshAccessToken(current)
-obj = try await sessionRequest(
-host: XPSigner.mintHost, path: XPSigner.mintPath,
-nonceSuffix: "0001", cfg: current)
-code = String(describing: obj["code"] ?? "")
-}
-var data = obj["data"] as? [String: Any] ?? [:]
-if let sData = data["sData"] as? String {
-let pool = try XPKeyPool(hexKeys: current.keypoolHex)
-let plain = try XPSigner.unseal(sData, pool: pool)
-if let d = XPSigner.parseJSON(Data(plain.utf8)) { data = d }
-}
-if let js = data["json"] as? String, let d = XPSigner.parseJSON(Data(js.utf8)) { data = d }
-let acc = (data["mqttAccount"] as? [String: Any]) ?? data
-guard let cid = acc["clientId"] as? String,
-let pwd = acc["password"] as? String,
-let srv = acc["serverSsl"] as? String else {
-throw XPSignError.apiFailed(code, String(describing: obj["msg"] ?? "现签失败"))
-}
-var baseCid = cid
-for marker in [":2.0:V", ":2.0:"] {
-if let idx = baseCid.range(of: marker) {
-baseCid = String(baseCid[..<idx.lowerBound])
-break
-}
-}
-var updated = current
-updated.mqttClientId = baseCid + current.cidSuffix
-updated.mqttUsername = (acc["username"] as? String) ?? baseCid
-updated.mqttPassword = pwd
-updated.mqttServerSsl = srv
-updated.mqttExpireTime = (acc["expireTime"] as? NSNumber)?.doubleValue ?? 0
-creds = updated
-_ = DirectKeychain.save(updated)
-return updated
-}
-func ensureSession(forceMint: Bool) async {
-guard enabled, var cfg = creds else { return }
-if connectingTask != nil && !forceMint { return }
-if Date().timeIntervalSince(lastConnectAttempt) < 3 && !forceMint { return }
-lastConnectAttempt = Date()
-connectingTask = Task { [weak self] in
-guard let self = self else { return }
-do {
-let now = Date().timeIntervalSince1970
-var exp = cfg.mqttExpireTime
-if exp > 1e11 { exp /= 1000 }
-if forceMint || exp <= 0 || now >= exp - 120 || cfg.mqttClientId.isEmpty {
-cfg = try await self.mintMQTT(cfg)
-}
-if !cfg.accessToken.hasPrefix("eyJ") || !cfg.refreshToken.hasPrefix("eyJ") {
-cfg = try await self.refreshAccessToken(cfg)
-}
-await MainActor.run {
-self.statusText = "正在连接车辆…"
-self.mqtt.connect(
-clientId: cfg.mqttClientId,
-username: cfg.mqttUsername.isEmpty ? cfg.mqttClientId : cfg.mqttUsername,
-password: cfg.mqttPassword,
-serverSsl: cfg.mqttServerSsl)
-}
-} catch {
-await MainActor.run {
-self.connected = false
-self.statusText = error.localizedDescription
-}
-}
-await MainActor.run { self.connectingTask = nil }
-}
-}
-func supports(_ cmd: String) -> Bool {
-Self.monaCommands[cmd] != nil
-}
-func send(_ cmd: String, value: Int? = nil) async -> (Bool, String) {
-guard enabled, let cfg = creds else { return (false, "直连未启用") }
-guard let cmdCode = Self.monaCommands[cmd] else { return (false, "该命令不支持直连") }
-if !mqtt.connected {
-await ensureSession(forceMint: false)
-for _ in 0..<20 {
-if mqtt.connected { break }
-try? await Task.sleep(nanoseconds: 300_000_000)
-}
-}
-guard mqtt.connected else { return (false, statusText.isEmpty ? "车辆连接失败" : statusText) }
-let rid = nextRid()
-let body: [String: Any] = [
-"vin": cfg.vin,
-"uid": cfg.uid,
-"deviceId": cfg.deviceId,
-"deviceModel": "23127PN0CC",
-"appVersion": "5.25.0",
-"os": "15",
-"pkgname": "com.xiaopeng.mycarinfo",
-"openId": cfg.uid,
-"app_id": "121039",
-"action": 1,
-"didiHeaderRid": rid
-]
-let bodyStr = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
-.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-let frame: [String: Any] = [
-"msgType": 1,
-"cmdCode": cmdCode,
-"msgId": rid,
-"vin": cfg.vin,
-"uid": cfg.uid,
-"body": bodyStr
-]
-guard let payload = try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys]),
-mqtt.publish(topic: "Mona/Send/User/\(cfg.uid)", payload: payload, qos: 2) else {
-return (false, "指令发送失败")
-}
-return await withCheckedContinuation { cont in
-let timer = DispatchSource.makeTimerSource(queue: workQueue)
-timer.schedule(deadline: .now() + 12)
-timer.setEventHandler { [weak self] in
-guard let self = self else { return }
-DispatchQueue.main.async {
-guard let entry = self.pending.removeValue(forKey: rid) else { return }
-entry.timer.cancel()
-entry.cont.resume(returning: (false, "车辆未确认，请唤醒车机后重试"))
-}
-}
-timer.resume()
-pending[rid] = (rid, cont, timer)
-}
-}
-private func nextRid() -> String {
-let hex = "0123456789abcdef"
-var s = "0a00020f"
-for _ in 0..<8 { s.append(hex.randomElement()!) }
-s += "0000"
-let us = UInt64(Date().timeIntervalSince1970 * 1_000_000) & 0xFFFFFFFFFFFF
-s += String(format: "%012llx", us)
-return s
-}
-private func onDownlink(_ payload: Data) {
-lastDownlink = Date()
-guard let obj = XPSigner.parseJSON(payload) else { return }
-let msgId = obj["msgId"] as? String ?? ""
-var bodyObj: [String: Any]?
-if let b = obj["body"] as? [String: Any] { bodyObj = b }
-else if let s = obj["body"] as? String { bodyObj = XPSigner.parseJSON(Data(s.utf8)) }
-guard let b = bodyObj, let codeVal = b["code"] else { return }
-let code: Int?
-if let n = codeVal as? NSNumber { code = n.intValue }
-else if let s = codeVal as? String { code = Int(s) }
-else { code = nil }
-let msg = (b["message"] as? String) ?? (b["msg"] as? String) ?? ""
-guard let c = code else { return }
-let lower = msg.lowercased()
-let bad = ["失败", "拒绝", "无网", "不佳", "超时", "error", "fail"].contains { lower.contains($0) }
-let ok = (c == 0 || c == 200) && !bad
-let text = msg.isEmpty ? (ok ? "车辆已确认" : "车辆拒绝指令") : msg
-resolvePending(msgId, ok: ok, text: text)
-}
-private func resolvePending(_ rid: String, ok: Bool, text: String) {
-guard !rid.isEmpty else { return }
-DispatchQueue.main.async { [weak self] in
-guard let self = self, let entry = self.pending.removeValue(forKey: rid) else { return }
-entry.timer.cancel()
-entry.cont.resume(returning: (ok, text))
-}
-}
-private func startHeartbeat() {
-stopHeartbeat()
-guard enabled, let cfg = creds else { return }
-let t = DispatchSource.makeTimerSource(queue: workQueue)
-t.schedule(deadline: .now() + 1, repeating: 15)
-t.setEventHandler { [weak self] in
-guard let self = self, self.mqtt.connected, let c = self.creds else { return }
-let rid = self.nextRid()
-let body: [String: Any] = [
-"vin": c.vin, "uid": c.uid, "deviceId": c.deviceId,
-"deviceModel": "23127PN0CC", "appVersion": "5.25.0", "os": "15",
-"pkgname": "com.xiaopeng.mycarinfo", "openId": c.uid,
-"app_id": "121039", "action": 1, "didiHeaderRid": rid
-]
-let bodyStr = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
-.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-let frame: [String: Any] = [
-"msgType": 1, "cmdCode": "vehicleHeartBeatController#heartbeat",
-"msgId": rid, "vin": c.vin, "uid": c.uid, "body": bodyStr
-]
-if let d = try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys]) {
-self.mqtt.publish(topic: "Mona/Send/User/\(c.uid)", payload: d, qos: 2)
-}
-}
-t.resume()
-heartbeatTimer = t
-}
-private func stopHeartbeat() {
-heartbeatTimer?.cancel()
-heartbeatTimer = nil
-}
-func recoverSession() {
-guard enabled, !isRecovering else { return }
-let now = Date()
-guard now.timeIntervalSince(lastRecovery) >= 60 else { return }
-lastRecovery = now
-isRecovering = true
-Task { [weak self] in
-guard let self = self else { return }
-self.statusText = "正在自动恢复连接…"
-await self.ensureSession(forceMint: true)
-self.isRecovering = false
-}
-}
-}
-extension DirectCarControl: MonaMQTTDelegate {
-nonisolated func mqttDidConnect(_ client: MonaMQTTClient) {
-Task { @MainActor in
-guard let cfg = self.creds else { return }
-self.connected = true
-self.statusText = "直连已连接"
-self.mqtt.subscribe([
-("Mona/Msg/User/\(cfg.uid)", 2),
-("Xmart/Msg/User/\(cfg.uid)", 2),
-("Xp/Msg/Push/\(cfg.deviceId)", 2)
-])
-self.startHeartbeat()
-}
-}
-nonisolated func mqttDidDisconnect(_ client: MonaMQTTClient, error: String) {
-Task { @MainActor in
-self.connected = false
-self.stopHeartbeat()
-self.statusText = error
-if error.contains("135") || error.contains("认证被拒") {
-self.recoverSession()
-}
-}
-}
-nonisolated func mqttDidReceive(_ client: MonaMQTTClient, topic: String, payload: Data) {
-Task { @MainActor in self.onDownlink(payload) }
-}
-}
+          import Foundation
+          import SwiftUI
+          import CryptoKit
+          import Security
+          struct DirectCredentials: Codable {
+          var deviceId = ""
+          var teeId = ""
+          var appSecret = ""
+          var gcmKeySign = ""
+          var uid = ""
+          var vin = ""
+          var accessToken = ""
+          var refreshToken = ""
+          var keypoolHex: [String] = []
+          var clientCertPEM = ""
+          var clientKeyPEM = ""
+          var mqttClientId = ""
+          var mqttUsername = ""
+          var mqttPassword = ""
+          var mqttServerSsl = "iot-app.xiaopeng.com:8887"
+          var mqttExpireTime: Double = 0
+          var cidSuffix = ":2.0:V5.25.0:com.xiaopeng.mycarinfo"
+          var ready: Bool {
+          !deviceId.isEmpty && !teeId.isEmpty && !appSecret.isEmpty && !gcmKeySign.isEmpty
+          && !uid.isEmpty && !vin.isEmpty && !accessToken.isEmpty && !refreshToken.isEmpty
+          && !keypoolHex.isEmpty && !mqttClientId.isEmpty && !mqttPassword.isEmpty
+          }
+          var tokenReady: Bool {
+          accessToken.hasPrefix("eyJ") && refreshToken.hasPrefix("eyJ")
+          }
+          }
+          enum DirectKeychain {
+          static let service = "com.test.M03Watch.direct-control"
+          static let account = "credentials"
+          static func load() -> DirectCredentials? {
+          let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: account,
+          kSecReturnData as String: true,
+          kSecMatchLimit as String: kSecMatchLimitOne
+          ]
+          var item: CFTypeRef?
+          guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data else { return nil }
+          return try? JSONDecoder().decode(DirectCredentials.self, from: data)
+          }
+          static func save(_ c: DirectCredentials) -> Bool {
+          guard let data = try? JSONEncoder().encode(c) else { return false }
+          let base: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: account
+          ]
+          SecItemDelete(base as CFDictionary)
+          var add = base
+          add[kSecValueData as String] = data
+          add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+          return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+          }
+          static func clear() {
+          let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: account
+          ]
+          SecItemDelete(q as CFDictionary)
+          }
+          }
+          final class DirectTLSDelegate: NSObject, URLSessionDelegate {
+          let certPEM: String
+          let keyPEM: String
+          init(certPEM: String, keyPEM: String) {
+          self.certPEM = certPEM
+          self.keyPEM = keyPEM
+          }
+          func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+          completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+          if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+          if let identity = makeIdentity() {
+          completionHandler(.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .forSession))
+          return
+          }
+          completionHandler(.cancelAuthenticationChallenge, nil)
+          return
+          }
+          completionHandler(.performDefaultHandling, nil)
+          }
+          private func makeIdentity() -> SecIdentity? {
+          guard let certData = pemBody(certPEM, tag: "CERTIFICATE"),
+          let keyData = pemBody(keyPEM, tag: "PRIVATE KEY") else { return nil }
+          guard let cert = SecCertificateCreateWithData(nil, certData as CFData) else { return nil }
+          let attrs: [String: Any] = [
+          kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+          kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+          kSecAttrKeySizeInBits as String: 2048
+          ]
+          guard let key = try? SecKeyCreateWithData(keyData as CFData, attrs as CFDictionary, nil) else { return nil }
+          return try? SecIdentityCreateWithCertificate(nil, cert, key)
+          }
+          private func pemBody(_ pem: String, tag: String) -> Data? {
+          let begin = "-----BEGIN \(tag)-----"
+          let end = "-----END \(tag)-----"
+          guard let a = pem.range(of: begin), let b = pem.range(of: end), a.lowerBound < b.lowerBound else { return nil }
+          let body = pem[p.range(of: begin)!.upperBound..<b.lowerBound]
+          .components(separatedBy: .whitespacesAndNewlines).joined()
+          return Data(base64Encoded: body)
+          }
+          }
+          @MainActor
+          final class DirectCarControl: ObservableObject {
+          static let shared = DirectCarControl()
+          @Published private(set) var enabled = false
+          @Published private(set) var connected = false
+          @Published private(set) var statusText = "未启用直连"
+          @Published private(set) var credentialsReady = false
+          private let mqtt = MonaMQTTClient()
+          private let workQueue = DispatchQueue(label: "m03.direct.queue", qos: .utility)
+          private var creds: DirectCredentials?
+          private var pending: [String: (rid: String, cont: CheckedContinuation<(Bool, String), Never>, timer: DispatchSourceTimer)] = [:]
+          private var connectingTask: Task<Void, Never>?
+          private var heartbeatTimer: DispatchSourceTimer?
+          private var lastRecovery = Date.distantPast
+          private var lastConnectAttempt = Date.distantPast
+          private var lastDownlink = Date.distantPast
+          private var isRecovering = false
+          private static let monaCommands: [String: String] = [
+          "lock": "netController#lock",
+          "unlock": "netController#unlock",
+          "flash": "searchController#doubleFlash",
+          "honk": "searchController#whistle",
+          "acOn": "v2_P_AcController#turnOn",
+          "acOff": "v1_P_AcController#turnOff",
+          "trunk": "v2_P_RvcController#openTrunk",
+          "trunkClose": "v1_P_RvcController#closeTrunk",
+          "windowOpen": "v1_P_RvcController#openWindow",
+          "windowClose": "v1_P_RvcController#closeWindow",
+          "sentryOn": "vehicleModeController#sentryOn",
+          "sentryOff": "vehicleModeController#sentryOff"
+          ]
+          init() {
+          mqtt.delegate = self
+          reload()
+          }
+          func reload() {
+          creds = DirectKeychain.load()
+          credentialsReady = creds?.ready ?? false
+          enabled = UserDefaults.standard.bool(forKey: "m03_direct_enabled") && credentialsReady
+          statusText = !credentialsReady ? "未导入授权信息" : (enabled ? "直连已启用" : "直连已就绪（未开启）")
+          }
+          func setEnabled(_ on: Bool) {
+          UserDefaults.standard.set(on, forKey: "m03_direct_enabled")
+          if on && !(creds?.ready ?? false) {
+          enabled = false
+          statusText = "请先导入授权信息"
+          return
+          }
+          enabled = on && (creds?.ready ?? false)
+          if !enabled {
+          mqtt.disconnect()
+          stopHeartbeat()
+          connected = false
+          statusText = "直连已关闭"
+          } else {
+          statusText = "正在连接车辆…"
+          Task { await ensureSession(forceMint: false) }
+          }
+          }
+          func importRaw(_ text: String) -> Bool {
+          var c = DirectCredentials()
+          var cert = ""
+          var key = ""
+          for block in extractBlocks(text) {
+          if let arr = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String] {
+          c.keypoolHex = arr
+          continue
+          }
+          guard let obj = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String: Any] else { continue }
+          func s(_ keys: [String]) -> String {
+          for k in keys {
+          if let v = obj[k] as? String, !v.isEmpty { return v }
+          }
+          return ""
+          }
+          let dev = s(["device_id", "deviceId"])
+          let at = s(["access_token", "accessToken"])
+          let rt = s(["refresh_token", "refreshToken"])
+          if !dev.isEmpty || !at.isEmpty || !rt.isEmpty {
+          if !dev.isEmpty { c.deviceId = dev }
+          if !at.isEmpty { c.accessToken = at }
+          if !rt.isEmpty { c.refreshToken = rt }
+          let extra = s(["tee_id", "teeId"])
+          if !extra.isEmpty { c.teeId = extra }
+          let sec = s(["app_secret", "appSecret"])
+          if !sec.isEmpty { c.appSecret = sec }
+          let gcm = s(["gcm_key_sign", "gcmKeySign"])
+          if !gcm.isEmpty { c.gcmKeySign = gcm }
+          let u = s(["uid", "USER_ID"])
+          if !u.isEmpty { c.uid = u }
+          let v = s(["vin", "VIN"])
+          if !v.isEmpty { c.vin = v }
+          let suffix = s(["mqtt_client_suffix"])
+          if !suffix.isEmpty { c.cidSuffix = suffix }
+          let certFile = s(["client_cert"])
+          if !certFile.isEmpty { cert = certFile }
+          let keyFile = s(["client_key"])
+          if !keyFile.isEmpty { key = keyFile }
+          }
+          if let acc = obj["mqttAccount"] as? [String: Any] {
+          if let cid = acc["clientId"] as? String { c.mqttClientId = cid }
+          if let usr = acc["username"] as? String { c.mqttUsername = usr }
+          if let pwd = acc["password"] as? String { c.mqttPassword = pwd }
+          if let srv = acc["serverSsl"] as? String { c.mqttServerSsl = srv }
+          if let exp = acc["expireTime"] as? NSNumber { c.mqttExpireTime = exp.doubleValue }
+          }
+          }
+          let lines = text.components(separatedBy: .newlines)
+          for i in 0..<lines.count {
+          if lines[i].contains("BEGIN CERTIFICATE") {
+          var j = i
+          var buf: [String] = []
+          while j < lines.count {
+          buf.append(lines[j])
+          if lines[j].contains("END CERTIFICATE") { break }
+          j += 1
+          }
+          cert = buf.joined(separator: "\n")
+          }
+          if lines[i].contains("BEGIN PRIVATE KEY") || lines[i].contains("BEGIN RSA PRIVATE KEY") {
+          var j = i
+          var buf: [String] = []
+          while j < lines.count {
+          buf.append(lines[j])
+          if lines[j].contains("END PRIVATE KEY") || lines[j].contains("END RSA PRIVATE KEY") { break }
+          j += 1
+          }
+          key = buf.joined(separator: "\n")
+          }
+          }
+          if cert.hasPrefix("-----BEGIN") { c.clientCertPEM = cert }
+          if key.hasPrefix("-----BEGIN") { c.clientKeyPEM = key }
+          guard c.ready else { return false }
+          creds = c
+          credentialsReady = true
+          return DirectKeychain.save(c)
+          }
+          private func extractBlocks(_ text: String) -> [String] {
+          var out: [String] = []
+          let chars = Array(text)
+          var i = 0
+          while i < chars.count {
+          if chars[i] == "{" || chars[i] == "[" {
+          let open = chars[i]
+          let close: Character = open == "{" ? "}" : "]"
+          var depth = 0
+          var inStr = false
+          var esc = false
+          let start = i
+          while i < chars.count {
+          let ch = chars[i]
+          if inStr {
+          if esc { esc = false }
+          else if ch == "\\" { esc = true }
+          else if ch == "\"" { inStr = false }
+          } else {
+          if ch == "\"" { inStr = true }
+          else if ch == open { depth += 1 }
+          else if ch == close {
+          depth -= 1
+          if depth == 0 {
+          i += 1
+          out.append(String(chars[start..<i]))
+          break
+          }
+          }
+          }
+          i += 1
+          }
+          } else {
+          i += 1
+          }
+          }
+          return out
+          }
+          func clearCredentials() {
+          DirectKeychain.clear()
+          mqtt.disconnect()
+          stopHeartbeat()
+          creds = nil
+          credentialsReady = false
+          connected = false
+          enabled = false
+          UserDefaults.standard.set(false, forKey: "m03_direct_enabled")
+          statusText = "已清除授权信息"
+          }
+          private func sessionRequest(host: String, path: String, body: Data = Data("{}".utf8),
+          nonceSuffix: String, cfg: DirectCredentials) async throws -> [String: Any] {
+          guard let url = URL(string: "https://\(host)\(path)") else {
+          throw XPSignError.invalidEnvelope("请求地址无效")
+          }
+          let headers = try XPSigner.buildHeaders(
+          config: cfg, method: "POST", bodyMD5: XPSigner.bodyMD5(body), nonceSuffix: nonceSuffix)
+          var req = URLRequest(url: url)
+          req.httpMethod = "POST"
+          req.httpBody = body
+          req.timeoutInterval = 20
+          for (k, v) in headers { req.setValue(v, forHTTPHeaderKey: k) }
+          req.setValue("application/json; charset=utf-8", forHTTPHeaderKey: "Content-Type")
+          req.setValue(String(format: XPSigner.clientUA, cfg.deviceId), forHTTPHeaderKey: "User-Agent")
+          req.setValue("application/json", forHTTPHeaderKey: "Accept")
+          req.setValue(host, forHTTPHeaderKey: "Host")
+          if path == XPSigner.mintPath {
+          req.setValue("5.25.0", forHTTPHeaderKey: "appVersion")
+          req.setValue("xiaopeng", forHTTPHeaderKey: "brand")
+          req.setValue("23127PN0CC", forHTTPHeaderKey: "deviceModel")
+          req.setValue("15", forHTTPHeaderKey: "osVersion")
+          req.setValue("10885", forHTTPHeaderKey: "versionCode")
+          }
+          let delegate = DirectTLSDelegate(certPEM: cfg.clientCertPEM, keyPEM: cfg.clientKeyPEM)
+          let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+          defer { session.finishTasksAndInvalidate() }
+          let (data, resp) = try await session.data(for: req)
+          let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+          guard let obj = XPSigner.parseJSON(data) else {
+          throw XPSignError.httpFailed(code, "非 JSON 响应")
+          }
+          return obj
+          }
+          private func refreshAccessToken(_ cfg: DirectCredentials) async throws -> DirectCredentials {
+          guard cfg.refreshToken.hasPrefix("eyJ") else {
+          throw XPSignError.invalidKey("授权已失效，需重新导入")
+          }
+          let obj = try await sessionRequest(
+          host: XPSigner.authzHost, path: XPSigner.authzPath,
+          nonceSuffix: "0000", cfg: cfg)
+          let code = String(describing: obj["code"] ?? "")
+          guard code == "0" || code == "200" else {
+          throw XPSignError.apiFailed(code, String(describing: obj["msg"] ?? obj["desc"] ?? ""))
+          }
+          guard let data = obj["data"] as? [String: Any] else {
+          throw XPSignError.invalidEnvelope("刷新响应缺少 data")
+          }
+          let pool = try XPKeyPool(hexKeys: cfg.keypoolHex)
+          var newAT = ""
+          if let enc = data["accessToken"] as? String {
+          if enc.hasPrefix("eyJ") { newAT = enc }
+          else { newAT = try XPSigner.unseal(enc, pool: pool) }
+          }
+          guard newAT.hasPrefix("eyJ") else { throw XPSignError.decryptFailed }
+          var updated = cfg
+          updated.accessToken = newAT
+          creds = updated
+          _ = DirectKeychain.save(updated)
+          return updated
+          }
+          private func mintMQTT(_ cfg: DirectCredentials) async throws -> DirectCredentials {
+          var current = cfg
+          var obj = try await sessionRequest(
+          host: XPSigner.mintHost, path: XPSigner.mintPath,
+          nonceSuffix: "0001", cfg: current)
+          var code = String(describing: obj["code"] ?? "")
+          if ["12010101", "12010104", "12010202", "12010204"].contains(code) {
+          current = try await refreshAccessToken(current)
+          obj = try await sessionRequest(
+          host: XPSigner.mintHost, path: XPSigner.mintPath,
+          nonceSuffix: "0001", cfg: current)
+          code = String(describing: obj["code"] ?? "")
+          }
+          var data = obj["data"] as? [String: Any] ?? [:]
+          if let sData = data["sData"] as? String {
+          let pool = try XPKeyPool(hexKeys: current.keypoolHex)
+          let plain = try XPSigner.unseal(sData, pool: pool)
+          if let d = XPSigner.parseJSON(Data(plain.utf8)) { data = d }
+          }
+          if let js = data["json"] as? String, let d = XPSigner.parseJSON(Data(js.utf8)) { data = d }
+          let acc = (data["mqttAccount"] as? [String: Any]) ?? data
+          guard let cid = acc["clientId"] as? String,
+          let pwd = acc["password"] as? String,
+          let srv = acc["serverSsl"] as? String else {
+          throw XPSignError.apiFailed(code, String(describing: obj["msg"] ?? "现签失败"))
+          }
+          var baseCid = cid
+          for marker in [":2.0:V", ":2.0:"] {
+          if let idx = baseCid.range(of: marker) {
+          baseCid = String(baseCid[..<idx.lowerBound])
+          break
+          }
+          }
+          var updated = current
+          updated.mqttClientId = baseCid + current.cidSuffix
+          updated.mqttUsername = (acc["username"] as? String) ?? baseCid
+          updated.mqttPassword = pwd
+          updated.mqttServerSsl = srv
+          updated.mqttExpireTime = (acc["expireTime"] as? NSNumber)?.doubleValue ?? 0
+          creds = updated
+          _ = DirectKeychain.save(updated)
+          return updated
+          }
+          func ensureSession(forceMint: Bool) async {
+          guard enabled, var cfg = creds else { return }
+          if connectingTask != nil && !forceMint { return }
+          if Date().timeIntervalSince(lastConnectAttempt) < 3 && !forceMint { return }
+          lastConnectAttempt = Date()
+          connectingTask = Task { [weak self] in
+          guard let self = self else { return }
+          do {
+          let now = Date().timeIntervalSince1970
+          var exp = cfg.mqttExpireTime
+          if exp > 1e11 { exp /= 1000 }
+          if forceMint || exp <= 0 || now >= exp - 120 || cfg.mqttClientId.isEmpty {
+          cfg = try await self.mintMQTT(cfg)
+          }
+          if !cfg.accessToken.hasPrefix("eyJ") || !cfg.refreshToken.hasPrefix("eyJ") {
+          cfg = try await self.refreshAccessToken(cfg)
+          }
+          await MainActor.run {
+          self.statusText = "正在连接车辆…"
+          self.mqtt.connect(
+          clientId: cfg.mqttClientId,
+          username: cfg.mqttUsername.isEmpty ? cfg.mqttClientId : cfg.mqttUsername,
+          password: cfg.mqttPassword,
+          serverSsl: cfg.mqttServerSsl)
+          }
+          } catch {
+          await MainActor.run {
+          self.connected = false
+          self.statusText = error.localizedDescription
+          }
+          }
+          await MainActor.run { self.connectingTask = nil }
+          }
+          }
+          func supports(_ cmd: String) -> Bool {
+          Self.monaCommands[cmd] != nil
+          }
+          func send(_ cmd: String, value: Int? = nil) async -> (Bool, String) {
+          guard enabled, let cfg = creds else { return (false, "直连未启用") }
+          guard let cmdCode = Self.monaCommands[cmd] else { return (false, "该命令不支持直连") }
+          if !mqtt.connected {
+          await ensureSession(forceMint: false)
+          for _ in 0..<20 {
+          if mqtt.connected { break }
+          try? await Task.sleep(nanoseconds: 300_000_000)
+          }
+          }
+          guard mqtt.connected else { return (false, statusText.isEmpty ? "车辆连接失败" : statusText) }
+          let rid = nextRid()
+          let body: [String: Any] = [
+          "vin": cfg.vin,
+          "uid": cfg.uid,
+          "deviceId": cfg.deviceId,
+          "deviceModel": "23127PN0CC",
+          "appVersion": "5.25.0",
+          "os": "15",
+          "pkgname": "com.xiaopeng.mycarinfo",
+          "openId": cfg.uid,
+          "app_id": "121039",
+          "action": 1,
+          "didiHeaderRid": rid
+          ]
+          let bodyStr = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
+          .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+          let frame: [String: Any] = [
+          "msgType": 1,
+          "cmdCode": cmdCode,
+          "msgId": rid,
+          "vin": cfg.vin,
+          "uid": cfg.uid,
+          "body": bodyStr
+          ]
+          guard let payload = try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys]),
+          mqtt.publish(topic: "Mona/Send/User/\(cfg.uid)", payload: payload, qos: 2) else {
+          return (false, "指令发送失败")
+          }
+          return await withCheckedContinuation { cont in
+          let timer = DispatchSource.makeTimerSource(queue: workQueue)
+          timer.schedule(deadline: .now() + 12)
+          timer.setEventHandler { [weak self] in
+          guard let self = self else { return }
+          DispatchQueue.main.async {
+          guard let entry = self.pending.removeValue(forKey: rid) else { return }
+          entry.timer.cancel()
+          entry.cont.resume(returning: (false, "车辆未确认，请唤醒车机后重试"))
+          }
+          }
+          timer.resume()
+          pending[rid] = (rid, cont, timer)
+          }
+          }
+          private func nextRid() -> String {
+          let hex = "0123456789abcdef"
+          var s = "0a00020f"
+          for _ in 0..<8 { s.append(hex.randomElement()!) }
+          s += "0000"
+          let us = UInt64(Date().timeIntervalSince1970 * 1_000_000) & 0xFFFFFFFFFFFF
+          s += String(format: "%012llx", us)
+          return s
+          }
+          private func onDownlink(_ payload: Data) {
+          lastDownlink = Date()
+          guard let obj = XPSigner.parseJSON(payload) else { return }
+          let msgId = obj["msgId"] as? String ?? ""
+          var bodyObj: [String: Any]?
+          if let b = obj["body"] as? [String: Any] { bodyObj = b }
+          else if let s = obj["body"] as? String { bodyObj = XPSigner.parseJSON(Data(s.utf8)) }
+          guard let b = bodyObj, let codeVal = b["code"] else { return }
+          let code: Int?
+          if let n = codeVal as? NSNumber { code = n.intValue }
+          else if let s = codeVal as? String { code = Int(s) }
+          else { code = nil }
+          let msg = (b["message"] as? String) ?? (b["msg"] as? String) ?? ""
+          guard let c = code else { return }
+          let lower = msg.lowercased()
+          let bad = ["失败", "拒绝", "无网", "不佳", "超时", "error", "fail"].contains { lower.contains($0) }
+          let ok = (c == 0 || c == 200) && !bad
+          let text = msg.isEmpty ? (ok ? "车辆已确认" : "车辆拒绝指令") : msg
+          resolvePending(msgId, ok: ok, text: text)
+          }
+          private func resolvePending(_ rid: String, ok: Bool, text: String) {
+          guard !rid.isEmpty else { return }
+          DispatchQueue.main.async { [weak self] in
+          guard let self = self, let entry = self.pending.removeValue(forKey: rid) else { return }
+          entry.timer.cancel()
+          entry.cont.resume(returning: (ok, text))
+          }
+          }
+          private func startHeartbeat() {
+          stopHeartbeat()
+          guard enabled, let cfg = creds else { return }
+          let t = DispatchSource.makeTimerSource(queue: workQueue)
+          t.schedule(deadline: .now() + 1, repeating: 15)
+          t.setEventHandler { [weak self] in
+          guard let self = self, self.mqtt.connected, let c = self.creds else { return }
+          let rid = self.nextRid()
+          let body: [String: Any] = [
+          "vin": c.vin, "uid": c.uid, "deviceId": c.deviceId,
+          "deviceModel": "23127PN0CC", "appVersion": "5.25.0", "os": "15",
+          "pkgname": "com.xiaopeng.mycarinfo", "openId": c.uid,
+          "app_id": "121039", "action": 1, "didiHeaderRid": rid
+          ]
+          let bodyStr = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
+          .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+          let frame: [String: Any] = [
+          "msgType": 1, "cmdCode": "vehicleHeartBeatController#heartbeat",
+          "msgId": rid, "vin": c.vin, "uid": c.uid, "body": bodyStr
+          ]
+          if let d = try? JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys]) {
+          self.mqtt.publish(topic: "Mona/Send/User/\(c.uid)", payload: d, qos: 2)
+          }
+          }
+          t.resume()
+          heartbeatTimer = t
+          }
+          private func stopHeartbeat() {
+          heartbeatTimer?.cancel()
+          heartbeatTimer = nil
+          }
+          func recoverSession() {
+          guard enabled, !isRecovering else { return }
+          let now = Date()
+          guard now.timeIntervalSince(lastRecovery) >= 60 else { return }
+          lastRecovery = now
+          isRecovering = true
+          Task { [weak self] in
+          guard let self = self else { return }
+          self.statusText = "正在自动恢复连接…"
+          await self.ensureSession(forceMint: true)
+          self.isRecovering = false
+          }
+          }
+          }
+          extension DirectCarControl: MonaMQTTDelegate {
+          nonisolated func mqttDidConnect(_ client: MonaMQTTClient) {
+          Task { @MainActor in
+          guard let cfg = self.creds else { return }
+          self.connected = true
+          self.statusText = "直连已连接"
+          self.mqtt.subscribe([
+          ("Mona/Msg/User/\(cfg.uid)", 2),
+          ("Xmart/Msg/User/\(cfg.uid)", 2),
+          ("Xp/Msg/Push/\(cfg.deviceId)", 2)
+          ])
+          self.startHeartbeat()
+          }
+          }
+          nonisolated func mqttDidDisconnect(_ client: MonaMQTTClient, error: String) {
+          Task { @MainActor in
+          self.connected = false
+          self.stopHeartbeat()
+          self.statusText = error
+          if error.contains("135") || error.contains("认证被拒") {
+          self.recoverSession()
+          }
+          }
+          }
+          nonisolated func mqttDidReceive(_ client: MonaMQTTClient, topic: String, payload: Data) {
+          Task { @MainActor in self.onDownlink(payload) }
+          }
+          }
           IOS_DIRECTCONTROL_EOF
           cat > iPhoneApp/PhoneSkin.swift <<'IOS_PHONESKIN_EOF'
           import SwiftUI
