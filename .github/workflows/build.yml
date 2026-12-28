@@ -5711,35 +5711,7 @@ jobs:
           }
           func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
           completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-          if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
-          if let identity = makeIdentity() {
-          completionHandler(.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .forSession))
-          return
-          }
-          completionHandler(.cancelAuthenticationChallenge, nil)
-          return
-          }
           completionHandler(.performDefaultHandling, nil)
-          }
-          private func makeIdentity() -> SecIdentity? {
-          guard let certData = pemBody(certPEM, tag: "CERTIFICATE"),
-          let keyData = pemBody(keyPEM, tag: "PRIVATE KEY") else { return nil }
-          guard let cert = SecCertificateCreateWithData(nil, certData as CFData) else { return nil }
-          let attrs: [String: Any] = [
-          kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
-          kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
-          kSecAttrKeySizeInBits as String: 2048
-          ]
-          guard let key = try? SecKeyCreateWithData(keyData as CFData, attrs as CFDictionary, nil) else { return nil }
-          return try? SecIdentityCreateWithCertificate(nil, cert, key)
-          }
-          private func pemBody(_ pem: String, tag: String) -> Data? {
-          let begin = "-----BEGIN \(tag)-----"
-          let end = "-----END \(tag)-----"
-          guard let a = pem.range(of: begin), let b = pem.range(of: end), a.lowerBound < b.lowerBound else { return nil }
-          let body = pem[p.range(of: begin)!.upperBound..<b.lowerBound]
-          .components(separatedBy: .whitespacesAndNewlines).joined()
-          return Data(base64Encoded: body)
           }
           }
           @MainActor
@@ -5939,17 +5911,17 @@ jobs:
           req.httpMethod = "POST"
           req.httpBody = body
           req.timeoutInterval = 20
-          for (k, v) in headers { req.setValue(v, forHTTPHeaderKey: k) }
-          req.setValue("application/json; charset=utf-8", forHTTPHeaderKey: "Content-Type")
-          req.setValue(String(format: XPSigner.clientUA, cfg.deviceId), forHTTPHeaderKey: "User-Agent")
-          req.setValue("application/json", forHTTPHeaderKey: "Accept")
-          req.setValue(host, forHTTPHeaderKey: "Host")
+          for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+          req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+          req.setValue(String(format: XPSigner.clientUA, cfg.deviceId), forHTTPHeaderField: "User-Agent")
+          req.setValue("application/json", forHTTPHeaderField: "Accept")
+          req.setValue(host, forHTTPHeaderField: "Host")
           if path == XPSigner.mintPath {
-          req.setValue("5.25.0", forHTTPHeaderKey: "appVersion")
-          req.setValue("xiaopeng", forHTTPHeaderKey: "brand")
-          req.setValue("23127PN0CC", forHTTPHeaderKey: "deviceModel")
-          req.setValue("15", forHTTPHeaderKey: "osVersion")
-          req.setValue("10885", forHTTPHeaderKey: "versionCode")
+          req.setValue("5.25.0", forHTTPHeaderField: "appVersion")
+          req.setValue("xiaopeng", forHTTPHeaderField: "brand")
+          req.setValue("23127PN0CC", forHTTPHeaderField: "deviceModel")
+          req.setValue("15", forHTTPHeaderField: "osVersion")
+          req.setValue("10885", forHTTPHeaderField: "versionCode")
           }
           let delegate = DirectTLSDelegate(certPEM: cfg.clientCertPEM, keyPEM: cfg.clientKeyPEM)
           let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
