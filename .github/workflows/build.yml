@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.61"
-              CURRENT_PROJECT_VERSION: "101"
+              MARKETING_VERSION: "3.4.62"
+              CURRENT_PROJECT_VERSION: "102"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.61</string>
+            <string>3.4.62</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>101</string>
+            <string>102</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.61</string>
+            <string>3.4.62</string>
             <key>CFBundleVersion</key>
-            <string>101</string>
+            <string>102</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -6806,7 +6806,7 @@ jobs:
           DirectCredentialsView()
           } label: {
           HStack {
-          Label("手动导入授权信息", systemImage: "key.fill")
+          Label("导入鉴权包", systemImage: "key.fill")
           Spacer()
           Text(direct.credentialsReady ? "已就绪" : "未导入")
           .font(.caption).foregroundColor(.secondary)
@@ -6821,7 +6821,7 @@ jobs:
           } header: {
           Text("直连车控（可选）")
           } footer: {
-          Text("开启后车控由手机直连车辆（需网络可达车辆通道），失败自动回落服务端通道；授权自动获取，无需手动导入。")
+          Text("开启后车控由手机直连车辆，失败自动回落服务端通道；授权可自动获取，也可下载单个鉴权包文件一键导入。")
           }
           .alert("确认清除直连授权？", isPresented: $directClearConfirm) {
           Button("取消", role: .cancel) {}
@@ -7177,40 +7177,93 @@ jobs:
           }
           }
           struct DirectCredentialsView: View {
+          @Environment(\.openURL) private var openURL
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var raw = ""
           @State private var message = ""
+          @State private var resultOK = false
           @State private var showFile = false
+          @State private var pickerForPack = true
+          @State private var showManual = false
           @ObservedObject private var direct = DirectCarControl.shared
           var body: some View {
           Form {
           Section {
-          TextEditor(text: $raw)
-          .frame(minHeight: 210)
-          .font(.system(size: 11, design: .monospaced))
-          .autocorrectionDisabled()
+          Button {
+          if let u = DirectCarControl.packDownloadURL() { openURL(u) }
+          } label: {
+          HStack {
+          Label("1. 下载鉴权包", systemImage: "arrow.down.circle")
+          Spacer()
+          Text("Safari 下载").font(.caption).foregroundColor(.secondary)
+          }
+          }
+          Button {
+          pickerForPack = true
+          showFile = true
+          } label: {
+          HStack {
+          Label("2. 选择鉴权包导入", systemImage: "key.fill")
+          .foregroundColor(PhoneAccent.color(accentId))
+          Spacer()
+          if direct.credentialsReady {
+          Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
+          }
+          }
+          }
           } header: {
-          Text("授权信息")
+          Text("鉴权包（单文件一键导入）")
           } footer: {
-          Text("粘贴或选择授权配置、密钥池、连接凭据及证书私钥，系统自动识别并合并；仅保存在本机钥匙串。")
+          Text("点第 1 步在浏览器下载鉴权包 .json 文件（含全部授权配置、密钥池、连接凭据与证书私钥）；下载完成后回到本页点第 2 步选中该文件即可直接导入。凭据仅保存在本机钥匙串。")
           }
           if !message.isEmpty {
-          Section { Text(message).font(.footnote).foregroundColor(.secondary) }
+          Section {
+          HStack(alignment: .top, spacing: 8) {
+          Image(systemName: resultOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+          .foregroundColor(resultOK ? .green : .orange)
+          Text(message).font(.footnote).foregroundColor(.primary)
+          }
+          }
           }
           Section {
-          Button("导入并保存") {
-          let ok = direct.importRaw(raw)
-          message = ok ? "导入成功，已保存到本机钥匙串" : "信息不完整，请确认已包含授权配置、密钥池与连接凭据"
+          DisclosureGroup("手动粘贴（备用）", isExpanded: $showManual) {
+          TextEditor(text: $raw)
+          .frame(minHeight: 180)
+          .font(.system(size: 11, design: .monospaced))
+          .autocorrectionDisabled()
+          Button("从文件追加内容") {
+          pickerForPack = false
+          showFile = true
           }
-          Button("从文件追加") { showFile = true }
+          Button("导入上方粘贴内容") {
+          let r = direct.importRawDetailed(raw)
+          resultOK = r.ok
+          message = r.message
           }
           }
-          .navigationTitle("直连授权")
+          } footer: {
+          Text("仅在无鉴权包文件时使用：可分段追加配置与密钥池文件，系统会自动合并后保存。")
+          }
+          }
+          .navigationTitle("鉴权包导入")
           .fileImporter(isPresented: $showFile, allowedContentTypes: fileTypes) { result in
           if case .success(let url) = result {
           let scoped = url.startAccessingSecurityScopedResource()
           defer { if scoped { url.stopAccessingSecurityScopedResource() } }
           if let s = try? String(contentsOf: url, encoding: .utf8) {
+          if pickerForPack {
+          let r = direct.importRawDetailed(s)
+          resultOK = r.ok
+          message = r.message
+          if r.ok { raw = "" }
+          } else {
           raw += "\n" + s
+          message = "已追加文件内容，点「导入上方粘贴内容」保存"
+          resultOK = true
+          }
+          } else {
+          resultOK = false
+          message = "文件读取失败，请选择文本格式的鉴权包 .json 文件"
           }
           }
           }
@@ -9103,6 +9156,10 @@ jobs:
           import SwiftUI
           import CryptoKit
           import Security
+          private extension String {
+          var nonEmpty: String? { isEmpty ? nil : self }
+          var pemBody: String? { hasPrefix("-----BEGIN") ? self : nil }
+          }
           struct DirectCredentials: Codable {
           var deviceId = ""
           var teeId = ""
@@ -9239,16 +9296,24 @@ jobs:
           Task { await ensureSession(forceMint: false) }
           }
           }
-          func importRaw(_ text: String) -> Bool {
-          var c = DirectCredentials()
+          func importRaw(_ text: String) -> Bool { importRawDetailed(text).ok }
+          func importRawDetailed(_ text: String) -> (ok: Bool, message: String) {
+          var c = creds ?? DirectKeychain.load() ?? DirectCredentials()
           var cert = ""
           var key = ""
+          var objs: [[String: Any]] = []
           for block in extractBlocks(text) {
           if let arr = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String] {
-          c.keypoolHex = arr
+          if !arr.isEmpty { c.keypoolHex = arr }
           continue
           }
-          guard let obj = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String: Any] else { continue }
+          if let obj = try? JSONSerialization.jsonObject(with: Data(block.utf8)) as? [String: Any] {
+          objs.append(obj)
+          if let sub = obj["credentials"] as? [String: Any] { objs.append(sub) }
+          if let sub = obj["pack"] as? [String: Any] { objs.append(sub) }
+          }
+          }
+          for obj in objs {
           func s(_ keys: [String]) -> String {
           for k in keys {
           if let v = obj[k] as? String, !v.isEmpty { return v }
@@ -9258,7 +9323,6 @@ jobs:
           let dev = s(["device_id", "deviceId"])
           let at = s(["access_token", "accessToken"])
           let rt = s(["refresh_token", "refreshToken"])
-          if !dev.isEmpty || !at.isEmpty || !rt.isEmpty {
           if !dev.isEmpty { c.deviceId = dev }
           if !at.isEmpty { c.accessToken = at }
           if !rt.isEmpty { c.refreshToken = rt }
@@ -9274,16 +9338,18 @@ jobs:
           if !v.isEmpty { c.vin = v }
           let suffix = s(["mqtt_client_suffix"])
           if !suffix.isEmpty { c.cidSuffix = suffix }
-          let certFile = s(["client_cert"])
-          if !certFile.isEmpty { cert = certFile }
-          let keyFile = s(["client_key"])
-          if !keyFile.isEmpty { key = keyFile }
+          if let kp = obj["keypool"] as? [String], !kp.isEmpty { c.keypoolHex = kp }
+          if let cf = s(["client_cert_pem", "clientCertPEM"]).nonEmpty ?? s(["client_cert"]).pemBody {
+          cert = cf
+          }
+          if let kf = s(["client_key_pem", "clientKeyPEM"]).nonEmpty ?? s(["client_key"]).pemBody {
+          key = kf
           }
           if let acc = obj["mqttAccount"] as? [String: Any] {
-          if let cid = acc["clientId"] as? String { c.mqttClientId = cid }
-          if let usr = acc["username"] as? String { c.mqttUsername = usr }
-          if let pwd = acc["password"] as? String { c.mqttPassword = pwd }
-          if let srv = acc["serverSsl"] as? String { c.mqttServerSsl = srv }
+          if let cid = acc["clientId"] as? String, !cid.isEmpty { c.mqttClientId = cid }
+          if let usr = acc["username"] as? String, !usr.isEmpty { c.mqttUsername = usr }
+          if let pwd = acc["password"] as? String, !pwd.isEmpty { c.mqttPassword = pwd }
+          if let srv = acc["serverSsl"] as? String, !srv.isEmpty { c.mqttServerSsl = srv }
           if let exp = acc["expireTime"] as? NSNumber { c.mqttExpireTime = exp.doubleValue }
           }
           }
@@ -9310,12 +9376,35 @@ jobs:
           key = buf.joined(separator: "\n")
           }
           }
-          if cert.hasPrefix("-----BEGIN") { c.clientCertPEM = cert }
-          if key.hasPrefix("-----BEGIN") { c.clientKeyPEM = key }
-          guard c.ready else { return false }
+          if cert.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-----BEGIN") {
+          c.clientCertPEM = cert.trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+          if key.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-----BEGIN") {
+          c.clientKeyPEM = key.trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+          var miss: [String] = []
+          if c.deviceId.isEmpty { miss.append("device_id") }
+          if c.teeId.isEmpty { miss.append("tee_id") }
+          if c.appSecret.isEmpty { miss.append("app_secret") }
+          if c.gcmKeySign.isEmpty { miss.append("gcm_key_sign") }
+          if c.uid.isEmpty { miss.append("uid") }
+          if c.vin.isEmpty { miss.append("vin") }
+          if c.accessToken.isEmpty { miss.append("access_token") }
+          if c.refreshToken.isEmpty { miss.append("refresh_token") }
+          if c.keypoolHex.isEmpty { miss.append("keypool 密钥池") }
+          if c.mqttClientId.isEmpty || c.mqttPassword.isEmpty { miss.append("mqttAccount 连接凭据") }
+          guard miss.isEmpty else {
+          return (false, "缺少字段：" + miss.joined(separator: "、"))
+          }
+          guard DirectKeychain.save(c) else {
+          return (false, "钥匙串写入失败，请重试")
+          }
           creds = c
           credentialsReady = true
-          return DirectKeychain.save(c)
+          if !c.tokenReady {
+          return (true, "已导入，但令牌非 eyJ 原始格式，可能无法自动续期")
+          }
+          return (true, "导入成功，已保存到本机钥匙串")
           }
           private func extractBlocks(_ text: String) -> [String] {
           var out: [String] = []
@@ -9366,13 +9455,17 @@ jobs:
           UserDefaults.standard.set(false, forKey: "m03_direct_enabled")
           statusText = "已清除授权信息"
           }
-          @discardableResult
-          func fetchCredentialsFromServer() async -> Bool {
-          statusText = "正在自动获取直连授权…"
+          static func packDownloadURL() -> URL? {
           let root = PhoneLink.shared.savedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
           let tk = UserDefaults.standard.string(forKey: "control_token") ?? ""
           let token = tk.isEmpty ? "m03watch" : tk
-          guard let url = URL(string: root + "/direct/credentials?token=" + token) else {
+          let safeToken = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+          return URL(string: root + "/direct/package?token=" + safeToken)
+          }
+          @discardableResult
+          func fetchCredentialsFromServer() async -> Bool {
+          statusText = "正在自动获取直连授权…"
+          guard let url = Self.packDownloadURL() else {
           statusText = "授权地址无效"
           return false
           }
@@ -9381,16 +9474,17 @@ jobs:
           do {
           let (data, resp) = try await URLSession.shared.data(for: req)
           guard (resp as? HTTPURLResponse)?.statusCode == 200,
-          let obj = XPSigner.parseJSON(data), obj["ok"] as? Bool == true,
-          let cred = obj["credentials"] as? [String: Any] else {
+          let obj = XPSigner.parseJSON(data) else {
           let msg = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["msg"] as? String
-          statusText = msg ?? "授权拉取失败(\((resp as? HTTPURLResponse)?.statusCode ?? -1))"
+          statusText = (msg ?? "拉取失败") + "(服务端需升级到 K19)"
           return false
           }
+          let cred = (obj["credentials"] as? [String: Any]) ?? obj
           let payload = (try? JSONSerialization.data(withJSONObject: cred, options: [.sortedKeys]))
           .flatMap { String(data: $0, encoding: .utf8) } ?? ""
-          guard importRaw(payload) else {
-          statusText = "服务端授权字段不完整"
+          let (ok, msg) = importRawDetailed(payload)
+          guard ok else {
+          statusText = "授权拉取：" + msg
           return false
           }
           statusText = "已自动获取直连授权"
@@ -11658,13 +11752,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.61.ipa Payload
-          ls -lh M03Watch-v3.4.61.ipa
+          zip -q -r M03Watch-v3.4.62.ipa Payload
+          ls -lh M03Watch-v3.4.62.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.61-IPA
-          path: M03Watch-v3.4.61.ipa
+          name: M03Watch-v3.4.62-IPA
+          path: M03Watch-v3.4.62.ipa
           retention-days: 30
 
