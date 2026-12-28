@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.54"
-              CURRENT_PROJECT_VERSION: "94"
+              MARKETING_VERSION: "3.4.55"
+              CURRENT_PROJECT_VERSION: "95"
           targets:
             M03Watch:
               type: application
@@ -187,11 +187,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.54</string>
+            <string>3.4.55</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>94</string>
+            <string>95</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -218,9 +218,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.54</string>
+            <string>3.4.55</string>
             <key>CFBundleVersion</key>
-            <string>94</string>
+            <string>95</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4514,8 +4514,7 @@ jobs:
           @AppStorage(HeroTheme.storageKey) private var heroTheme = HeroTheme.studio.rawValue
           @State private var viewResetTick = 0
           private let views: [(id: String, label: String)] = [
-          ("front34", "前 45°"), ("side", "侧面"), ("rear34", "后 45°"),
-          ("driver", "主驾"), ("wide", "环视"), ("chassis", "底盘"),
+          ("front34", "前侧"), ("side", "侧面"), ("rear34", "后侧"),
           ]
           var body: some View {
           ZStack {
@@ -4565,120 +4564,63 @@ jobs:
           }
           }
           VStack {
-          HStack(alignment: .top) {
+          HStack {
           Button {
           dismiss()
           } label: {
-          Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-          .foregroundColor(.white.opacity(0.92)).frame(width: 44, height: 44)
-          .background(Color.white.opacity(0.12), in: Circle())
-          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
+          Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
+          .foregroundColor(.white.opacity(0.92)).frame(width: 40, height: 40)
+          .background(Color.white.opacity(0.14), in: Circle())
+          .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
           }
           Spacer()
-          VStack(spacing: 3) {
-          Text("3D 展厅 · 仅演示").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
-          HStack(spacing: 8) {
-          Text(model.status?.rangeKm.map { "\($0) km" } ?? "— km")
-          .font(.system(size: 12, weight: .semibold, design: .rounded))
-          .foregroundColor(.white.opacity(0.72))
-          HStack(spacing: 3) {
-          Image(
-          systemName: (model.status?.doorLocked ?? true) ? "lock.fill" : "lock.open.fill"
-          )
-          .font(.system(size: 10))
-          Text(model.status?.doorLocked.map { $0 ? "已上锁" : "未上锁" } ?? "锁态未知")
-          .font(.system(size: 11))
-          }
-          .foregroundColor(
-          (model.status?.doorLocked ?? true)
-          ? Color(red: 0.36, green: 0.94, blue: 0.62)
-          : Color(red: 1.0, green: 0.62, blue: 0.32))
-          }
-          }
+          Text("3D 展厅").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
           Spacer()
-          Button {
-          carLock.toggle()
-          } label: {
-          Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
-          .font(.system(size: 13, weight: .semibold))
-          .foregroundColor(
-          carLock.locked ? Color(red: 0.36, green: 0.94, blue: 0.62) : .white.opacity(0.92)
-          )
-          .frame(width: 44, height: 44)
-          .background(Color.white.opacity(carLock.locked ? 0.18 : 0.12), in: Circle())
-          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
-          }
-          .accessibilityLabel(carLock.locked ? "解锁模型视角" : "锁定模型视角")
           Button {
           resetAll()
           } label: {
-          Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-          .foregroundColor(.white.opacity(0.92)).frame(width: 44, height: 44)
-          .background(Color.white.opacity(0.12), in: Circle())
-          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
+          Image(systemName: "arrow.counterclockwise").font(.system(size: 14, weight: .semibold))
+          .foregroundColor(.white.opacity(0.92)).frame(width: 40, height: 40)
+          .background(Color.white.opacity(0.14), in: Circle())
+          .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
           }
           }
-          .padding(.horizontal, 16).padding(.top, 8)
+          .padding(.horizontal, 18).padding(.top, 10)
           Spacer()
-          VStack(spacing: 14) {
-          ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+          partButton("doorFL", "左前门")
+          partButton("hood", "前机盖")
+          partButton("trunk", "后备箱")
+          lightButton("head", "大灯")
+          }.padding(.horizontal, 18)
+          Text("拖动旋转 · 双指缩放 · 仅展示")
+          .font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.58))
+          .padding(.top, 14)
           HStack(spacing: 8) {
           ForEach(views, id: \.id) { v in
+          viewButton(v)
+          }
           Button {
-          view = v.id
+          carLock.toggle()
           } label: {
-          Text(v.label).font(.system(size: 12, weight: .semibold))
-          .foregroundColor(view == v.id ? .white : .white.opacity(0.72))
-          .padding(.horizontal, 14).padding(.vertical, 7)
+          Text(carLock.locked ? "已锁定视角" : "锁定视角")
+          .font(.system(size: 12, weight: .medium))
+          .foregroundColor(carLock.locked ? PhoneTheme.green : .white.opacity(0.88))
+          .frame(maxWidth: .infinity).frame(height: 36)
           .background(
-          view == v.id ? Color.white.opacity(0.24) : Color.white.opacity(0.08),
-          in: Capsule()
-          )
+          Color.white.opacity(carLock.locked ? 0.20 : 0.12),
+          in: RoundedRectangle(cornerRadius: 18))
           .overlay(
-          Capsule().stroke(
-          Color.white.opacity(view == v.id ? 0.36 : 0.14), lineWidth: 0.7))
+          RoundedRectangle(cornerRadius: 18).stroke(
+          carLock.locked
+          ? PhoneTheme.green.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
           }
           .buttonStyle(.plain)
           }
-          }
-          .padding(.horizontal, 2)
-          }
-          HStack(spacing: 8) {
-          partButton("doorFL", "左前门", "car.side.front.left")
-          partButton("doorFR", "右前门", "car.side.front.right")
-          partButton("trunk", "后备箱", "car.side.rear")
-          partButton("hood", "前机盖", "car.side.front")
-          }
-          HStack(spacing: 8) {
-          toggleButton("head", "大灯", "lightbulb")
-          toggleButton("tail", "尾灯", "lightbulb.fill")
-          Button {
-          let open = !(parts["doorFL"] == true && parts["trunk"] == true)
-          for k in parts.keys { parts[k] = open }
-          } label: {
-          HStack(spacing: 6) {
-          Image(systemName: "car.fill").font(.system(size: 14))
-          Text("全开/全关").font(.system(size: 12, weight: .semibold))
-          }
-          .foregroundColor(.white.opacity(0.88))
-          .frame(maxWidth: .infinity).frame(height: 40)
-          .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(
-          RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.16), lineWidth: 0.7)
-          )
-          }
-          .buttonStyle(.plain)
-          }
+          .padding(.horizontal, 18).padding(.bottom, 26)
           }
           .disabled(!ready)
-          .opacity(ready ? 1 : 0.52)
-          .padding(14)
-          .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
-          .overlay(
-          RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.18), lineWidth: 0.7)
-          )
-          .padding(.horizontal, 12).padding(.bottom, 10)
-          }
+          .opacity(ready ? 1 : 0.62)
           }
           .navigationBarHidden(true)
           }
@@ -4688,54 +4630,27 @@ jobs:
           view = nil
           viewResetTick += 1
           }
-          private func partButton(_ key: String, _ label: String, _ icon: String) -> some View {
-          let on = parts[key] == true
-          let tint = PhoneTheme.green
-          return Button {
-          parts[key] = !on
-          } label: {
-          VStack(spacing: 5) {
-          Image(systemName: icon).font(.system(size: 18, weight: .regular))
-          Text(label).font(.system(size: 11, weight: .medium))
-          Circle().frame(width: 4, height: 4)
-          .foregroundColor(on ? tint : .white.opacity(0.25))
-          }
-          .foregroundColor(on ? tint : .white.opacity(0.85))
-          .frame(maxWidth: .infinity).frame(height: 58)
+          private func pill(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
+          Button(action: action) {
+          Text(label).font(.system(size: 12, weight: .medium))
+          .foregroundColor(active ? PhoneTheme.green : .white.opacity(0.88))
+          .frame(maxWidth: .infinity).frame(height: 36)
           .background(
-          on ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
-          in: RoundedRectangle(cornerRadius: 12)
-          )
+          Color.white.opacity(active ? 0.20 : 0.12),
+          in: RoundedRectangle(cornerRadius: 18))
           .overlay(
-          RoundedRectangle(cornerRadius: 12).stroke(
-          on ? tint.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
+          RoundedRectangle(cornerRadius: 18).stroke(
+          active ? PhoneTheme.green.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
+          }.buttonStyle(.plain)
           }
-          .buttonStyle(.plain)
+          private func partButton(_ key: String, _ label: String) -> some View {
+          pill(label, active: parts[key] == true) { parts[key] = !(parts[key] == true) }
           }
-          private func toggleButton(_ key: String, _ label: String, _ icon: String) -> some View {
-          let on = lights[key] == true
-          let tint = PhoneTheme.green
-          return Button {
-          lights[key] = !on
-          } label: {
-          HStack(spacing: 6) {
-          Image(systemName: icon).font(.system(size: 14, weight: .regular))
-          Text(label).font(.system(size: 12, weight: .semibold))
-          Spacer(minLength: 0)
-          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : .white.opacity(0.25))
+          private func lightButton(_ key: String, _ label: String) -> some View {
+          pill(label, active: lights[key] == true) { lights[key] = !(lights[key] == true) }
           }
-          .padding(.horizontal, 12)
-          .foregroundColor(on ? tint : .white.opacity(0.85))
-          .frame(maxWidth: .infinity).frame(height: 40)
-          .background(
-          on ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
-          in: RoundedRectangle(cornerRadius: 12)
-          )
-          .overlay(
-          RoundedRectangle(cornerRadius: 12).stroke(
-          on ? tint.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
-          }
-          .buttonStyle(.plain)
+          private func viewButton(_ v: (id: String, label: String)) -> some View {
+          pill(v.label, active: view == v.id) { view = view == v.id ? nil : v.id }
           }
           }
           IOS_PHONECAR3DVIEW_EOF
@@ -6099,6 +6014,9 @@ jobs:
           @State private var sentryEnd = 8
           @State private var sentryAutoOff = true
           @State private var scheduleStatus = ""
+          @State private var sentryAutoSave = false
+          @AppStorage("m03_reminder_day") private var reminderDay = 3
+          @AppStorage("m03_reminder_minutes") private var reminderMinutes = 540
           @AppStorage(SkinStore.idKey) private var selectedPaint = "white"
           @AppStorage(PhoneStatsPeriod.key) private var statsPeriod = PhoneStatsPeriod.d7.rawValue
           @ObservedObject private var carLock = Car3DLockState.shared
@@ -6125,13 +6043,6 @@ jobs:
           } label: {
           LabeledContent("充电上限与预约", value: chargeSummary)
           }
-          #if DRIVE_PREVIEW
-          NavigationLink {
-          PhoneRemindersView()
-          } label: {
-          LabeledContent(
-          "智能提醒", value: reminders.active.isEmpty ? "暂无待办" : "\(reminders.active.count) 条")
-          }
           NavigationLink {
           PhoneSafetyAlertsView()
           } label: {
@@ -6139,7 +6050,6 @@ jobs:
           "安全预警",
           value: sentryEvents.events.isEmpty ? "暂无预警" : "\(sentryEvents.events.count) 条")
           }
-          #endif
           NavigationLink {
           ActionLogView()
           } label: {
@@ -6159,6 +6069,9 @@ jobs:
           }
           Toggle("锁定车模视角", isOn: $carLock.locked)
           }
+          #if !DRIVE_PREVIEW
+          notificationSection
+          #endif
           statsPeriodSection
           #if DRIVE_PREVIEW
           Section("离线演示") {
@@ -6191,6 +6104,7 @@ jobs:
           Task { await testConnection() }
           Task { await checkControlStatus() }
           reminders.syncNotificationStatus()
+          sentryAutoSave = true
           }
           .onDisappear { cacheSentryLocally() }
           .onChange(of: urlText) { _, newValue in
@@ -6290,7 +6204,50 @@ jobs:
           Text("清除后将回到服务端车控通道；下次开启直连时会重新自动获取授权。")
           }
           }
+          private var reminderTime: Binding<Date> {
+          Binding(
+          get: {
+          Calendar.current.date(
+          from: DateComponents(
+          year: 2024, month: 1, day: 15, hour: reminderMinutes / 60, minute: reminderMinutes % 60)
+          ) ?? Date()
+          },
+          set: { d in
+          let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+          reminderMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+          })
+          }
+          private var reminderEstimate: Int {
+          let range = Double(carModel.status?.rangeKm ?? 380)
+          let daily = 40.0
+          return max(
+          0,
+          Int((range - daily * (Double(reminderDay) + Double(reminderMinutes - 581) / 1440)).rounded()))
+          }
           private var remindersSection: some View {
+          Section {
+          HStack {
+          Text("提醒日期")
+          Spacer()
+          Text("第 \(reminderDay) 天").foregroundColor(.secondary)
+          Stepper("", value: $reminderDay, in: 1...14).labelsHidden().frame(width: 88)
+          }
+          DatePicker("提醒时刻", selection: reminderTime, displayedComponents: .hourAndMinute)
+          HStack {
+          Text("预计剩余 \(reminderEstimate) km")
+          Spacer()
+          Text(reminderEstimate <= 100 ? "建议充电" : "无需着急")
+          }
+          .font(.subheadline.weight(.medium))
+          .foregroundStyle(Color(red: 0.13, green: 0.46, blue: 0.38))
+          .monospacedDigit()
+          } header: {
+          Label("智能续航提醒", systemImage: "bell")
+          } footer: {
+          Text("按日均消耗 40 km 估算，剩余不超过 100 km 时建议充电。")
+          }
+          }
+          private var notificationSection: some View {
           Section {
           NavigationLink {
           PhoneRemindersView()
@@ -6299,16 +6256,6 @@ jobs:
           Label("智能提醒", systemImage: "bell.badge.fill")
           Spacer()
           Text(reminders.active.isEmpty ? "车况良好" : "\(reminders.active.count) 条待处理")
-          .font(.caption).foregroundColor(.secondary)
-          }
-          }
-          NavigationLink {
-          PhoneSafetyAlertsView()
-          } label: {
-          HStack {
-          Label("安全预警记录", systemImage: "shield.fill")
-          Spacer()
-          Text(sentryEvents.events.isEmpty ? "无预警" : "\(sentryEvents.events.count) 条")
           .font(.caption).foregroundColor(.secondary)
           }
           }
@@ -6324,9 +6271,7 @@ jobs:
           Text(reminders.notificationHint).font(.footnote).foregroundColor(.orange)
           }
           } header: {
-          Text("智能提醒")
-          } footer: {
-          Text("根据电量、门窗、胎压、充电状态给出建议；同一问题只提醒一次，恢复后再次出现才会重新提醒。")
+          Text("提醒与通知")
           }
           }
           private var statsPeriodSection: some View {
@@ -6344,50 +6289,74 @@ jobs:
           }
           private var sentrySection: some View {
           Section {
-          Toggle("启用哨兵自动管理", isOn: $sentryEnabled)
+          Toggle(isOn: $sentryEnabled) {
+          Label("哨兵计划", systemImage: "shield")
+          }
+          if sentryEnabled {
           Picker("方式", selection: $sentryMode) {
           Text("每隔几小时").tag("interval")
           Text("固定时段").tag("window")
           }
+          .pickerStyle(.segmented)
           if sentryMode == "interval" {
-          Stepper(value: $sentryIntervalHours, in: 1...72) {
           HStack {
-          Text("每隔")
+          Text("检查间隔")
           Spacer()
           Text("\(sentryIntervalHours) 小时").foregroundColor(.secondary)
+          Stepper("", value: $sentryIntervalHours, in: 1...72).labelsHidden().frame(width: 88)
           }
-          }
-          Picker("持续", selection: $sentryAlwaysOn) {
-          Text("一直持续（不自动关闭）").tag(true)
+          HStack {
+          Text("持续时间")
+          Spacer()
+          Picker("", selection: $sentryAlwaysOn) {
+          Text("一直持续").tag(true)
           Text("指定分钟").tag(false)
           }
+          .pickerStyle(.segmented).labelsHidden().frame(width: 176)
+          }
           if !sentryAlwaysOn {
-          Stepper(value: $sentryDurationMin, in: 5...240, step: 5) {
           HStack {
-          Text("持续")
+          Text("持续分钟")
           Spacer()
           Text("\(sentryDurationMin) 分钟").foregroundColor(.secondary)
-          }
+          Stepper("", value: $sentryDurationMin, in: 5...240, step: 5).labelsHidden()
+          .frame(width: 88)
           }
           }
           } else {
-          Stepper(value: $sentryStart, in: 0...23) {
-          Text("开启时间 \(sentryStart):00")
+          HStack {
+          Text("开启时间")
+          Spacer()
+          Text(String(format: "%02d:00", sentryStart)).foregroundColor(.secondary)
+          Stepper("", value: $sentryStart, in: 0...23).labelsHidden().frame(width: 88)
           }
-          Stepper(value: $sentryEnd, in: 0...23) {
-          Text("结束时间 \(sentryEnd):00")
+          HStack {
+          Text(sentryEnd < sentryStart ? "次日结束" : "结束时间")
+          Spacer()
+          Text(String(format: "%02d:00", sentryEnd)).foregroundColor(.secondary)
+          Stepper("", value: $sentryEnd, in: 0...23).labelsHidden().frame(width: 88)
           }
           Toggle("时段外自动关闭", isOn: $sentryAutoOff)
           }
-          Button("保存哨兵设置") { Task { await saveSentrySchedule() } }
-          if !scheduleStatus.isEmpty {
-          Text(scheduleStatus).font(.footnote).foregroundColor(.secondary)
           }
-          } header: {
-          Text("哨兵设置")
           } footer: {
-          Text("由更新服务执行，不依赖手机。默认一直持续不关闭，每隔设定小时确认/重新开启哨兵；也可改为每次只持续指定分钟。")
+          Text(
+          "当前哨兵\(carModel.status?.sentryOn == true ? "守护中" : "已关闭")。计划保存在服务端，默认一直持续不自动关闭。"
+          + (scheduleStatus.isEmpty ? "" : " \(scheduleStatus)"))
           }
+          .onChange(of: sentryEnabled) { _ in scheduleDidChange() }
+          .onChange(of: sentryMode) { _ in scheduleDidChange() }
+          .onChange(of: sentryIntervalHours) { _ in scheduleDidChange() }
+          .onChange(of: sentryAlwaysOn) { _ in scheduleDidChange() }
+          .onChange(of: sentryDurationMin) { _ in scheduleDidChange() }
+          .onChange(of: sentryStart) { _ in scheduleDidChange() }
+          .onChange(of: sentryEnd) { _ in scheduleDidChange() }
+          .onChange(of: sentryAutoOff) { _ in scheduleDidChange() }
+          }
+          private func scheduleDidChange() {
+          guard sentryAutoSave else { return }
+          cacheSentryLocally()
+          Task { await saveSentrySchedule() }
           }
           private var modelSection: some View {
           Section {
@@ -10102,6 +10071,7 @@ jobs:
           .background(
           .white, in: UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30))
           }.frame(maxWidth: .infinity)
+          .padding(.bottom, 96)
           }
           .ignoresSafeArea(edges: .top)
           .scrollIndicators(.hidden)
@@ -10979,13 +10949,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.54.ipa Payload
-          ls -lh M03Watch-v3.4.54.ipa
+          zip -q -r M03Watch-v3.4.55.ipa Payload
+          ls -lh M03Watch-v3.4.55.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.54-IPA
-          path: M03Watch-v3.4.54.ipa
+          name: M03Watch-v3.4.55-IPA
+          path: M03Watch-v3.4.55.ipa
           retention-days: 30
 
