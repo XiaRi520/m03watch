@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.58"
-              CURRENT_PROJECT_VERSION: "98"
+              MARKETING_VERSION: "3.4.59"
+              CURRENT_PROJECT_VERSION: "99"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.58</string>
+            <string>3.4.59</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>98</string>
+            <string>99</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.58</string>
+            <string>3.4.59</string>
             <key>CFBundleVersion</key>
-            <string>98</string>
+            <string>99</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -10776,23 +10776,21 @@ jobs:
           ZStack {
           Color.clear.frame(height: w * 0.401)
           .overlay {
-          Drive3DView(
+          Car3DView(
           carColor: CarSkins.paintColor(for: skin.skinId),
+          livery: false,
+          liveryText: "",
           ready: $home3DReady,
+          parts: nil,
+          lights: nil,
+          view: nil,
+          night: true,
           locked: carLock.locked,
-          heroGeometry: (
-          width: w * 1.18,
-          height: w * 0.50,
-          iframeWidth: w * 1.18 * 0.78,
-          iframeHeight: w * 0.711 * 0.78,
-          iframeTop: w * 0.2315 - (w * 0.711 * 0.78) / 2
+          resetTick: 0
           )
-          )
-          .frame(width: w * 1.18, height: w * 0.50)
-          .offset(x: w * 0.042, y: -4)
-          .opacity(home3DReady ? 1 : 0.01)
+          .frame(width: w, height: w * 0.5385)
+          .offset(x: -w * 0.10, y: -9)
           }
-          .allowsHitTesting(carLock.locked ? false : true)
           if !home3DReady {
           Image(uiImage: PhoneCarAssets.image(for: skin.skinId) ?? UIImage())
           .resizable().scaledToFit().frame(width: w * 1.18)
@@ -11575,13 +11573,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.58.ipa Payload
-          ls -lh M03Watch-v3.4.58.ipa
+          zip -q -r M03Watch-v3.4.59.ipa Payload
+          ls -lh M03Watch-v3.4.59.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.58-IPA
-          path: M03Watch-v3.4.58.ipa
+          name: M03Watch-v3.4.59-IPA
+          path: M03Watch-v3.4.59.ipa
           retention-days: 30
 
