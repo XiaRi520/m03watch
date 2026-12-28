@@ -4210,7 +4210,6 @@ jobs:
           get: { direct.enabled },
           set: { on in
           if on && !direct.credentialsReady {
-          direct.statusText = "正在自动获取直连授权…"
           Task { await direct.fetchCredentialsFromServer() }
           }
           direct.setEnabled(on)
@@ -5914,6 +5913,7 @@ jobs:
           }
           @discardableResult
           func fetchCredentialsFromServer() async -> Bool {
+          statusText = "正在自动获取直连授权…"
           let root = PhoneLink.shared.savedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
           let tk = UserDefaults.standard.string(forKey: "control_token") ?? ""
           let token = tk.isEmpty ? "m03watch" : tk
