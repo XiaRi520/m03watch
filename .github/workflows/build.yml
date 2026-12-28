@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.48"
-              CURRENT_PROJECT_VERSION: "88"
+              MARKETING_VERSION: "3.4.49"
+              CURRENT_PROJECT_VERSION: "89"
           targets:
             M03Watch:
               type: application
@@ -747,11 +747,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.48</string>
+            <string>3.4.49</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>88</string>
+            <string>89</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -777,9 +777,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.48</string>
+            <string>3.4.49</string>
             <key>CFBundleVersion</key>
-            <string>88</string>
+            <string>89</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1181,15 +1181,18 @@ jobs:
           "hood": false, "trunk": false,
           ]
           @State private var lights: [String: Bool] = ["head": true, "tail": true]
-          @State private var view: String = "front34"
+          @State private var view: String? = nil
           @Environment(\.dismiss) private var dismiss
+          @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
+          @State private var viewResetTick = 0
           private let views: [(id: String, label: String)] = [
           ("front34", "前 45°"), ("side", "侧面"), ("rear34", "后 45°"),
           ("driver", "主驾"), ("wide", "环视"), ("chassis", "底盘"),
           ]
           var body: some View {
           ZStack {
-          Color(red: 0.97, green: 0.98, blue: 0.99).ignoresSafeArea()
+          PhoneNightSky(theme: HeroTheme(rawValue: heroTheme) ?? .starry)
+          .ignoresSafeArea()
           Car3DView(
           carColor: CarSkins.paintColor(for: skin.skinId),
           livery: CarModels.isLivery(skin.skinId),
@@ -1198,7 +1201,9 @@ jobs:
           parts: parts,
           lights: lights,
           view: view,
-          locked: carLock.locked
+          night: true,
+          locked: carLock.locked,
+          resetTick: viewResetTick
           )
           .ignoresSafeArea()
           if !ready {
@@ -1206,45 +1211,50 @@ jobs:
           if let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit().frame(height: 160)
           }
-          ProgressView().tint(PhoneTheme.ink.opacity(0.5))
-          Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(.secondary)
+          ProgressView().tint(Color.white.opacity(0.6))
+          Text("正在加载官方 3D 车模…").font(.caption).foregroundColor(Color.white.opacity(0.75))
           }
           }
           VStack {
           HStack(alignment: .top) {
           Button { dismiss() } label: {
           Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-          .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
-          .background(Color.white.opacity(0.8), in: Circle())
+          .foregroundColor(.white.opacity(0.92)).frame(width: 34, height: 34)
+          .background(Color.white.opacity(0.12), in: Circle())
+          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
           }
           Spacer()
           VStack(spacing: 3) {
-          Text("MONA M03").font(.system(size: 13, weight: .semibold)).foregroundColor(PhoneTheme.ink)
+          Text("MONA M03").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
           HStack(spacing: 8) {
           Text(model.status?.rangeKm.map { "\($0) km" } ?? "— km")
           .font(.system(size: 12, weight: .semibold, design: .rounded))
-          .foregroundColor(.secondary)
+          .foregroundColor(.white.opacity(0.72))
           HStack(spacing: 3) {
           Image(systemName: (model.status?.doorLocked ?? true) ? "lock.fill" : "lock.open.fill")
           .font(.system(size: 10))
           Text((model.status?.doorLocked ?? true) ? "已上锁" : "未上锁")
           .font(.system(size: 11))
           }
-          .foregroundColor((model.status?.doorLocked ?? true) ? PhoneTheme.green : .orange)
+          .foregroundColor((model.status?.doorLocked ?? true)
+          ? Color(red: 0.36, green: 0.94, blue: 0.62)
+          : Color(red: 1.0, green: 0.62, blue: 0.32))
           }
           }
           Spacer()
           Button { carLock.toggle() } label: {
           Image(systemName: carLock.locked ? "lock.fill" : "lock.open")
           .font(.system(size: 13, weight: .semibold))
-          .foregroundColor(carLock.locked ? PhoneTheme.green : PhoneTheme.ink.opacity(0.75))
+          .foregroundColor(carLock.locked ? Color(red: 0.36, green: 0.94, blue: 0.62) : .white.opacity(0.92))
           .frame(width: 34, height: 34)
-          .background(Color.white.opacity(0.8), in: Circle())
+          .background(Color.white.opacity(carLock.locked ? 0.18 : 0.12), in: Circle())
+          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
           }
           Button { resetAll() } label: {
           Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold))
-          .foregroundColor(PhoneTheme.ink.opacity(0.75)).frame(width: 34, height: 34)
-          .background(Color.white.opacity(0.8), in: Circle())
+          .foregroundColor(.white.opacity(0.92)).frame(width: 34, height: 34)
+          .background(Color.white.opacity(0.12), in: Circle())
+          .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.7))
           }
           }
           .padding(.horizontal, 16).padding(.top, 8)
@@ -1255,10 +1265,11 @@ jobs:
           ForEach(views, id: \.id) { v in
           Button { view = v.id } label: {
           Text(v.label).font(.system(size: 12, weight: .semibold))
-          .foregroundColor(view == v.id ? .white : PhoneTheme.ink.opacity(0.7))
+          .foregroundColor(view == v.id ? .white : .white.opacity(0.72))
           .padding(.horizontal, 14).padding(.vertical, 7)
-          .background(view == v.id ? PhoneTheme.ink.opacity(0.85) : Color.white.opacity(0.9),
+          .background(view == v.id ? Color.white.opacity(0.24) : Color.white.opacity(0.08),
           in: Capsule())
+          .overlay(Capsule().stroke(Color.white.opacity(view == v.id ? 0.36 : 0.14), lineWidth: 0.7))
           }
           .buttonStyle(.plain)
           }
@@ -1282,17 +1293,17 @@ jobs:
           Image(systemName: "car.fill").font(.system(size: 14))
           Text("全开/全关").font(.system(size: 12, weight: .semibold))
           }
-          .foregroundColor(PhoneTheme.ink.opacity(0.8))
+          .foregroundColor(.white.opacity(0.88))
           .frame(maxWidth: .infinity).frame(height: 40)
-          .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(PhoneTheme.border, lineWidth: 1))
+          .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.16), lineWidth: 0.7))
           }
           .buttonStyle(.plain)
           }
           }
           .padding(14)
-          .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
-          .overlay(RoundedRectangle(cornerRadius: 20).stroke(PhoneTheme.border, lineWidth: 1))
+          .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+          .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.18), lineWidth: 0.7))
           .padding(.horizontal, 12).padding(.bottom, 10)
           }
           }
@@ -1301,7 +1312,8 @@ jobs:
           private func resetAll() {
           for k in parts.keys { parts[k] = false }
           for k in lights.keys { lights[k] = false }
-          view = "front34"
+          view = nil
+          viewResetTick += 1
           }
           private func partButton(_ key: String, _ label: String, _ icon: String) -> some View {
           let on = parts[key] == true
@@ -1311,12 +1323,12 @@ jobs:
           Image(systemName: icon).font(.system(size: 18, weight: .regular))
           Text(label).font(.system(size: 11, weight: .medium))
           Circle().frame(width: 4, height: 4)
-          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
+          .foregroundColor(on ? tint : .white.opacity(0.25))
           }
-          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+          .foregroundColor(on ? tint : .white.opacity(0.85))
           .frame(maxWidth: .infinity).frame(height: 58)
-          .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
+          .background(on ? Color.white.opacity(0.18) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
           }
           .buttonStyle(.plain)
           }
@@ -1328,13 +1340,13 @@ jobs:
           Image(systemName: icon).font(.system(size: 14, weight: .regular))
           Text(label).font(.system(size: 12, weight: .semibold))
           Spacer(minLength: 0)
-          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.2))
+          Circle().frame(width: 5, height: 5).foregroundColor(on ? tint : .white.opacity(0.25))
           }
           .padding(.horizontal, 12)
-          .foregroundColor(on ? tint : PhoneTheme.ink.opacity(0.75))
+          .foregroundColor(on ? tint : .white.opacity(0.85))
           .frame(maxWidth: .infinity).frame(height: 40)
-          .background(on ? tint.opacity(0.12) : Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.5) : PhoneTheme.border, lineWidth: 1))
+          .background(on ? Color.white.opacity(0.18) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
           }
           .buttonStyle(.plain)
           }
@@ -2434,6 +2446,7 @@ jobs:
           @ObservedObject private var control = PhoneControl.shared
           @State private var appeared = false
           @State private var home3DReady = false
+          @State private var homeViewResetTick = 0
           @AppStorage("m03_hero_theme") private var heroTheme = HeroTheme.starry.rawValue
           @ObservedObject private var carLock = Car3DLockState.shared
           @State private var chargePhase: CGFloat = 0
@@ -2497,9 +2510,26 @@ jobs:
           lights: nil,
           view: nil,
           night: true,
-          locked: carLock.locked
+          locked: carLock.locked,
+          resetTick: homeViewResetTick
           )
           .offset(y: -8)
+          VStack {
+          HStack(spacing: 6) {
+          heroStageButton("复位视角", icon: "arrow.counterclockwise", active: false) {
+          homeViewResetTick += 1
+          }
+          heroStageButton(carLock.locked ? "已上锁" : "上锁", icon: carLock.locked ? "lock.fill" : "lock.open", active: carLock.locked) {
+          carLock.toggle()
+          }
+          }
+          .padding(.horizontal, 14)
+          .padding(.top, 2)
+          .allowsHitTesting(true)
+          Spacer(minLength: 0)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+          .allowsHitTesting(false)
           if !home3DReady, let ui = PhoneCarAssets.image(for: skin.skinId) {
           Image(uiImage: ui).resizable().scaledToFit()
           .frame(width: 282, height: 120)
@@ -3004,6 +3034,21 @@ jobs:
           }
           private func phoneSeasonAdvice() -> String {
           "小鹏官方标准：舒适 2.5 bar，经济/满载 2.8 bar，无需区分冬夏"
+          }
+          private func heroStageButton(_ title: String, icon: String, active: Bool,
+          action: @escaping () -> Void) -> some View {
+          Button(action: action) {
+          HStack(spacing: 4) {
+          Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+          Text(title).font(.system(size: 11, weight: .semibold))
+          }
+          .foregroundColor(active ? Color(red: 0.36, green: 0.94, blue: 0.62)
+          : Color.white.opacity(0.92))
+          .padding(.horizontal, 9).padding(.vertical, 5)
+          .background(Color.white.opacity(active ? 0.18 : 0.12), in: Capsule())
+          .overlay(Capsule().stroke(Color.white.opacity(active ? 0.42 : 0.20), lineWidth: 0.7))
+          }
+          .buttonStyle(.plain)
           }
           private func homeTirePill(text: String, warn: Bool) -> some View {
           Text(text)
@@ -4450,7 +4495,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.48").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.49").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -5104,6 +5149,7 @@ jobs:
           var view: String? = nil
           var night: Bool = false
           var locked: Bool = false
+          var resetTick: Int = 0
           func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
           func makeUIView(context: Context) -> WKWebView {
           let config = WKWebViewConfiguration()
@@ -5133,6 +5179,7 @@ jobs:
           c.view = view
           c.night = night
           c.locked = locked
+          c.resetTick = resetTick
           web.isUserInteractionEnabled = !locked
           c.apply(to: web)
           }
@@ -5145,7 +5192,9 @@ jobs:
           var view: String?
           var night: Bool = false
           var locked: Bool = false
+          var resetTick: Int = 0
           var ready: Binding<Bool>
+          private var lastResetTick: Int = 0
           private var lastLocked: Bool?
           private var lastParts: [String: Bool]?
           private var lastLights: [String: Bool]?
@@ -5195,6 +5244,10 @@ jobs:
           lastView = view
           }
           if night { cmds.append("window.M03.night(true);") }
+          if resetTick != lastResetTick {
+          cmds.append("window.M03.resetView();")
+          lastResetTick = resetTick
+          }
           if force || lastLocked == nil || lastLocked! != locked {
           cmds.append("window.M03.lock(\(locked ? "true" : "false"));")
           lastLocked = locked
@@ -8081,7 +8134,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.48").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.49").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -9154,12 +9207,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.48.ipa Payload
-          ls -lh M03Watch-v3.4.48.ipa
+          zip -q -r M03Watch-v3.4.49.ipa Payload
+          ls -lh M03Watch-v3.4.49.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.48-IPA
-          path: M03Watch-v3.4.48.ipa
+          name: M03Watch-v3.4.49-IPA
+          path: M03Watch-v3.4.49.ipa
           retention-days: 30
