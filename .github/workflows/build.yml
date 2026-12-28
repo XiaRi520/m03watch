@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.57"
-              CURRENT_PROJECT_VERSION: "97"
+              MARKETING_VERSION: "3.4.58"
+              CURRENT_PROJECT_VERSION: "98"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.57</string>
+            <string>3.4.58</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>97</string>
+            <string>98</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.57</string>
+            <string>3.4.58</string>
             <key>CFBundleVersion</key>
-            <string>97</string>
+            <string>98</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4474,7 +4474,8 @@ jobs:
           var view: String? = nil
           var locked: Bool = false
           var resetTick: Int = 0
-          var heroGeometry: (width: CGFloat, height: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)? = nil
+          var heroGeometry:
+          (width: CGFloat, height: CGFloat, iframeWidth: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)? = nil
           private func channel(_ v: Double) -> Int { min(255, max(0, Int((v * 255).rounded()))) }
           private var hexString: String {
           String(format: "#%02x%02x%02x", channel(carColor.0), channel(carColor.1), channel(carColor.2))
@@ -4521,7 +4522,7 @@ jobs:
           }
           private func loadModel(
           into web: WKWebView, hex: String, locked: Bool,
-          hero: (width: CGFloat, height: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)?
+          hero: (width: CGFloat, height: CGFloat, iframeWidth: CGFloat, iframeHeight: CGFloat, iframeTop: CGFloat)?
           ) {
           guard let src = Bundle.main.url(forResource: "car3d-official", withExtension: "html") else { return }
           let fm = FileManager.default
@@ -4543,9 +4544,10 @@ jobs:
           let css: String
           if let h = hero {
           let w = Int(h.width.rounded()), vh = Int(h.height.rounded())
-          let ih = Int(h.iframeHeight.rounded()), top = Int(h.iframeTop.rounded())
+          let iw = Int(h.iframeWidth.rounded()), ih = Int(h.iframeHeight.rounded())
+          let left = Int(((h.width - h.iframeWidth) / 2).rounded()), top = Int(h.iframeTop.rounded())
           css = "html,body{margin:0;padding:0;width:\(w)px;height:\(vh)px;background:transparent;overflow:hidden}"
-          + "iframe{position:absolute;left:0;top:\(top)px;width:\(w)px;height:\(ih)px;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
+          + "iframe{position:absolute;left:\(left)px;top:\(top)px;width:\(iw)px;height:\(ih)px;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
           } else {
           css = "html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}"
           + "iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
@@ -10781,12 +10783,13 @@ jobs:
           heroGeometry: (
           width: w * 1.18,
           height: w * 0.50,
-          iframeHeight: w * 0.711,
-          iframeTop: -w * 0.124
+          iframeWidth: w * 1.18 * 0.78,
+          iframeHeight: w * 0.711 * 0.78,
+          iframeTop: w * 0.2315 - (w * 0.711 * 0.78) / 2
           )
           )
           .frame(width: w * 1.18, height: w * 0.50)
-          .offset(x: -w * 0.012, y: -4)
+          .offset(x: w * 0.042, y: -4)
           .opacity(home3DReady ? 1 : 0.01)
           }
           .allowsHitTesting(carLock.locked ? false : true)
@@ -11572,13 +11575,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.57.ipa Payload
-          ls -lh M03Watch-v3.4.57.ipa
+          zip -q -r M03Watch-v3.4.58.ipa Payload
+          ls -lh M03Watch-v3.4.58.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.57-IPA
-          path: M03Watch-v3.4.57.ipa
+          name: M03Watch-v3.4.58-IPA
+          path: M03Watch-v3.4.58.ipa
           retention-days: 30
 
