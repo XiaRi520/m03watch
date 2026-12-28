@@ -154,6 +154,7 @@ jobs:
           mkdir -p iPhoneApp/Appearance
           mkdir -p iPhoneApp/Appearance
           mkdir -p iPhoneApp/Appearance
+          mkdir -p iPhoneApp/Appearance
           mkdir -p iPhoneApp/Connectivity
           mkdir -p iPhoneApp/Preview
           mkdir -p iPhoneApp/Settings
@@ -4338,16 +4339,54 @@ jobs:
           }
           }
           struct PhoneRootView: View {
+          @State private var tab = 0
+          private let items: [(title: String, icon: String)] = [
+          ("车况", "car"), ("统计", "chart.bar"), ("设置", "slider.horizontal.3"),
+          ]
           var body: some View {
-          TabView {
-          PhoneHomeView()
-          .tabItem { Label("车况", systemImage: "car.fill") }
-          PhoneStatsView()
-          .tabItem { Label("统计", systemImage: "chart.bar.fill") }
-          PhoneSettingsView()
-          .tabItem { Label("设置", systemImage: "gearshape.fill") }
+          ZStack(alignment: .bottom) {
+          ZStack {
+          PhoneHomeView().opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+          PhoneStatsView().opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+          PhoneSettingsView().opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
           }
-          .tint(PhoneTheme.ink)
+          LinearGradient(
+          stops: [
+          .init(color: .white.opacity(0), location: 0),
+          .init(color: .white, location: 0.28),
+          .init(color: .white, location: 1),
+          ], startPoint: .top, endPoint: .bottom
+          )
+          .frame(height: 110)
+          .frame(maxWidth: .infinity)
+          .allowsHitTesting(false)
+          HStack(spacing: 0) {
+          ForEach(0..<items.count, id: \.self) { i in
+          Button {
+          withAnimation(.spring(duration: 0.36, bounce: 0.2)) { tab = i }
+          } label: {
+          HStack(spacing: 6) {
+          Image(systemName: items[i].icon).font(.system(size: 19, weight: .medium))
+          Text(items[i].title).font(.system(size: 13, weight: .medium))
+          }
+          .frame(maxWidth: .infinity).frame(height: 46)
+          .foregroundColor(
+          tab == i ? .white : Color(red: 0.416, green: 0.459, blue: 0.522))
+          .background(
+          tab == i ? Color(red: 0.082, green: 0.133, blue: 0.216) : Color.clear,
+          in: RoundedRectangle(cornerRadius: 30))
+          }
+          .buttonStyle(.plain)
+          }
+          }
+          .padding(5)
+          .background(Color.white.opacity(0.93), in: RoundedRectangle(cornerRadius: 48))
+          .overlay(
+          RoundedRectangle(cornerRadius: 48).stroke(
+          Color(red: 0.953, green: 0.965, blue: 0.984), lineWidth: 1))
+          .shadow(color: Color(red: 0.141, green: 0.212, blue: 0.314).opacity(0.13), radius: 15, y: 6)
+          .padding(.horizontal, 38).padding(.bottom, 18)
+          }
           .background(PhoneTheme.bg)
           }
           }
@@ -4496,6 +4535,166 @@ jobs:
           }
           }
           IOS_CAR3DVIEW_EOF
+          cat > iPhoneApp/Appearance/Drive3DView.swift <<'IOS_DRIVE3DVIEW_EOF'
+          import SwiftUI
+          import WebKit
+          struct Drive3DView: UIViewRepresentable {
+          let carColor: (Double, Double, Double)
+          @Binding var ready: Bool
+          var parts: [String: Bool] = [:]
+          var lights: [String: Bool] = [:]
+          var view: String? = nil
+          var locked: Bool = false
+          var resetTick: Int = 0
+          private func channel(_ v: Double) -> Int { min(255, max(0, Int((v * 255).rounded()))) }
+          private var hexString: String {
+          String(format: "#%02x%02x%02x", channel(carColor.0), channel(carColor.1), channel(carColor.2))
+          }
+          func makeCoordinator() -> Coordinator { Coordinator(ready: $ready) }
+          func makeUIView(context: Context) -> WKWebView {
+          let config = WKWebViewConfiguration()
+          config.allowsInlineMediaPlayback = true
+          config.userContentController.add(context.coordinator, name: "carDrive")
+          let web = WKWebView(frame: .zero, configuration: config)
+          web.isOpaque = false
+          web.backgroundColor = .clear
+          web.scrollView.backgroundColor = .clear
+          web.scrollView.isScrollEnabled = false
+          web.scrollView.bounces = false
+          web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          context.coordinator.webView = web
+          context.coordinator.parts = parts
+          context.coordinator.lights = lights
+          context.coordinator.view = view
+          context.coordinator.locked = locked
+          context.coordinator.resetTick = resetTick
+          loadModel(into: web, hex: hexString, locked: locked)
+          return web
+          }
+          func updateUIView(_ web: WKWebView, context: Context) {
+          let c = context.coordinator
+          c.parts = parts
+          c.lights = lights
+          c.view = view
+          c.locked = locked
+          c.resetTick = resetTick
+          web.isUserInteractionEnabled = true
+          c.flushDiff()
+          }
+          static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+          web.stopLoading()
+          web.navigationDelegate = nil
+          web.configuration.userContentController.removeAllScriptMessageHandlers()
+          web.loadHTMLString("", baseURL: nil)
+          }
+          private func loadModel(into web: WKWebView, hex: String, locked: Bool) {
+          guard let src = Bundle.main.url(forResource: "car3d-official", withExtension: "html") else { return }
+          let fm = FileManager.default
+          guard
+          let base = try? fm.url(
+          for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+          .appendingPathComponent("M03Drive3D", isDirectory: true)
+          else { return }
+          try? fm.createDirectory(at: base, withIntermediateDirectories: true)
+          let dst = base.appendingPathComponent("car3d-official.html")
+          let srcSize = (try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+          let dstSize = (try? dst.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+          if srcSize == 0 || srcSize != dstSize {
+          try? fm.removeItem(at: dst)
+          try? fm.copyItem(at: src, to: dst)
+          }
+          let lockText = locked ? "true" : "false"
+          let shell = """
+          <!doctype html><html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}
+          iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.01;transition:opacity .25s;background:transparent}</style>
+          </head><body>
+          <iframe id="f" src="car3d-official.html" title="M03"></iframe>
+          <script>
+          var f = document.getElementById('f');
+          window.driveColor = "\(hex)";
+          window.driveLocked = \(lockText);
+          f.onload = function(){
+          f.contentWindow.postMessage({drive:['motion', false]}, '*');
+          f.contentWindow.postMessage({drive:['init', window.driveColor, window.driveLocked]}, '*');
+          };
+          window.driveSend = function(){
+          if (f.contentWindow) f.contentWindow.postMessage({drive: Array.prototype.slice.call(arguments)}, '*');
+          };
+          window.addEventListener('message', function(e){
+          if (e.data !== 'drive-ready') return;
+          f.style.opacity = '1';
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.carDrive) {
+          window.webkit.messageHandlers.carDrive.postMessage('ready');
+          }
+          });
+          </script></body></html>
+          """
+          let idx = base.appendingPathComponent("index.html")
+          try? shell.write(to: idx, atomically: true, encoding: .utf8)
+          web.loadFileURL(idx, allowingReadAccessTo: base)
+          }
+          final class Coordinator: NSObject, WKScriptMessageHandler {
+          weak var webView: WKWebView?
+          var ready: Binding<Bool>
+          private var isReady = false
+          var parts: [String: Bool] = [:]
+          var lights: [String: Bool] = [:]
+          var view: String? = nil
+          var locked: Bool = false
+          var resetTick: Int = 0
+          private var lastParts: [String: Bool] = [:]
+          private var lastLights: [String: Bool] = [:]
+          private var lastView: String?
+          private var lastLocked: Bool?
+          private var lastReset: Int = 0
+          init(ready: Binding<Bool>) { self.ready = ready }
+          func userContentController(
+          _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+          ) {
+          guard message.name == "carDrive", let s = message.body as? String, s == "ready" else { return }
+          isReady = true
+          ready.wrappedValue = true
+          lastParts = [:]
+          lastLights = [:]
+          lastView = nil
+          lastLocked = nil
+          flushDiff(force: true)
+          }
+          private func send(_ call: String) {
+          webView?.evaluateJavaScript("window.driveSend && (\(call));", completionHandler: nil)
+          }
+          private func sendPart(_ key: String, _ open: Bool) {
+          send("window.driveSend('part','\(key)',\(open ? "true" : "false"))")
+          }
+          func flushDiff(force: Bool = false) {
+          guard isReady else { return }
+          for (key, open) in parts {
+          if force || lastParts[key] != open { sendPart(key, open) }
+          }
+          lastParts = parts
+          let head = lights["head"] ?? false
+          if force || lastLights["head"] != head {
+          send("window.driveSend('lights',\(head ? "true" : "false"))")
+          }
+          lastLights = lights
+          if let v = view, force || v != lastView {
+          send("window.driveSend('view','\(v)')")
+          lastView = v
+          }
+          if force || lastLocked != locked {
+          send("window.driveSend('lock',\(locked ? "true" : "false"))")
+          lastLocked = locked
+          }
+          if resetTick != lastReset {
+          send("window.driveSend('reset')")
+          lastReset = resetTick
+          }
+          }
+          }
+          }
+          IOS_DRIVE3DVIEW_EOF
           cat > iPhoneApp/Appearance/PhoneCar3DView.swift <<'IOS_PHONECAR3DVIEW_EOF'
           import SwiftUI
           struct PhoneCar3DView: View {
@@ -4533,18 +4732,19 @@ jobs:
           startPoint: .top, endPoint: .bottom))
           }
           }.ignoresSafeArea()
-          Car3DView(
+          GeometryReader { geo in
+          Drive3DView(
           carColor: CarSkins.paintColor(for: skin.skinId),
-          livery: CarModels.isLivery(skin.skinId),
-          liveryText: CarSkins.liveryText(for: skin.skinId),
           ready: $ready,
           parts: parts,
           lights: lights,
           view: view,
-          night: true,
           locked: carLock.locked,
           resetTick: viewResetTick
           )
+          }
+          .position(x: geo.size.width / 2, y: geo.size.height * 0.47)
+          .frame(width: geo.size.width, height: geo.size.height * 0.64)
           .ignoresSafeArea()
           .opacity(ready ? 1 : 0.01)
           .task(id: ready) {
@@ -4585,72 +4785,56 @@ jobs:
           .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
           }
           }
-          .padding(.horizontal, 18).padding(.top, 10)
+          .padding(.horizontal, 20).padding(.top, 8)
           Spacer()
-          HStack(spacing: 8) {
+          VStack(spacing: 0) {
+          HStack(spacing: 9) {
           partButton("doorFL", "左前门")
           partButton("hood", "前机盖")
           partButton("trunk", "后备箱")
           lightButton("head", "大灯")
-          }.padding(.horizontal, 18)
-          Text("拖动旋转 · 双指缩放 · 仅展示")
-          .font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.58))
-          .padding(.top, 14)
-          HStack(spacing: 8) {
-          ForEach(views, id: \.id) { v in
-          viewButton(v)
           }
-          Button {
+          Text(ready ? "拖动旋转 · 双指缩放 · 仅展示" : (slow ? "3D 暂不可用 · 已显示静态车图" : "正在载入 3D 车模…"))
+          .font(.system(size: 13, weight: .regular)).foregroundColor(.white)
+          .padding(.top, 14).padding(.bottom, 14)
+          HStack(spacing: 9) {
+          viewButton("front34", "前侧")
+          viewButton("side", "侧面")
+          viewButton("rear34", "后侧")
+          glassPill(carLock.locked ? "解锁视角" : "锁定视角", selected: false) {
           carLock.toggle()
-          } label: {
-          Text(carLock.locked ? "已锁定视角" : "锁定视角")
-          .font(.system(size: 12, weight: .medium))
-          .foregroundColor(carLock.locked ? PhoneTheme.green : .white.opacity(0.88))
-          .frame(maxWidth: .infinity).frame(height: 36)
-          .background(
-          Color.white.opacity(carLock.locked ? 0.20 : 0.12),
-          in: RoundedRectangle(cornerRadius: 18))
-          .overlay(
-          RoundedRectangle(cornerRadius: 18).stroke(
-          carLock.locked
-          ? PhoneTheme.green.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
           }
-          .buttonStyle(.plain)
           }
-          .padding(.horizontal, 18).padding(.bottom, 26)
           }
-          .disabled(!ready)
-          .opacity(ready ? 1 : 0.62)
+          .padding(.horizontal, 20).padding(.bottom, 40)
+          }
           }
           .navigationBarHidden(true)
           }
           private func resetAll() {
           for k in parts.keys { parts[k] = false }
-          for k in lights.keys { lights[k] = false }
           view = nil
           viewResetTick += 1
           }
-          private func pill(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
+          private func glassPill(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
           Button(action: action) {
-          Text(label).font(.system(size: 12, weight: .medium))
-          .foregroundColor(active ? PhoneTheme.green : .white.opacity(0.88))
-          .frame(maxWidth: .infinity).frame(height: 36)
+          Text(label).font(.system(size: 13, weight: .regular))
+          .foregroundColor(selected ? Color(red: 0.125, green: 0.13, blue: 0.129) : .white)
+          .padding(.horizontal, 12).frame(minWidth: 44).frame(height: 42)
           .background(
-          Color.white.opacity(active ? 0.20 : 0.12),
-          in: RoundedRectangle(cornerRadius: 18))
+          selected ? Color.white : Color.white.opacity(0.09), in: Capsule())
           .overlay(
-          RoundedRectangle(cornerRadius: 18).stroke(
-          active ? PhoneTheme.green.opacity(0.6) : Color.white.opacity(0.16), lineWidth: 0.7))
+          Capsule().stroke(selected ? Color.clear : Color.white.opacity(0.22), lineWidth: 1))
           }.buttonStyle(.plain)
           }
           private func partButton(_ key: String, _ label: String) -> some View {
-          pill(label, active: parts[key] == true) { parts[key] = !(parts[key] == true) }
+          glassPill(label, selected: parts[key] == true) { parts[key] = !(parts[key] == true) }
           }
           private func lightButton(_ key: String, _ label: String) -> some View {
-          pill(label, active: lights[key] == true) { lights[key] = !(lights[key] == true) }
+          glassPill(label, selected: lights[key] == true) { lights[key] = !(lights[key] == true) }
           }
-          private func viewButton(_ v: (id: String, label: String)) -> some View {
-          pill(v.label, active: view == v.id) { view = view == v.id ? nil : v.id }
+          private func viewButton(_ id: String, _ label: String) -> some View {
+          glassPill(label, selected: false) { view = id }
           }
           }
           IOS_PHONECAR3DVIEW_EOF
@@ -6028,6 +6212,351 @@ jobs:
           return limit + " · " + schedule
           }
           var body: some View {
+          #if DRIVE_PREVIEW
+          legacyBody
+          #else
+          NavigationStack { productionScroll }
+          #endif
+          }
+          private var lifeColorInk: Color { Color(red: 0.125, green: 0.141, blue: 0.129) }
+          private var lifeMuted: Color { Color(red: 0.416, green: 0.439, blue: 0.42) }
+          private var lifeGreen: Color { Color(red: 0.125, green: 0.459, blue: 0.345) }
+          private var lifeBg: Color { Color(red: 0.953, green: 0.957, blue: 0.945) }
+          private var lifeLine: Color { Color(red: 0.922, green: 0.925, blue: 0.914) }
+          private var bumpBg: Color { Color(red: 0.945, green: 0.953, blue: 0.941) }
+          private var productionScroll: some View {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 0) {
+          HStack(alignment: .lastTextBaseline) {
+          Text("车辆设置").font(.system(size: 27, weight: .bold)).foregroundColor(lifeColorInk)
+          Spacer()
+          Text("MONA M03").font(.system(size: 12)).foregroundColor(lifeMuted)
+          }
+          .padding(.horizontal, 5).padding(.top, 14)
+          smartReminderCard
+          .padding(.top, 12)
+          sentryPlanCard
+          .padding(.top, 12)
+          mainLinksCard
+          .padding(.top, 12)
+          appearanceLinksCard
+          .padding(.top, 12)
+          aboutLinksCard
+          .padding(.top, 12)
+          }
+          .padding(.horizontal, 18)
+          .padding(.bottom, 112)
+          }
+          .background(lifeBg)
+          .scrollIndicators(.hidden)
+          .toolbar(.hidden, for: .navigationBar)
+          .onAppear {
+          if urlText.isEmpty { urlText = link.savedURL }
+          controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
+          carModelId = link.carModel.id
+          restoreSentryLocally()
+          Task { await loadSentrySchedule() }
+          Task { await testConnection() }
+          Task { await checkControlStatus() }
+          reminders.syncNotificationStatus()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { sentryAutoSave = true }
+          }
+          .onDisappear { cacheSentryLocally() }
+          .onChange(of: urlText) { _, newValue in
+          var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          while t.hasSuffix("/") { t.removeLast() }
+          guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
+          link.save(t)
+          link.sendToWatch(url: t)
+          PhoneCarModel.shared.startLoop()
+          }
+          .onChange(of: controlToken) { _, newValue in
+          let t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          let final = t.isEmpty ? "m03watch" : t
+          UserDefaults.standard.set(final, forKey: "control_token")
+          link.syncToWatch()
+          }
+          .sheet(isPresented: $showTimeSheet) {
+          VStack {
+          DatePicker("提醒时刻", selection: reminderTime, displayedComponents: .hourAndMinute)
+          .datePickerStyle(.wheel).labelsHidden().padding()
+          Button("完成") { showTimeSheet = false }
+          .font(.headline).padding(.bottom, 20)
+          }
+          .presentationDetents([.height(300)])
+          }
+          }
+          @State private var showTimeSheet = false
+          @AppStorage("m03_reduce_motion_pref") private var reduceMotionPref = false
+          private var smartReminderCard: some View {
+          VStack(alignment: .leading, spacing: 0) {
+          cardTitle("bell", "智能续航提醒")
+          fieldRow("提醒日期") {
+          HStack(spacing: 14) {
+          Text("第 \(reminderDay) 天").font(.system(size: 14, weight: .semibold))
+          bumpGroup(
+          onMinus: { if reminderDay > 1 { reminderDay -= 1 } },
+          onPlus: { if reminderDay < 14 { reminderDay += 1 } })
+          }
+          }
+          Divider().overlay(lifeLine)
+          fieldRow("提醒时刻") {
+          Button { showTimeSheet = true } label: {
+          Text(reminderClockText).font(.system(size: 15, weight: .semibold))
+          .foregroundColor(lifeColorInk)
+          .padding(.horizontal, 10).frame(minHeight: 36)
+          .background(bumpBg, in: RoundedRectangle(cornerRadius: 11))
+          }.buttonStyle(.plain)
+          }
+          HStack {
+          Text("预计剩余 \(reminderEstimate) km").font(.system(size: 13, weight: .semibold))
+          Spacer()
+          Text(reminderEstimate <= 100 ? "建议充电" : "无需着急").font(.system(size: 13))
+          }
+          .foregroundColor(Color(red: 0.129, green: 0.4, blue: 0.329))
+          .padding(.horizontal, 12).padding(.vertical, 10)
+          .background(
+          Color(red: 0.929, green: 0.965, blue: 0.945),
+          in: RoundedRectangle(cornerRadius: 12))
+          .padding(.vertical, 6)
+          Text("按日均消耗 40 km 估算，剩余 ≤ 100 km 时建议充电。")
+          .font(.system(size: 12)).lineSpacing(4).foregroundColor(lifeMuted).padding(.top, 3)
+          }
+          .padding(.horizontal, 17).padding(.vertical, 15)
+          .background(.white, in: RoundedRectangle(cornerRadius: 21))
+          }
+          private var reminderClockText: String {
+          String(format: "%02d:%02d", reminderMinutes / 60, reminderMinutes % 60)
+          }
+          private var sentryPlanCard: some View {
+          VStack(alignment: .leading, spacing: 0) {
+          HStack {
+          Label("哨兵计划", systemImage: "checkmark.shield")
+          .font(.system(size: 16, weight: .semibold)).foregroundColor(lifeColorInk)
+          Spacer()
+          lifeSwitch(on: sentryEnabled) {
+          sentryEnabled.toggle()
+          scheduleDidChange()
+          }
+          }
+          .frame(minHeight: 32).padding(.bottom, 6)
+          if sentryEnabled {
+          lifeSegment(options: ["每隔几小时", "固定时段"], selectedIndex: sentryMode == "window" ? 1 : 0) { idx in
+          sentryMode = idx == 1 ? "window" : "interval"
+          scheduleDidChange()
+          }
+          if sentryMode == "interval" {
+          fieldRow("检查间隔") {
+          HStack(spacing: 14) {
+          Text("\(sentryIntervalHours) 小时").font(.system(size: 14, weight: .semibold))
+          bumpGroup(
+          onMinus: { if sentryIntervalHours > 1 { sentryIntervalHours -= 1 } },
+          onPlus: { if sentryIntervalHours < 72 { sentryIntervalHours += 1 } })
+          }
+          }
+          fieldRow("持续时间") {
+          lifeSegment(options: ["一直持续", "指定分钟"], selectedIndex: sentryAlwaysOn ? 0 : 1) { idx in
+          sentryAlwaysOn = idx == 0
+          scheduleDidChange()
+          }.frame(width: 176)
+          }
+          if !sentryAlwaysOn {
+          fieldRow("持续") {
+          HStack(spacing: 14) {
+          Text("\(sentryDurationMin) 分钟").font(.system(size: 14, weight: .semibold))
+          bumpGroup(
+          onMinus: { if sentryDurationMin > 5 { sentryDurationMin = max(5, sentryDurationMin - 5) } },
+          onPlus: { if sentryDurationMin < 240 { sentryDurationMin += 5 } })
+          }
+          }
+          }
+          } else {
+          fieldRow("开启时间") {
+          HStack(spacing: 14) {
+          Text(String(format: "%02d:00", sentryStart)).font(.system(size: 14, weight: .semibold))
+          bumpGroup(
+          onMinus: { sentryStart = (sentryStart + 23) % 24; scheduleDidChange() },
+          onPlus: { sentryStart = (sentryStart + 1) % 24; scheduleDidChange() })
+          }
+          }
+          fieldRow(sentryEnd < sentryStart ? "次日结束" : "结束时间") {
+          HStack(spacing: 14) {
+          Text(String(format: "%02d:00", sentryEnd)).font(.system(size: 14, weight: .semibold))
+          bumpGroup(
+          onMinus: { sentryEnd = (sentryEnd + 23) % 24; scheduleDidChange() },
+          onPlus: { sentryEnd = (sentryEnd + 1) % 24; scheduleDidChange() })
+          }
+          }
+          fieldRow("时段外自动关闭") {
+          lifeSwitch(on: sentryAutoOff) { sentryAutoOff.toggle(); scheduleDidChange() }
+          }
+          }
+          }
+          Text(
+          "当前哨兵\(carModel.status?.sentryOn == true ? "守护中" : "已关闭") · 计划已同步服务端"
+          + (scheduleStatus.isEmpty ? "" : "（\(scheduleStatus)）"))
+          .font(.system(size: 12)).lineSpacing(4).foregroundColor(lifeMuted).padding(.top, 9)
+          }
+          .padding(.horizontal, 17).padding(.vertical, 15)
+          .background(.white, in: RoundedRectangle(cornerRadius: 21))
+          }
+          private var mainLinksCard: some View {
+          VStack(spacing: 0) {
+          lifeLink("bolt", "充电上限与预约", chargeSummary) { PhoneChargeView() }
+          Divider().overlay(lifeLine)
+          lifeLink("checkmark.shield", "安全预警", sentryEvents.events.isEmpty ? "暂无预警" : "\(sentryEvents.events.count) 条") {
+          PhoneSafetyAlertsView()
+          }
+          Divider().overlay(lifeLine)
+          lifeLink("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条") {
+          ActionLogView()
+          }
+          }
+          .padding(.horizontal, 16).padding(.vertical, 3)
+          .background(.white, in: RoundedRectangle(cornerRadius: 21))
+          }
+          private var appearanceLinksCard: some View {
+          VStack(spacing: 0) {
+          lifeLink("paintpalette", "车身与场景", CarSkins.find(selectedPaint).name) {
+          PhoneSkinGalleryView()
+          }
+          Divider().overlay(lifeLine)
+          lifeLink("cube", "3D 展厅", "") { PhoneCar3DView() }
+          Divider().overlay(lifeLine)
+          HStack(spacing: 8) {
+          Image(systemName: "lock.fill").font(.system(size: 18)).foregroundColor(lifeColorInk)
+          .frame(width: 19, alignment: .leading)
+          Text("锁定车模视角").font(.system(size: 14, weight: .medium)).foregroundColor(lifeColorInk)
+          Spacer()
+          Text(carLock.locked ? "已锁定" : "自由旋转").font(.system(size: 13)).foregroundColor(lifeMuted)
+          Image(systemName: "chevron.right").font(.system(size: 14))
+          .foregroundColor(Color(red: 0.588, green: 0.635, blue: 0.702))
+          }
+          .frame(minHeight: 52).contentShape(Rectangle())
+          .onTapGesture { carLock.toggle() }
+          Divider().overlay(lifeLine)
+          HStack {
+          Label("减弱动态效果", systemImage: "wind").font(.system(size: 14, weight: .medium))
+          .foregroundColor(lifeColorInk)
+          Spacer()
+          Text(reduceMotionPref ? "已开启" : "跟随系统").font(.system(size: 13)).foregroundColor(lifeMuted)
+          }
+          .frame(minHeight: 52)
+          .contentShape(Rectangle())
+          .onTapGesture { reduceMotionPref.toggle() }
+          }
+          .padding(.horizontal, 16).padding(.vertical, 3)
+          .background(.white, in: RoundedRectangle(cornerRadius: 21))
+          }
+          private var aboutLinksCard: some View {
+          VStack(spacing: 0) {
+          lifeLink("car", "车辆信息", "MONA M03") { PhoneDetailView() }
+          Divider().overlay(lifeLine)
+          lifeLink("dot.radiowaves.left.and.right", "连接与自检", carModel.errorText == nil ? "已连接" : "离线缓存") {
+          Form {
+          modelSection
+          addressSection
+          tokenSection
+          statsPeriodSection
+          notificationSection
+          }.navigationTitle("连接与自检")
+          }
+          Divider().overlay(lifeLine)
+          lifeLink(
+          "info.circle", "关于",
+          Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+          ) { PhoneAboutView() }
+          }
+          .padding(.horizontal, 16).padding(.vertical, 3)
+          .background(.white, in: RoundedRectangle(cornerRadius: 21))
+          }
+          private func cardTitle(_ icon: String, _ title: String) -> some View {
+          HStack(spacing: 8) {
+          Image(systemName: icon).font(.system(size: 18)).foregroundColor(lifeGreen)
+          Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(lifeColorInk)
+          Spacer()
+          }
+          .frame(minHeight: 32).padding(.bottom, 6)
+          }
+          private func fieldRow<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content)
+          -> some View
+          {
+          HStack {
+          Text(label).font(.system(size: 14)).foregroundColor(lifeColorInk)
+          Spacer()
+          content()
+          }
+          .frame(minHeight: 47)
+          }
+          private func bumpGroup(onMinus: @escaping () -> Void, onPlus: @escaping () -> Void) -> some View {
+          HStack(spacing: 0) {
+          Button(action: onMinus) {
+          Text("−").font(.system(size: 20)).foregroundColor(lifeColorInk)
+          .frame(width: 40, height: 36)
+          }.buttonStyle(.plain)
+          Divider().overlay(Color(red: 0.48, green: 0.49, blue: 0.48).opacity(0.16)).frame(height: 36)
+          Button(action: onPlus) {
+          Text("+").font(.system(size: 20)).foregroundColor(lifeColorInk)
+          .frame(width: 40, height: 36)
+          }.buttonStyle(.plain)
+          }
+          .background(bumpBg, in: RoundedRectangle(cornerRadius: 12))
+          }
+          private func lifeSegment(
+          options: [String], selectedIndex: Int, onSelect: @escaping (Int) -> Void
+          ) -> some View {
+          HStack(spacing: 0) {
+          ForEach(0..<options.count, id: \.self) { i in
+          Button {
+          onSelect(i)
+          } label: {
+          Text(options[i]).font(.system(size: 13, weight: i == selectedIndex ? .semibold : .regular))
+          .foregroundColor(
+          i == selectedIndex ? Color(red: 0.082, green: 0.137, blue: 0.102) : Color(red: 0.396, green: 0.427, blue: 0.404))
+          .frame(maxWidth: .infinity).padding(.vertical, 8)
+          .background(
+          i == selectedIndex ? Color.white : Color.clear,
+          in: RoundedRectangle(cornerRadius: 10))
+          .shadow(color: i == selectedIndex ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+          }.buttonStyle(.plain)
+          }
+          }
+          .padding(4)
+          .background(Color(red: 0.937, green: 0.945, blue: 0.933), in: RoundedRectangle(cornerRadius: 13))
+          }
+          private func lifeSwitch(on: Bool, action: @escaping () -> Void) -> some View {
+          Button(action: action) {
+          ZStack(alignment: .leading) {
+          RoundedRectangle(cornerRadius: 24)
+          .fill(on ? Color(red: 0.133, green: 0.475, blue: 0.365) : Color(red: 0.776, green: 0.8, blue: 0.784))
+          Circle().fill(.white).frame(width: 22, height: 22).shadow(radius: 1, y: 1)
+          .offset(x: on ? 22 : 3)
+          }
+          .frame(width: 47, height: 28)
+          }.buttonStyle(.plain)
+          }
+          private func lifeLink<Dest: View>(
+          _ icon: String, _ title: String, _ value: String, @ViewBuilder _ destination: () -> Dest
+          ) -> some View {
+          NavigationLink {
+          destination()
+          } label: {
+          HStack(spacing: 8) {
+          Image(systemName: icon).font(.system(size: 18)).foregroundColor(lifeColorInk)
+          .frame(width: 19, alignment: .leading)
+          Text(title).font(.system(size: 14, weight: .medium)).foregroundColor(lifeColorInk)
+          Spacer()
+          if !value.isEmpty {
+          Text(value).font(.system(size: 13)).foregroundColor(lifeMuted)
+          }
+          Image(systemName: "chevron.right").font(.system(size: 14))
+          .foregroundColor(Color(red: 0.588, green: 0.635, blue: 0.702))
+          }
+          .frame(minHeight: 52).contentShape(Rectangle())
+          }.buttonStyle(.plain)
+          }
+          #if DRIVE_PREVIEW
+          private var legacyBody: some View {
           NavigationStack {
           Form {
           #if DRIVE_PREVIEW
@@ -6128,6 +6657,7 @@ jobs:
           #endif
           }
           }
+          #endif
           private var addressSection: some View {
           Section {
           TextField("已内置车况地址（如需更换可在此修改）", text: $urlText)
@@ -10391,12 +10921,12 @@ jobs:
           NavigationLink {
           PhoneDetailView()
           } label: {
-          entry("car", "车辆详情", status?.odoKm.map { "\($0) km" } ?? "")
+          entry("info.circle", "车辆详情", status?.odoKm.map { "\($0) km" } ?? "")
           }
           NavigationLink {
-          PhoneSharePosterView()
+          ActionLogView()
           } label: {
-          entry("square.and.arrow.up", "分享行程", "")
+          entry("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条")
           }
           }.buttonStyle(.plain)
           }
@@ -10407,7 +10937,7 @@ jobs:
           Text(detail).foregroundStyle(.secondary)
           Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
           }
-          .font(.subheadline.weight(.medium)).padding(.horizontal, 9).frame(minHeight: 54).contentShape(
+          .font(.system(size: 14, weight: .medium)).padding(.horizontal, 10).frame(minHeight: 63).contentShape(
           Rectangle())
           }
           private var messages: some View {
