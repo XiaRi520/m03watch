@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.52"
-              CURRENT_PROJECT_VERSION: "92"
+              MARKETING_VERSION: "3.4.53"
+              CURRENT_PROJECT_VERSION: "93"
           targets:
             M03Watch:
               type: application
@@ -186,11 +186,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.52</string>
+            <string>3.4.53</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>92</string>
+            <string>93</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -217,9 +217,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.52</string>
+            <string>3.4.53</string>
             <key>CFBundleVersion</key>
-            <string>92</string>
+            <string>93</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -10889,6 +10889,7 @@ jobs:
             mkdir -p iPhoneApp/Resources
             cp assets/web3d/car3d.html assets/web3d/car3d.js assets/web3d/car3d-data.js assets/web3d/m03_car.glb iPhoneApp/Resources/ 2>/dev/null || true
             cp assets/web3d/car3d-official.html iPhoneApp/Resources/ 2>/dev/null || true
+            cp assets/web3d/fjord.jpg iPhoneApp/Resources/ 2>/dev/null || true
             echo "=== 3D 车模资源已就位：官方车模 HTML $(ls -lh iPhoneApp/Resources/car3d-official.html 2>/dev/null | awk '{print $5}') ==="
             if [ ! -s iPhoneApp/Resources/car3d-official.html ]; then echo "::error::缺少 car3d-official.html，请把 assets.zip 上传到仓库根目录"; fi
           fi
@@ -10963,13 +10964,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.52.ipa Payload
-          ls -lh M03Watch-v3.4.52.ipa
+          zip -q -r M03Watch-v3.4.53.ipa Payload
+          ls -lh M03Watch-v3.4.53.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.52-IPA
-          path: M03Watch-v3.4.52.ipa
+          name: M03Watch-v3.4.53-IPA
+          path: M03Watch-v3.4.53.ipa
           retention-days: 30
 
