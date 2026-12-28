@@ -3070,7 +3070,7 @@ jobs:
           case dusk = "暮色流光"
           var id: String { rawValue }
           }
-          private struct PhoneNightSky: View {
+          struct PhoneNightSky: View {
           let theme: HeroTheme
           private static let stars: [(CGFloat, CGFloat, CGFloat, Double)] = (0..<20).map { i in
           let a = sin(Double(i) * 12.9898) * 43758.5453
