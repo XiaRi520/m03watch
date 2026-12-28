@@ -5394,7 +5394,6 @@ jobs:
           private func startConnection() {
           guard let info = connectInfo else { return }
           let params = NWParameters.tls
-          params.sslOptions?.minimumTLSVersion = .tlsv12
           let conn = NWConnection(host: NWEndpoint.Host(info.host), port: NWEndpoint.Port(rawValue: info.port)!, using: params)
           connection = conn
           conn.stateUpdateHandler = { [weak self] state in
