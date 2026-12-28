@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.59"
-              CURRENT_PROJECT_VERSION: "99"
+              MARKETING_VERSION: "3.4.60"
+              CURRENT_PROJECT_VERSION: "100"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.59</string>
+            <string>3.4.60</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>99</string>
+            <string>100</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.59</string>
+            <string>3.4.60</string>
             <key>CFBundleVersion</key>
-            <string>99</string>
+            <string>100</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4268,6 +4268,7 @@ jobs:
           }
           struct PhoneRootView: View {
           @State private var tab = 0
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private let items: [(title: String, icon: String)] = [
           ("车况", "car"), ("统计", "chart.bar"), ("设置", "slider.horizontal.3"),
           ]
@@ -4301,7 +4302,7 @@ jobs:
           .foregroundColor(
           tab == i ? .white : Color(red: 0.416, green: 0.459, blue: 0.522))
           .background(
-          tab == i ? Color(red: 0.082, green: 0.133, blue: 0.216) : Color.clear,
+          tab == i ? PhoneAccent.color(accentId) : Color.clear,
           in: RoundedRectangle(cornerRadius: 30))
           }
           .buttonStyle(.plain)
@@ -4657,6 +4658,7 @@ jobs:
           private var currentTheme: HeroTheme { HeroTheme.resolve(themeRaw) }
           private var currentPaint: CarSkin { CarSkins.find(skin.skinId) }
           private var ink: Color { Color(red: 0.125, green: 0.129, blue: 0.125) }
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var muted: Color { Color(red: 0.408, green: 0.412, blue: 0.396) }
           var body: some View {
           VStack(alignment: .leading, spacing: 0) {
@@ -4751,7 +4753,7 @@ jobs:
           Button { dismiss() } label: {
           Text("完成").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
           .frame(maxWidth: .infinity).frame(height: 51)
-          .background(ink, in: RoundedRectangle(cornerRadius: 28))
+          .background(PhoneAccent.color(accentId), in: RoundedRectangle(cornerRadius: 28))
           }
           .buttonStyle(.plain)
           .padding(.top, 10)
@@ -4962,6 +4964,29 @@ jobs:
           static let card = Color.white
           static let border = Color(red: 0.90, green: 0.92, blue: 0.95)
           static let ink = Color(red: 0.125, green: 0.13, blue: 0.125)
+          }
+          enum PhoneAccent {
+          static let storageKey = "m03_ui_accent"
+          struct Item { let id: String; let name: String; let r: Double; let g: Double; let b: Double }
+          static let items: [Item] = [
+          Item(id: "classic", name: "经典深色", r: 0.10, g: 0.125, b: 0.185),
+          Item(id: "blue", name: "晴空蓝", r: 0.16, g: 0.44, b: 0.94),
+          Item(id: "green", name: "森林绿", r: 0.12, g: 0.60, b: 0.38),
+          Item(id: "pink", name: "蜜桃粉", r: 0.90, g: 0.38, b: 0.55),
+          Item(id: "purple", name: "薰衣紫", r: 0.52, g: 0.36, b: 0.90),
+          Item(id: "orange", name: "暖阳橙", r: 0.95, g: 0.48, b: 0.12),
+          Item(id: "red", name: "烈焰红", r: 0.82, g: 0.18, b: 0.22),
+          Item(id: "teal", name: "湖水青", r: 0.08, g: 0.52, b: 0.58),
+          ]
+          static func item(_ id: String) -> Item { items.first(where: { $0.id == id }) ?? items[0] }
+          static func color(_ id: String) -> Color {
+          let it = item(id)
+          return Color(red: it.r, green: it.g, blue: it.b)
+          }
+          static func swatch(_ id: String) -> Color {
+          let it = item(id)
+          return Color(red: it.r, green: it.g, blue: it.b)
+          }
           }
           IOS_PHONESKIN_EOF
           cat > iPhoneApp/Appearance/PhoneSkinGalleryView.swift <<'IOS_PHONESKINGALLERYVIEW_EOF'
@@ -6195,6 +6220,7 @@ jobs:
           @ObservedObject private var carModel = PhoneCarModel.shared
           @ObservedObject private var skinStore = SkinStorePhone.shared
           @AppStorage(HeroTheme.storageKey) private var heroTheme = HeroTheme.studio.rawValue
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var showAppearanceSheet = false
           @State private var showChargeSheet = false
           private var chargeSummary: String {
@@ -6415,6 +6441,36 @@ jobs:
           "paintpalette", "车身与场景",
           CarSkins.find(skinStore.skinId).name + " · " + HeroTheme.resolve(heroTheme).label
           ) { showAppearanceSheet = true }
+          Divider().overlay(lifeLine)
+          VStack(spacing: 10) {
+          HStack(spacing: 8) {
+          Image(systemName: "paintbrush.fill").font(.system(size: 17)).foregroundColor(
+          PhoneAccent.color(accentId))
+          .frame(width: 19, alignment: .leading)
+          Text("按钮强调色").font(.system(size: 14, weight: .medium)).foregroundColor(lifeColorInk)
+          Spacer()
+          Text(PhoneAccent.item(accentId).name).font(.system(size: 13)).foregroundColor(lifeMuted)
+          }
+          HStack(spacing: 0) {
+          ForEach(PhoneAccent.items, id: \.id) { item in
+          Button {
+          PhoneHaptic.tap()
+          withAnimation(.easeInOut(duration: 0.18)) { accentId = item.id }
+          } label: {
+          ZStack {
+          Circle().fill(PhoneAccent.swatch(item.id)).frame(width: 28, height: 28)
+          .overlay(Circle().stroke(Color.black.opacity(0.06), lineWidth: 1))
+          if accentId == item.id {
+          Circle().stroke(PhoneAccent.swatch(item.id), lineWidth: 2).frame(
+          width: 36, height: 36)
+          Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(
+          .white)
+          }
+          }.frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
+          }.buttonStyle(.plain)
+          }
+          }
+          }.padding(.vertical, 11)
           Divider().overlay(lifeLine)
           lifeLink("cube", "3D 展厅", "") { PhoneCar3DView() }
           Divider().overlay(lifeLine)
@@ -10147,6 +10203,7 @@ jobs:
           !control.busy && model.errorText == nil && s?.ok == true && (s?.speedKmh ?? 0) == 0
           }
           private var ink: Color { Color(red: 0.125, green: 0.129, blue: 0.125) }
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var muted: Color { Color(red: 0.408, green: 0.412, blue: 0.396) }
           private var summaryLine: String {
           let soc = s?.soc.map { "\($0)%" } ?? "—"
@@ -10209,7 +10266,7 @@ jobs:
           } label: {
           Text("设置上限").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
           .frame(maxWidth: .infinity).frame(height: 51)
-          .background(ink, in: RoundedRectangle(cornerRadius: 28))
+          .background(PhoneAccent.color(accentId), in: RoundedRectangle(cornerRadius: 28))
           }
           .buttonStyle(.plain)
           .disabled(!canSetLimit)
@@ -10613,6 +10670,7 @@ jobs:
           @ObservedObject private var reminders = PhoneReminderStore.shared
           @ObservedObject private var alerts = PhoneSentryMonitor.shared
           @AppStorage(HeroTheme.storageKey) private var theme = HeroTheme.studio.rawValue
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var home3DReady = false
           @Environment(\.accessibilityReduceMotion) private var reduce
           @Environment(\.dynamicTypeSize) private var typeSize
@@ -10909,9 +10967,9 @@ jobs:
           } label: {
           VStack(spacing: 7) {
           ZStack {
-          Circle().fill(item.on ? PhoneTheme.ink : Color(.systemGray6))
+          Circle().fill(item.on ? PhoneAccent.color(accentId) : Color(.systemGray6))
           if control.activeCmd == item.cmd {
-          ProgressView().tint(item.on ? .white : PhoneTheme.ink)
+          ProgressView().tint(item.on ? .white : PhoneAccent.color(accentId))
           } else {
           bundledImage(item.asset).resizable().scaledToFit().frame(height: 20)
           }
@@ -10952,7 +11010,7 @@ jobs:
           control.send(action.cmd, label: action.label, retry: false)
           } label: {
           Text("确定").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(
-          PhoneTheme.ink, in: Capsule())
+          PhoneAccent.color(accentId), in: Capsule())
           }
           }.buttonStyle(.plain).font(.headline)
           }.padding(22)
@@ -11573,13 +11631,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.59.ipa Payload
-          ls -lh M03Watch-v3.4.59.ipa
+          zip -q -r M03Watch-v3.4.60.ipa Payload
+          ls -lh M03Watch-v3.4.60.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.59-IPA
-          path: M03Watch-v3.4.59.ipa
+          name: M03Watch-v3.4.60-IPA
+          path: M03Watch-v3.4.60.ipa
           retention-days: 30
 
