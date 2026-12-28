@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.53"
-              CURRENT_PROJECT_VERSION: "93"
+              MARKETING_VERSION: "3.4.54"
+              CURRENT_PROJECT_VERSION: "94"
           targets:
             M03Watch:
               type: application
@@ -106,6 +106,7 @@ jobs:
                   ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
           PROJECT_EOF
           mkdir -p iPhoneApp/Assets.xcassets/AppIcon.appiconset WatchApp/Assets.xcassets/AppIcon.appiconset
+          mkdir -p Shared
           mkdir -p Shared
           mkdir -p Shared
           mkdir -p Shared
@@ -186,11 +187,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.53</string>
+            <string>3.4.54</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>93</string>
+            <string>94</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -217,9 +218,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.53</string>
+            <string>3.4.54</string>
             <key>CFBundleVersion</key>
-            <string>93</string>
+            <string>94</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -242,6 +243,20 @@ jobs:
           </plist>
 
           WATCH_PLIST_EOF
+          cat > Shared/BundleImage.swift <<'WATCH_BUNDLEIMAGE_EOF'
+          import SwiftUI
+          func bundledImage(_ name: String, fallback: String = "car.fill") -> Image {
+          let dir = Bundle.main.bundlePath as NSString
+          for ext in ["png", "jpg", "jpeg"] {
+          let p = dir.appendingPathComponent(name + "." + ext)
+          if FileManager.default.fileExists(atPath: p), let ui = UIImage(contentsOfFile: p) {
+          return Image(uiImage: ui)
+          }
+          }
+          if let ui = UIImage(named: name) { return Image(uiImage: ui) }
+          return Image(systemName: fallback)
+          }
+          WATCH_BUNDLEIMAGE_EOF
           cat > Shared/CarSkins.swift <<'WATCH_CARSKINS_EOF'
           import Foundation
           struct CarSkin: Identifiable, Equatable {
@@ -3439,7 +3454,7 @@ jobs:
           } label: {
           VStack(spacing: 5) {
           if let name = Self.officialIconName(for: action) {
-          Image(name)
+          bundledImage(name)
           .resizable().scaledToFit()
           .frame(height: 18)
           } else {
@@ -3612,7 +3627,7 @@ jobs:
           }.font(.footnote).frame(height: h * 0.14)
           HStack(spacing: 4) {
           tiresColumn(0)
-          Image("skin_topdown_white").resizable().scaledToFit()
+          bundledImage("skin_topdown_white").resizable().scaledToFit()
           tiresColumn(1)
           }.frame(height: h * 0.44)
           HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -3648,7 +3663,7 @@ jobs:
           Text(s.charging == true ? "充电中" : daysRemaining)
           }.font(.system(size: 12, weight: .semibold)).frame(height: h * 0.079)
           Color.clear.frame(height: h * 0.33).overlay {
-          Image("skin_" + model.skinId).resizable().scaledToFit()
+          bundledImage("skin_" + model.skinId).resizable().scaledToFit()
           .frame(width: width * 1.19).offset(x: -width * 0.012, y: -2).shadow(radius: 6, y: 5)
           }
           Button {
@@ -4769,7 +4784,7 @@ jobs:
           VStack(spacing: 16) {
           ZStack {
           VehicleBackdrop(theme: HeroTheme(rawValue: hero) ?? .studio)
-          Image("skin_" + selectedId).resizable().scaledToFit()
+          bundledImage("skin_" + selectedId).resizable().scaledToFit()
           .scaleEffect(1.13).offset(y: 20).shadow(radius: 8, y: 8)
           .id(selectedId).transition(.opacity)
           }.frame(height: 235).clipShape(RoundedRectangle(cornerRadius: 24))
@@ -4899,7 +4914,7 @@ jobs:
           }.clipped()
           }
           } else if theme == .lake {
-          Image("fjord.jpg").resizable().overlay(
+          bundledImage("fjord.jpg", fallback: "photo").resizable().overlay(
           LinearGradient(
           colors: [.black.opacity(0.12), .clear, .clear, .black.opacity(0.36)], startPoint: .top,
           endPoint: .bottom))
@@ -10304,7 +10319,7 @@ jobs:
           if control.activeCmd == item.cmd {
           ProgressView().tint(item.on ? .white : PhoneTheme.ink)
           } else {
-          Image(item.asset).resizable().scaledToFit().frame(height: 20)
+          bundledImage(item.asset).resizable().scaledToFit().frame(height: 20)
           }
           }.frame(width: 51, height: 51)
           .overlay(alignment: .topTrailing) {
@@ -10964,13 +10979,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.53.ipa Payload
-          ls -lh M03Watch-v3.4.53.ipa
+          zip -q -r M03Watch-v3.4.54.ipa Payload
+          ls -lh M03Watch-v3.4.54.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.53-IPA
-          path: M03Watch-v3.4.53.ipa
+          name: M03Watch-v3.4.54-IPA
+          path: M03Watch-v3.4.54.ipa
           retention-days: 30
 
