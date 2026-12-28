@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.60"
-              CURRENT_PROJECT_VERSION: "100"
+              MARKETING_VERSION: "3.4.61"
+              CURRENT_PROJECT_VERSION: "101"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.60</string>
+            <string>3.4.61</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>100</string>
+            <string>101</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.60</string>
+            <string>3.4.61</string>
             <key>CFBundleVersion</key>
-            <string>100</string>
+            <string>101</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -308,14 +308,18 @@ jobs:
           let key = normalizedId(id)
           return paintCatalog.first { $0.id == key }?.hex ?? "#e9edf2"
           }
+          private static let paint3D: [String: (Double, Double, Double)] = [
+          "white": (0.97, 0.96, 0.94),
+          "black": (0.09, 0.10, 0.12),
+          "glacierblue": (0.60, 0.78, 0.86),
+          "porcelainblue": (0.52, 0.68, 0.84),
+          "mirroskpink": (0.95, 0.77, 0.78),
+          "green": (0.20, 0.62, 0.40),
+          "gold": (0.93, 0.82, 0.47),
+          "red": (0.86, 0.18, 0.18),
+          ]
           static func paintColor(for id: String) -> (Double, Double, Double) {
-          let hex = swatchHex(for: id).replacingOccurrences(of: "#", with: "")
-          var v: UInt64 = 0
-          Scanner(string: hex).scanHexInt64(&v)
-          let r = Double((v >> 16) & 0xff) / 255.0
-          let g = Double((v >> 8) & 0xff) / 255.0
-          let b = Double(v & 0xff) / 255.0
-          return (r, g, b)
+          paint3D[normalizedId(id)] ?? (0.97, 0.96, 0.94)
           }
           static func liveryText(for id: String) -> String { "" }
           }
@@ -4356,6 +4360,21 @@ jobs:
           web.scrollView.isScrollEnabled = false
           web.scrollView.bounces = false
           web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          let keepViewJS = """
+          (function(){
+          var t=null;
+          window.__m03CurView = window.__m03CurView || 'front34';
+          window.addEventListener('resize', function(){
+          if (t) clearTimeout(t);
+          t = setTimeout(function(){
+          if (!window.M03) return;
+          window.M03.view(window.__m03CurView || 'front34');
+          }, 340);
+          });
+          })();
+          """
+          config.userContentController.addUserScript(
+          WKUserScript(source: keepViewJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
           if let url = Bundle.main.url(forResource: "car3d-official", withExtension: "html") {
           web.loadFileURL(url, allowingReadAccessTo: url)
           }
@@ -4398,6 +4417,7 @@ jobs:
           private var lastLights: [String: Bool]?
           private var lastView: String?
           private var lastColor: (Double, Double, Double)?
+          private var lastNight: Bool?
           private var lastLivery: Bool?
           private var lastLiveryText: String?
           init(ready: Binding<Bool>) { self.ready = ready }
@@ -4443,13 +4463,20 @@ jobs:
           }
           lastLights = lights
           }
-          if let view = view, force || view != lastView {
-          cmds.append("window.M03.view('\(view)');")
-          lastView = view
+          if night && (force || colorChanged || !cmds.isEmpty || lastNight != true) {
+          cmds.append("window.M03.night(true);")
+          lastNight = true
+          } else if !night && lastNight == true {
+          cmds.append("window.M03.night(false);")
+          lastNight = false
           }
-          if night && (force || !cmds.isEmpty) { cmds.append("window.M03.night(true);") }
+          let effectiveView = view ?? (night ? "front34" : nil)
+          if let v = effectiveView, force || v != lastView || night {
+          cmds.append("window.__m03CurView='\(v)';window.M03.view('\(v)');")
+          lastView = v
+          }
           if resetTick != lastResetTick {
-          cmds.append("window.M03.resetView();")
+          cmds.append("window.__m03CurView='front34';window.M03.resetView();")
           lastView = nil
           lastResetTick = resetTick
           }
@@ -10841,13 +10868,13 @@ jobs:
           ready: $home3DReady,
           parts: nil,
           lights: nil,
-          view: nil,
+          view: "front34",
           night: true,
           locked: carLock.locked,
           resetTick: 0
           )
-          .frame(width: w, height: w * 0.5385)
-          .offset(x: -w * 0.10, y: -9)
+          .frame(width: w, height: w * 0.475)
+          .offset(x: w * 0.0365, y: -w * 0.045)
           }
           if !home3DReady {
           Image(uiImage: PhoneCarAssets.image(for: skin.skinId) ?? UIImage())
@@ -11631,13 +11658,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.60.ipa Payload
-          ls -lh M03Watch-v3.4.60.ipa
+          zip -q -r M03Watch-v3.4.61.ipa Payload
+          ls -lh M03Watch-v3.4.61.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.60-IPA
-          path: M03Watch-v3.4.60.ipa
+          name: M03Watch-v3.4.61-IPA
+          path: M03Watch-v3.4.61.ipa
           retention-days: 30
 
