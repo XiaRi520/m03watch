@@ -4742,9 +4742,9 @@ jobs:
           locked: carLock.locked,
           resetTick: viewResetTick
           )
-          }
-          .position(x: geo.size.width / 2, y: geo.size.height * 0.47)
           .frame(width: geo.size.width, height: geo.size.height * 0.64)
+          .position(x: geo.size.width / 2, y: geo.size.height * 0.47)
+          }
           .ignoresSafeArea()
           .opacity(ready ? 1 : 0.01)
           .task(id: ready) {
