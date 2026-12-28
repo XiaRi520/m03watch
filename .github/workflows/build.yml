@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.50"
-              CURRENT_PROJECT_VERSION: "90"
+              MARKETING_VERSION: "3.4.51"
+              CURRENT_PROJECT_VERSION: "91"
           targets:
             M03Watch:
               type: application
@@ -747,11 +747,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.50</string>
+            <string>3.4.51</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>90</string>
+            <string>91</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -777,9 +777,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.50</string>
+            <string>3.4.51</string>
             <key>CFBundleVersion</key>
-            <string>90</string>
+            <string>91</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4208,7 +4208,13 @@ jobs:
           Section {
           Toggle("启用直连车控", isOn: Binding(
           get: { direct.enabled },
-          set: { direct.setEnabled($0) }
+          set: { on in
+          if on && !direct.credentialsReady {
+          direct.statusText = "正在自动获取直连授权…"
+          Task { await direct.fetchCredentialsFromServer() }
+          }
+          direct.setEnabled(on)
+          }
           ))
           HStack {
           Circle().frame(width: 7, height: 7)
@@ -4219,19 +4225,26 @@ jobs:
           DirectCredentialsView()
           } label: {
           HStack {
-          Label("导入直连授权信息", systemImage: "key.fill")
+          Label("手动导入授权信息", systemImage: "key.fill")
           Spacer()
           Text(direct.credentialsReady ? "已就绪" : "未导入")
           .font(.caption).foregroundColor(.secondary)
           }
           }
           if direct.credentialsReady {
+          Button("重新获取授权") {
+          Task { _ = await direct.fetchCredentialsFromServer() }
+          }
           Button("清除直连授权", role: .destructive) { directClearConfirm = true }
+          } else {
+          Button("重新获取授权") {
+          Task { _ = await direct.fetchCredentialsFromServer() }
+          }
           }
           } header: {
           Text("直连车控")
           } footer: {
-          Text("开启后由手机直接下发车控指令；授权信息仅保存在本机钥匙串，失败时不会假报成功。")
+          Text("开启后由手机直接下发车控指令，首次开启自动从车况服务获取授权（与车控令牌同源），无需手动导入；授权仅保存在本机钥匙串，失败时不会假报成功。")
           }
           .alert("清除直连授权", isPresented: $directClearConfirm) {
           Button("取消", role: .cancel) {}
@@ -4559,7 +4572,7 @@ jobs:
           Text("M03 手表助手").font(.title2.bold())
           Text("24 款小鹏 MONA M03 的车况上 Apple Watch。车况每 3 秒自动刷新，车控由手表直连更新服务发给车辆，不需要 iPhone 在旁边。")
           Text("车况地址、账号等敏感信息只存在本机，App 内不显示、不外传。")
-          Text("版本 3.4.50").font(.footnote).foregroundColor(.secondary)
+          Text("版本 3.4.51").font(.footnote).foregroundColor(.secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
@@ -5898,6 +5911,42 @@ jobs:
           enabled = false
           UserDefaults.standard.set(false, forKey: "m03_direct_enabled")
           statusText = "已清除授权信息"
+          }
+          @discardableResult
+          func fetchCredentialsFromServer() async -> Bool {
+          let root = PhoneLink.shared.savedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+          let tk = UserDefaults.standard.string(forKey: "control_token") ?? ""
+          let token = tk.isEmpty ? "m03watch" : tk
+          guard let url = URL(string: root + "/direct/credentials?token=" + token) else {
+          statusText = "授权地址无效"
+          return false
+          }
+          var req = URLRequest(url: url)
+          req.timeoutInterval = 15
+          do {
+          let (data, resp) = try await URLSession.shared.data(for: req)
+          guard (resp as? HTTPURLResponse)?.statusCode == 200,
+          let obj = XPSigner.parseJSON(data), obj["ok"] as? Bool == true,
+          let cred = obj["credentials"] as? [String: Any] else {
+          let msg = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["msg"] as? String
+          statusText = msg ?? "授权拉取失败(\((resp as? HTTPURLResponse)?.statusCode ?? -1))"
+          return false
+          }
+          let payload = (try? JSONSerialization.data(withJSONObject: cred, options: [.sortedKeys]))
+          .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+          guard importRaw(payload) else {
+          statusText = "服务端授权字段不完整"
+          return false
+          }
+          statusText = "已自动获取直连授权"
+          if enabled {
+          await ensureSession(forceMint: false)
+          }
+          return true
+          } catch {
+          statusText = "授权拉取失败：\(error.localizedDescription)"
+          return false
+          }
           }
           private func sessionRequest(host: String, path: String, body: Data = Data("{}".utf8),
           nonceSuffix: String, cfg: DirectCredentials) async throws -> [String: Any] {
@@ -9381,7 +9430,7 @@ jobs:
           .font(.system(size: 12)).foregroundColor(Theme.dim)
           Text("车况地址、账号等信息只保存在你的 iPhone 和手表上，App 内不显示，不会外泄。")
           .font(.system(size: 12)).foregroundColor(Theme.dim)
-          Text("版本 3.4.50").font(.system(size: 11)).foregroundColor(Theme.dim2)
+          Text("版本 3.4.51").font(.system(size: 11)).foregroundColor(Theme.dim2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.vertical, 4)
@@ -10454,12 +10503,12 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.50.ipa Payload
-          ls -lh M03Watch-v3.4.50.ipa
+          zip -q -r M03Watch-v3.4.51.ipa Payload
+          ls -lh M03Watch-v3.4.51.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.50-IPA
-          path: M03Watch-v3.4.50.ipa
+          name: M03Watch-v3.4.51-IPA
+          path: M03Watch-v3.4.51.ipa
           retention-days: 30
