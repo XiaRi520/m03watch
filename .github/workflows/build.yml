@@ -10788,6 +10788,11 @@ jobs:
           columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2),
           spacing: 12
           ) {
+          shortcutCells
+          }.buttonStyle(.plain)
+          }
+          @ViewBuilder
+          private var shortcutCells: some View {
           Button {
           showChargeSheet = true
           } label: {
@@ -10808,7 +10813,6 @@ jobs:
           } label: {
           oval("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条")
           }
-          }.buttonStyle(.plain)
           }
           private func oval(_ symbol: String, _ text: String, _ detail: String) -> some View {
           VStack(spacing: 5) {
