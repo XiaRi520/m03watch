@@ -6837,7 +6837,7 @@ jobs:
           .frame(minHeight: 180)
           .font(.system(size: 11, design: .monospaced))
           .autocorrectionDisabled()
-          Button("导入上方粘贴内容", role: .primary) {
+          Button("导入上方粘贴内容") {
           let r = direct.importRawDetailed(raw)
           resultOK = r.ok
           message = r.message
