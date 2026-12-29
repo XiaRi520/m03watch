@@ -10784,15 +10784,16 @@ jobs:
           }.buttonStyle(.plain)
           }
           private var shortcuts: some View {
-          LazyVGrid(
-          columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2),
-          spacing: 12
-          ) {
+          VStack(spacing: 12) {
+          HStack(spacing: 12) {
           AnyView(shortcutCharge)
-          AnyView(shortcutShowroom)
           AnyView(shortcutDetail)
+          }
+          HStack(spacing: 12) {
+          AnyView(shortcutShowroom)
           AnyView(shortcutActions)
-          }.buttonStyle(.plain)
+          }
+          }
           }
           private var shortcutCharge: some View {
           Button {
@@ -10839,8 +10840,13 @@ jobs:
           .contentShape(Capsule())
           }
           private var messageCard: some View {
-          Group {
           if let r = currentReminder {
+          AnyView(messageCardRow(r))
+          } else {
+          AnyView(EmptyView())
+          }
+          }
+          private func messageCardRow(_ r: PhoneReminder) -> some View {
           NavigationLink {
           PhoneRemindersView()
           } label: {
@@ -10880,8 +10886,6 @@ jobs:
           }
           }
           )
-          }
-          }
           }
           private var currentReminder: PhoneReminder? {
           reminders.active.max(by: { $0.createdAt < $1.createdAt })
