@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.72"
-              CURRENT_PROJECT_VERSION: "112"
+              MARKETING_VERSION: "3.4.73"
+              CURRENT_PROJECT_VERSION: "113"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.72</string>
+            <string>3.4.73</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>112</string>
+            <string>113</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.72</string>
+            <string>3.4.73</string>
             <key>CFBundleVersion</key>
-            <string>112</string>
+            <string>113</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4005,13 +4005,17 @@ jobs:
           }
           final class PhoneTabBarState: ObservableObject {
           static let shared = PhoneTabBarState()
-          @Published var hidden = false
+          @Published private(set) var hidden = false
+          var pinned = false
+          func hide() { hidden = true }
+          func show() { guard !pinned else { return }; hidden = false }
+          func reset() { pinned = false; hidden = false }
           }
           private struct PhoneHideTabBarModifier: ViewModifier {
           func body(content: Content) -> some View {
           content
-          .onAppear { PhoneTabBarState.shared.hidden = true }
-          .onDisappear { PhoneTabBarState.shared.hidden = false }
+          .onAppear { PhoneTabBarState.shared.hide() }
+          .onDisappear { PhoneTabBarState.shared.show() }
           }
           }
           extension View {
@@ -4053,6 +4057,7 @@ jobs:
           HStack(spacing: 0) {
           ForEach(0..<items.count, id: \.self) { i in
           Button {
+          PhoneTabBarState.shared.reset()
           withAnimation(.spring(duration: 0.36, bounce: 0.2)) { tab = i }
           } label: {
           HStack(spacing: 6) {
@@ -4560,7 +4565,8 @@ jobs:
           .padding(.top, 4)
           .padding(.horizontal, 22)
           .padding(.bottom, 22)
-          .background(Color.white)
+          .background(Color.white.ignoresSafeArea())
+          .presentationBackground(Color.white)
           .presentationDetents([.height(544)])
           .presentationDragIndicator(.visible)
           .presentationCornerRadius(30)
@@ -6123,7 +6129,6 @@ jobs:
           .scrollIndicators(.hidden)
           .toolbar(.hidden, for: .navigationBar)
           .onAppear {
-          PhoneTabBarState.shared.hidden = false
           if urlText.isEmpty { urlText = link.savedURL }
           controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
           carModelId = link.carModel.id
@@ -6157,6 +6162,7 @@ jobs:
           .font(.headline).padding(.bottom, 20)
           }
           .presentationDetents([.height(300)])
+          .presentationBackground(Color.white)
           }
           .sheet(isPresented: $showAppearanceSheet) { PhoneAppearanceSheetView() }
           .sheet(isPresented: $showChargeSheet) { PhoneChargeSheetView() }
@@ -6917,6 +6923,8 @@ jobs:
           }
           }
           Button {
+          PhoneTabBarState.shared.pinned = true
+          PhoneTabBarState.shared.hide()
           showPicker = true
           } label: {
           HStack {
@@ -6963,6 +6971,9 @@ jobs:
           }
           .navigationTitle("鉴权包导入")
           .scrollDismissesKeyboard(.immediately)
+          .onChange(of: showPicker) { _, presenting in
+          if !presenting { PhoneTabBarState.shared.pinned = false }
+          }
           .toolbar {
           ToolbarItemGroup(placement: .keyboard) {
           Spacer()
@@ -6971,12 +6982,13 @@ jobs:
           }
           .fileImporter(
           isPresented: $showPicker,
-          allowedContentTypes: [.json, .plainText, .data],
+          allowedContentTypes: [.json, .plainText],
           allowsMultipleSelection: false,
           onCompletion: handlePickedFile
           )
           }
           private func handlePickedFile(_ result: Result<[URL], Error>) {
+          PhoneTabBarState.shared.pinned = false
           switch result {
           case .success(let urls):
           guard let url = urls.first else {
@@ -10115,7 +10127,8 @@ jobs:
           .padding(.top, 4)
           .padding(.horizontal, 22)
           .padding(.bottom, 20)
-          .background(Color.white)
+          .background(Color.white.ignoresSafeArea())
+          .presentationBackground(Color.white)
           .presentationDetents([.height(322)])
           .presentationDragIndicator(.visible)
           .presentationCornerRadius(30)
@@ -10559,6 +10572,7 @@ jobs:
           typeSize.isAccessibilitySize ? [.medium, .large] : [.height(206), .medium]
           )
           .presentationDragIndicator(.visible).presentationCornerRadius(30)
+          .presentationBackground(Color.white)
           }
           .alert(
           "暂时无法操作", isPresented: Binding(get: { rejected != nil }, set: { if !$0 { rejected = nil } })
@@ -11526,13 +11540,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.72.ipa Payload
-          ls -lh M03Watch-v3.4.72.ipa
+          zip -q -r M03Watch-v3.4.73.ipa Payload
+          ls -lh M03Watch-v3.4.73.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.72-IPA
-          path: M03Watch-v3.4.72.ipa
+          name: M03Watch-v3.4.73-IPA
+          path: M03Watch-v3.4.73.ipa
           retention-days: 30
 
