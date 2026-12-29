@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.73"
-              CURRENT_PROJECT_VERSION: "113"
+              MARKETING_VERSION: "3.4.74"
+              CURRENT_PROJECT_VERSION: "114"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.73</string>
+            <string>3.4.74</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>113</string>
+            <string>114</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.73</string>
+            <string>3.4.74</string>
             <key>CFBundleVersion</key>
-            <string>113</string>
+            <string>114</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -3976,6 +3976,7 @@ jobs:
           WATCH_WATCHSAFETY_EOF
           cat > iPhoneApp/M03WatchApp.swift <<'IOS_M03WATCHAPP_EOF'
           import SwiftUI
+          import UniformTypeIdentifiers
           @main
           struct M03WatchApp: App {
           @Environment(\.scenePhase) private var phase
@@ -4010,6 +4011,13 @@ jobs:
           func hide() { hidden = true }
           func show() { guard !pinned else { return }; hidden = false }
           func reset() { pinned = false; hidden = false }
+          func setHidden(_ value: Bool) { hidden = value }
+          }
+          final class PhoneFilePicker: ObservableObject {
+          static let shared = PhoneFilePicker()
+          @Published var isPresented = false
+          @Published var pickedURL: URL?
+          @Published var pickCount = 0
           }
           private struct PhoneHideTabBarModifier: ViewModifier {
           func body(content: Content) -> some View {
@@ -4024,6 +4032,7 @@ jobs:
           struct PhoneRootView: View {
           @State private var tab = 0
           @ObservedObject private var tabBarState = PhoneTabBarState.shared
+          @ObservedObject private var picker = PhoneFilePicker.shared
           @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private let items: [(title: String, icon: String)] = [
           ("车况", "car"), ("统计", "chart.bar"), ("设置", "slider.horizontal.3"),
@@ -4087,6 +4096,23 @@ jobs:
           }
           .animation(.easeInOut(duration: 0.22), value: tabBarState.hidden)
           .background(PhoneTheme.bg)
+          .fileImporter(
+          isPresented: $picker.isPresented,
+          allowedContentTypes: [.item],
+          allowsMultipleSelection: false,
+          onCompletion: { result in
+          switch result {
+          case .success(let urls):
+          if let url = urls.first {
+          picker.pickedURL = url
+          picker.pickCount += 1
+          }
+          case .failure:
+          break
+          }
+          picker.isPresented = false
+          }
+          )
           }
           }
           IOS_M03WATCHAPP_EOF
@@ -6057,6 +6083,9 @@ jobs:
           cat > iPhoneApp/Settings/PhoneSettingsView.swift <<'IOS_PHONESETTINGSVIEW_EOF'
           import SwiftUI
           import UniformTypeIdentifiers
+          enum SettingsRoute: Hashable {
+          case safety, actionLog, charge, car3d, detail, connection, about, reminders, credentials
+          }
           struct PhoneSettingsView: View {
           @StateObject private var link = PhoneLink.shared
           @ObservedObject private var reminders = PhoneReminderStore.shared
@@ -6086,7 +6115,7 @@ jobs:
           @AppStorage(HeroTheme.storageKey) private var heroTheme = HeroTheme.studio.rawValue
           @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var showAppearanceSheet = false
-          @State private var showChargeSheet = false
+          @State private var settingsPath: [SettingsRoute] = []
           private var chargeSummary: String {
           guard let status = carModel.status else { return "—" }
           let limit = status.chargeLimit.map { "\($0)%" } ?? "—"
@@ -6094,7 +6123,25 @@ jobs:
           return limit + " · " + schedule
           }
           var body: some View {
-          NavigationStack { productionScroll }
+          NavigationStack(path: $settingsPath) {
+          productionScroll
+          .navigationDestination(for: SettingsRoute.self) { route in
+          routeView(route).toolbar(.visible, for: .navigationBar)
+          }
+          }
+          }
+          @ViewBuilder private func routeView(_ route: SettingsRoute) -> some View {
+          switch route {
+          case .safety: PhoneSafetyAlertsView()
+          case .actionLog: ActionLogView()
+          case .charge: PhoneChargeView()
+          case .car3d: PhoneCar3DView()
+          case .detail: PhoneDetailView()
+          case .connection: connectionForm
+          case .about: PhoneAboutView()
+          case .reminders: PhoneRemindersView()
+          case .credentials: DirectCredentialsView()
+          }
           }
           private var lifeColorInk: Color { Color(red: 0.125, green: 0.141, blue: 0.129) }
           private var lifeMuted: Color { Color(red: 0.416, green: 0.439, blue: 0.42) }
@@ -6140,6 +6187,9 @@ jobs:
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { sentryAutoSave = true }
           }
           .onDisappear { cacheSentryLocally() }
+          .onChange(of: settingsPath.count) { _, count in
+          PhoneTabBarState.shared.setHidden(count > 0)
+          }
           .onChange(of: urlText) { _, newValue in
           var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
           while t.hasSuffix("/") { t.removeLast() }
@@ -6165,7 +6215,6 @@ jobs:
           .presentationBackground(Color.white)
           }
           .sheet(isPresented: $showAppearanceSheet) { PhoneAppearanceSheetView() }
-          .sheet(isPresented: $showChargeSheet) { PhoneChargeSheetView() }
           }
           @State private var showTimeSheet = false
           @AppStorage("m03_reduce_motion_pref") private var reduceMotionPref = false
@@ -6283,15 +6332,11 @@ jobs:
           }
           private var mainLinksCard: some View {
           VStack(spacing: 0) {
-          lifeActionLink("bolt", "充电上限与预约", chargeSummary) { showChargeSheet = true }
+          lifeLink("bolt", "充电上限与预约", chargeSummary, .charge)
           Divider().overlay(lifeLine)
-          lifeLink("checkmark.shield", "安全预警", sentryEvents.events.isEmpty ? "暂无预警" : "\(sentryEvents.events.count) 条") {
-          PhoneSafetyAlertsView()
-          }
+          lifeLink("checkmark.shield", "安全预警", sentryEvents.events.isEmpty ? "暂无预警" : "\(sentryEvents.events.count) 条", .safety)
           Divider().overlay(lifeLine)
-          lifeLink("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条") {
-          ActionLogView()
-          }
+          lifeLink("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条", .actionLog)
           }
           .padding(.horizontal, 16).padding(.vertical, 3)
           .background(.white, in: RoundedRectangle(cornerRadius: 21))
@@ -6334,7 +6379,7 @@ jobs:
           }
           }.padding(.vertical, 11)
           Divider().overlay(lifeLine)
-          lifeLink("cube", "3D 展厅", "") { PhoneCar3DView() }
+          lifeLink("cube", "3D 展厅", "", .car3d)
           Divider().overlay(lifeLine)
           HStack(spacing: 8) {
           Image(systemName: "lock.fill").font(.system(size: 18)).foregroundColor(lifeColorInk)
@@ -6361,24 +6406,27 @@ jobs:
           .padding(.horizontal, 16).padding(.vertical, 3)
           .background(.white, in: RoundedRectangle(cornerRadius: 21))
           }
-          private var aboutLinksCard: some View {
-          VStack(spacing: 0) {
-          lifeLink("car", "车辆信息", "MONA M03") { PhoneDetailView() }
-          Divider().overlay(lifeLine)
-          lifeLink("dot.radiowaves.left.and.right", "连接与自检", carModel.errorText == nil ? "已连接" : "离线缓存") {
+          private var connectionForm: some View {
           Form {
           modelSection
           addressSection
           tokenSection
           statsPeriodSection
           notificationSection
-          }.navigationTitle("连接与自检")
           }
+          .navigationTitle("连接与自检")
+          .toolbar(.visible, for: .navigationBar)
+          }
+          private var aboutLinksCard: some View {
+          VStack(spacing: 0) {
+          lifeLink("car", "车辆信息", "MONA M03", .detail)
+          Divider().overlay(lifeLine)
+          lifeLink("dot.radiowaves.left.and.right", "连接与自检", carModel.errorText == nil ? "已连接" : "离线缓存", .connection)
           Divider().overlay(lifeLine)
           lifeLink(
           "info.circle", "关于",
-          Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-          ) { PhoneAboutView() }
+          Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "", .about
+          )
           }
           .padding(.horizontal, 16).padding(.vertical, 3)
           .background(.white, in: RoundedRectangle(cornerRadius: 21))
@@ -6466,12 +6514,10 @@ jobs:
           .frame(minHeight: 52).contentShape(Rectangle())
           }.buttonStyle(.plain)
           }
-          private func lifeLink<Dest: View>(
-          _ icon: String, _ title: String, _ value: String, @ViewBuilder _ destination: () -> Dest
+          private func lifeLink(
+          _ icon: String, _ title: String, _ value: String, _ route: SettingsRoute
           ) -> some View {
-          NavigationLink {
-          destination().hideRootTabBar()
-          } label: {
+          NavigationLink(value: route) {
           HStack(spacing: 8) {
           Image(systemName: icon).font(.system(size: 18)).foregroundColor(lifeColorInk)
           .frame(width: 19, alignment: .leading)
@@ -6531,9 +6577,7 @@ jobs:
           .foregroundColor(direct.connected ? PhoneAccent.color(accentId) : .secondary)
           Text(direct.statusText).font(.footnote).foregroundColor(.secondary)
           }
-          NavigationLink {
-          DirectCredentialsView().hideRootTabBar()
-          } label: {
+          NavigationLink(value: SettingsRoute.credentials) {
           HStack {
           Label("导入鉴权包", systemImage: "key.fill")
           Spacer()
@@ -6601,9 +6645,7 @@ jobs:
           }
           private var notificationSection: some View {
           Section {
-          NavigationLink {
-          PhoneRemindersView().hideRootTabBar()
-          } label: {
+          NavigationLink(value: SettingsRoute.reminders) {
           HStack {
           Label("智能提醒", systemImage: "bell.badge.fill")
           Spacer()
@@ -6908,10 +6950,10 @@ jobs:
           @State private var message = ""
           @State private var resultOK = false
           @State private var showManual = false
-          @State private var showPicker = false
           @State private var pickedName = ""
           @FocusState private var editorFocused: Bool
           @ObservedObject private var direct = DirectCarControl.shared
+          @ObservedObject private var picker = PhoneFilePicker.shared
           var body: some View {
           Form {
           Section {
@@ -6923,9 +6965,7 @@ jobs:
           }
           }
           Button {
-          PhoneTabBarState.shared.pinned = true
-          PhoneTabBarState.shared.hide()
-          showPicker = true
+          picker.isPresented = true
           } label: {
           HStack {
           Label("选择鉴权包文件", systemImage: "doc.badge.plus")
@@ -6970,9 +7010,10 @@ jobs:
           }
           }
           .navigationTitle("鉴权包导入")
+          .toolbar(.visible, for: .navigationBar)
           .scrollDismissesKeyboard(.immediately)
-          .onChange(of: showPicker) { _, presenting in
-          if !presenting { PhoneTabBarState.shared.pinned = false }
+          .onChange(of: picker.pickCount) { _, _ in
+          if let url = picker.pickedURL { handlePickedFile(url) }
           }
           .toolbar {
           ToolbarItemGroup(placement: .keyboard) {
@@ -6980,20 +7021,11 @@ jobs:
           Button("完成") { editorFocused = false }
           }
           }
-          .fileImporter(
-          isPresented: $showPicker,
-          allowedContentTypes: [.json, .plainText],
-          allowsMultipleSelection: false,
-          onCompletion: handlePickedFile
-          )
           }
-          private func handlePickedFile(_ result: Result<[URL], Error>) {
-          PhoneTabBarState.shared.pinned = false
-          switch result {
-          case .success(let urls):
-          guard let url = urls.first else {
+          private func handlePickedFile(_ url: URL) {
+          if url.hasDirectoryPath {
           resultOK = false
-          message = "未选择文件，可改用手动粘贴内容导入。"
+          message = "选中的是文件夹，请选择鉴权包 .json 文件。"
           return
           }
           pickedName = url.lastPathComponent
@@ -7014,10 +7046,6 @@ jobs:
           } catch {
           resultOK = false
           message = "文件读取失败：\(error.localizedDescription)。可改用手动粘贴内容导入。"
-          }
-          case .failure(let err):
-          resultOK = false
-          message = "选择文件失败：\(err.localizedDescription)。可改用手动粘贴内容导入。"
           }
           }
           }
@@ -10038,80 +10066,61 @@ jobs:
           cat > iPhoneApp/Vehicle/PhoneChargeView.swift <<'IOS_PHONECHARGEVIEW_EOF'
           import SwiftUI
           struct PhoneChargeView: View {
-          var body: some View {
-          NavigationStack { PhoneChargeSheetView() }
-          .navigationTitle("充电管理")
-          }
-          }
-          struct PhoneChargeSheetView: View {
           @ObservedObject private var model = PhoneCarModel.shared
           @ObservedObject private var control = PhoneControl.shared
-          @Environment(\.dismiss) private var dismiss
           @State private var limit = 80
           @State private var confirm = false
+          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var s: PhoneStatus? { model.status }
           private var canSetLimit: Bool {
           !control.busy && model.errorText == nil && s?.ok == true && (s?.speedKmh ?? 0) == 0
           }
           private var ink: Color { Color(red: 0.125, green: 0.129, blue: 0.125) }
-          @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           private var muted: Color { Color(red: 0.408, green: 0.412, blue: 0.396) }
-          private var summaryLine: String {
-          let soc = s?.soc.map { "\($0)%" } ?? "—"
-          let range = s?.rangeKm.map { "\($0) km" } ?? "—"
-          let state: String
-          if s?.charging == true {
-          state = s?.chargeLeftMinutes.map { "剩余 \($0) 分钟" } ?? "正在充电"
-          } else if model.errorText != nil {
-          state = "离线缓存"
-          } else if s?.gunConnected == true {
-          state = "已插枪"
-          } else {
-          state = "充电枪未连接"
-          }
-          return "\(soc) · \(range) · \(state)"
-          }
           private var scheduleTime: String {
           if s?.chargeScheduled == true, let t = s?.chargeStart, !t.isEmpty { return t }
           return "22:00"
           }
           var body: some View {
-          VStack(alignment: .leading, spacing: 0) {
+          ScrollView {
+          VStack(alignment: .leading, spacing: 22) {
           HStack {
-          Text("充电管理").font(.system(size: 21, weight: .bold)).foregroundColor(ink)
-          Spacer()
-          Button { dismiss() } label: {
-          Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
+          Text(s?.soc.map { "\($0)%" } ?? "—")
+          .font(.system(size: 64, weight: .medium)).tracking(-2)
           .foregroundColor(ink)
-          .frame(width: 34, height: 34)
-          .background(Color(red: 0.929, green: 0.945, blue: 0.965), in: Circle())
-          }.buttonStyle(.plain)
+          Spacer()
+          VStack(alignment: .trailing, spacing: 6) {
+          Text(s?.rangeKm.map { "\($0) km" } ?? "—")
+          .font(.title2.bold()).foregroundColor(ink)
+          Text(
+          s?.charging == true
+          ? "充电中"
+          : (s?.gunConnected == true ? "已插枪" : "未充电")
+          ).font(.system(size: 13)).foregroundColor(muted)
           }
-          .frame(height: 34)
-          Text(summaryLine)
-          .font(.system(size: 14)).foregroundColor(muted)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.top, 12).padding(.bottom, 14)
+          }
+          ProgressView(value: Double(s?.soc ?? 0), total: 100)
+          .tint(PhoneAccent.color(accentId))
+          if s?.charging == true {
+          VStack(spacing: 10) {
+          LabeledContent("剩余时间", value: s?.chargeLeftMinutes.map { "\($0) 分钟" } ?? "—")
+          LabeledContent(
+          "充电功率", value: s?.chargePowerKw.map { String(format: "%.1f kW", $0) } ?? "—")
+          LabeledContent("电压", value: s?.chargeVoltageV.map { String(format: "%.0f V", $0) } ?? "—")
+          LabeledContent("电流", value: s?.chargeCurrentA.map { String(format: "%.1f A", $0) } ?? "—")
+          }
+          .font(.system(size: 14)).foregroundColor(ink)
+          }
+          Divider().overlay(Color(red: 0.922, green: 0.925, blue: 0.914))
           HStack {
           Text("充电上限").font(.system(size: 15)).foregroundColor(ink)
           Spacer()
           Text("\(limit)%").font(.system(size: 15, weight: .bold)).foregroundColor(ink)
           }
-          .frame(minHeight: 28)
           Slider(
           value: Binding(get: { Double(limit) }, set: { limit = Int($0) }), in: 50...100, step: 5
           )
-          .tint(Color(red: 0.66, green: 0.67, blue: 0.68))
-          .padding(.vertical, 10)
-          HStack {
-          Text("已预约 · 只读").font(.system(size: 12)).foregroundColor(muted)
-          Spacer()
-          Text(scheduleTime).font(.system(size: 15, weight: .bold)).foregroundColor(ink)
-          }
-          .frame(minHeight: 30)
-          if (s?.speedKmh ?? 0) > 0 {
-          Text("停车后可设置充电上限").font(.footnote).foregroundColor(muted).padding(.top, 6)
-          }
+          .tint(PhoneAccent.color(accentId))
           Button {
           confirm = true
           } label: {
@@ -10122,23 +10131,29 @@ jobs:
           .buttonStyle(.plain)
           .disabled(!canSetLimit)
           .opacity(canSetLimit ? 1 : 0.55)
-          .padding(.top, 14)
+          if (s?.speedKmh ?? 0) > 0 {
+          Text("停车后可设置充电上限").font(.footnote).foregroundColor(muted)
           }
-          .padding(.top, 4)
-          .padding(.horizontal, 22)
-          .padding(.bottom, 20)
-          .background(Color.white.ignoresSafeArea())
-          .presentationBackground(Color.white)
-          .presentationDetents([.height(322)])
-          .presentationDragIndicator(.visible)
-          .presentationCornerRadius(30)
+          HStack {
+          Text("已预约 · 只读").font(.system(size: 12)).foregroundColor(muted)
+          Spacer()
+          Text(scheduleTime).font(.system(size: 15, weight: .bold)).foregroundColor(ink)
+          }
+          if let feedback = control.feedback {
+          Text(feedback).font(.footnote).foregroundColor(muted)
+          }
+          }
+          .padding(20)
+          }
+          .background(Color.white)
+          .navigationTitle("充电管理")
+          .toolbar(.visible, for: .navigationBar)
           .onAppear { limit = s?.chargeLimit ?? 80 }
           .alert("充电上限设为 \(limit)%？", isPresented: $confirm) {
           Button("取消", role: .cancel) {}
           Button("确定") {
           guard canSetLimit else { return }
           control.send("setChargeLimit", label: "充电上限 \(limit)%", value: limit, retry: false)
-          dismiss()
           }
           } message: {
           Text("确认后将向车辆下发充电上限。")
@@ -10513,7 +10528,6 @@ jobs:
           @State private var showroom = false
           @State private var showReminders = false
           @State private var showAppearanceSheet = false
-          @State private var showChargeSheet = false
           @State private var pending: DriveAction?
           @State private var rejected: String?
           private var status: PhoneStatus? { model.status }
@@ -10566,7 +10580,6 @@ jobs:
           .navigationDestination(isPresented: $showReminders) { PhoneRemindersView() }
           .fullScreenCover(isPresented: $showroom) { PhoneCar3DView() }
           .sheet(isPresented: $showAppearanceSheet) { PhoneAppearanceSheetView() }
-          .sheet(isPresented: $showChargeSheet) { PhoneChargeSheetView() }
           .sheet(item: $pending) { action in
           confirmation(action).presentationDetents(
           typeSize.isAccessibilitySize ? [.medium, .large] : [.height(206), .medium]
@@ -10619,8 +10632,8 @@ jobs:
           Text("km").font(.title3.weight(.medium))
           }.lineLimit(1).minimumScaleFactor(0.6)
           Spacer(minLength: 4)
-          Button {
-          showChargeSheet = true
+          NavigationLink {
+          PhoneChargeView().hideRootTabBar()
           } label: {
           battery
           }
@@ -10895,8 +10908,8 @@ jobs:
           }
           }
           private var shortcutCharge: some View {
-          Button {
-          showChargeSheet = true
+          NavigationLink {
+          PhoneChargeView().hideRootTabBar()
           } label: {
           oval("bolt", "充电管理", status?.chargeLimit.map { "上限 \($0)%" } ?? "")
           }
@@ -11540,13 +11553,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.73.ipa Payload
-          ls -lh M03Watch-v3.4.73.ipa
+          zip -q -r M03Watch-v3.4.74.ipa Payload
+          ls -lh M03Watch-v3.4.74.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.73-IPA
-          path: M03Watch-v3.4.73.ipa
+          name: M03Watch-v3.4.74-IPA
+          path: M03Watch-v3.4.74.ipa
           retention-days: 30
 
