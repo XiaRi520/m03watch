@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.67"
-              CURRENT_PROJECT_VERSION: "107"
+              MARKETING_VERSION: "3.4.68"
+              CURRENT_PROJECT_VERSION: "108"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.67</string>
+            <string>3.4.68</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>107</string>
+            <string>108</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.67</string>
+            <string>3.4.68</string>
             <key>CFBundleVersion</key>
-            <string>107</string>
+            <string>108</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -5504,6 +5504,14 @@ jobs:
           if s.doorLocked == false, (s.speedKmh ?? 0) == 0 {
           add("unlocked_parked", "lock.open.fill", "车辆静止但未上锁", "车辆已停稳却处于解锁状态，建议锁车。", "warn")
           }
+          if (s.speedKmh ?? 0) > 0 {
+          if s.doorsClosed == false {
+          add("door_open_driving", "car.fill", "行驶中车门未关", "车辆正在行驶，请立即确认车门状态，确保安全后尽快处理。", "warn")
+          }
+          if s.windowsClosed == false {
+          add("window_open_driving", "car.fill", "行驶中车窗未关", "车辆正在行驶且车窗未关，注意风噪与车内物品，必要时先安全处理。", "warn")
+          }
+          }
           let tireNames = ["左前", "右前", "左后", "右后"]
           let lowTires = s.tires.enumerated().compactMap { idx, value -> String? in
           guard let v = value, v > 0, v < 190, idx < tireNames.count else { return nil }
@@ -5531,12 +5539,34 @@ jobs:
           if s.charging == true, let soc = s.soc, let limit = s.chargeLimit, soc >= limit, limit >= 95 {
           add("charge_full_idle", "battery.100.bolt", "已充满未拔枪", "电量已到 \(soc)% 且上限设得较高，建议拔枪并日常把上限调到 90%。", "info")
           }
+          if s.chargeScheduled == true {
+          let when = s.chargeStart ?? s.chargeScheduleEnd ?? ""
+          let brief = when.isEmpty ? "预约充电已设置" : "预约充电将于 \(when) 开始"
+          add("charge_scheduled", "clock.badge", "预约充电", "\(brief)，请留意充电状态。", "info")
+          }
+          if s.charging == true, let mins = s.chargeLeftMinutes, mins > 0 {
+          let h = mins / 60, m = mins % 60
+          let txt = h > 0 ? "预计还需 \(h) 小时 \(m) 分充满" : "预计还需 \(m) 分充满"
+          add("charge_eta", "bolt.badge.clock.fill", "充电进行中", "\(txt)，可留意充电状态。", "info")
+          }
+          if let t = s.insideTemp, t >= 40 {
+          add("cabin_hot", "thermometer.high", "车内温度偏高", "座舱温度已达 \(Int(t))℃，暴晒后建议远程开启空调降温再上车。", "warn")
+          }
+          let hotTires = s.tireTemps.enumerated().compactMap { idx, value -> String? in
+          guard let v = value, v >= 60, idx < tireNames.count else { return nil }
+          return String(format: "%@ %.0f℃", tireNames[idx], v)
+          }
+          if !hotTires.isEmpty {
+          add("tire_hot", "gauge.with.dots.gauge.fill", "胎温偏高", "\(hotTires.joined(separator: "、"))。长时间行驶后建议停车降温，避免损伤轮胎。", "warn")
+          }
           if s.sentryOn == true, let soc = s.soc, soc <= 30 {
           add("sentry_low_battery", "shield.fill", "哨兵模式耗电", "哨兵开启且电量仅 \(soc)%，长时间停放建议补电或暂时关闭哨兵。", "info")
           }
           if let fc = forecast, fc.days <= 10 {
-          add("range_forecast_low", "bolt.badge.clock.fill", "建议安排充电",
-          fc.detailText, fc.days <= 5 ? "warn" : "info")
+          let totalMinutes = (fc.days * 24 + fc.hours) * 60
+          add("range_forecast_low", "bolt.badge.clock.fill", "电池保护充电",
+          "预计 \(totalMinutes / 60) 小时 \(totalMinutes % 60) 分后跌到 100KM 保护线，请及时充电。",
+          fc.days <= 5 ? "warn" : "info")
           }
           let old = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
           let resolved = next.map { n in
@@ -10384,8 +10414,6 @@ jobs:
           @State private var showChargeSheet = false
           @State private var pending: DriveAction?
           @State private var rejected: String?
-          @State private var cardGone = false
-          @State private var cardX: CGFloat = 0
           private var status: PhoneStatus? { model.status }
           private var motion: Animation? { reduce ? nil : .spring(duration: 0.34, bounce: 0.12) }
           private var items: [DriveAction] {
@@ -10800,52 +10828,51 @@ jobs:
           }
           private var messageCard: some View {
           Group {
-          if !cardGone {
+          if let r = currentReminder {
           NavigationLink {
-          messages
+          PhoneRemindersView()
           } label: {
-          VStack(alignment: .leading, spacing: 7) {
-          HStack(spacing: 8) {
-          Image(
-          systemName: alerts.events.isEmpty && reminders.active.isEmpty
-          ? "bell" : "bell.badge.fill"
-          ).font(.system(size: 15)).foregroundStyle(PhoneAccent.color(accentId))
-          Text("消息通知").font(.subheadline.bold()).foregroundStyle(PhoneTheme.ink)
+          HStack(alignment: .top, spacing: 12) {
+          Image(systemName: r.icon)
+          .font(.system(size: 20))
+          .foregroundStyle(r.tone == "warn" ? .orange : PhoneAccent.color(accentId))
+          .frame(width: 36, height: 36)
+          .background(.init(red: 0.949, green: 0.961, blue: 0.976), in: Circle())
+          VStack(alignment: .leading, spacing: 3) {
+          Text(r.title)
+          .font(.system(size: 14, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .lineLimit(1).minimumScaleFactor(0.8)
+          Text(r.detail)
+          .font(.system(size: 12)).foregroundStyle(Color(red: 0.41, green: 0.46, blue: 0.54))
+          .lineLimit(2).minimumScaleFactor(0.75)
           }
-          Text("\(reminders.active.count) 条智能提醒 · \(alerts.events.count) 条安全预警")
-          .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-          HStack {
           Spacer(minLength: 0)
-          Text("左滑可关闭").font(.caption2).foregroundStyle(.secondary)
+          Image(systemName: "chevron.right")
+          .font(.system(size: 13)).foregroundStyle(Color(red: 0.59, green: 0.64, blue: 0.7))
+          .padding(.top, 14)
           }
-          }
-          .padding(17).frame(maxWidth: .infinity, alignment: .leading)
-          .background(.white, in: RoundedRectangle(cornerRadius: 22))
-          .overlay(RoundedRectangle(cornerRadius: 22).stroke(PhoneTheme.border))
-          .shadow(color: .black.opacity(0.045), radius: 9, y: 5)
+          .padding(17)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(.white, in: RoundedRectangle(cornerRadius: 23))
+          .overlay(RoundedRectangle(cornerRadius: 23).stroke(Color(red: 0.91, green: 0.92, blue: 0.945)))
+          .shadow(color: Color(red: 0.09, green: 0.17, blue: 0.32).opacity(0.05), radius: 5, y: 5)
           }.buttonStyle(.plain)
-          .offset(x: cardX)
-          .opacity(1 + cardX / 240)
-          .accessibilityLabel("消息通知卡片，可左滑关闭")
+          .accessibilityLabel("智能提醒，可左滑关闭当前提醒")
           .gesture(
           DragGesture(minimumDistance: 1)
-          .onChanged { value in
-          cardX = min(0, value.translation.width)
-          }
           .onEnded { value in
           withAnimation(motion) {
           if value.translation.width < -90 {
-          cardGone = true
-          } else {
-          cardX = 0
+          PhoneReminderStore.shared.dismiss(r.id)
           }
           }
           }
           )
-          .transition(.move(edge: .trailing).combined(with: .opacity))
           }
           }
-          .animation(motion, value: cardGone)
+          }
+          private var currentReminder: PhoneReminder? {
+          reminders.active.max(by: { $0.createdAt < $1.createdAt })
           }
           private func entry(_ symbol: String, _ text: String, _ detail: String) -> some View {
           HStack {
@@ -11398,13 +11425,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.67.ipa Payload
-          ls -lh M03Watch-v3.4.67.ipa
+          zip -q -r M03Watch-v3.4.68.ipa Payload
+          ls -lh M03Watch-v3.4.68.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.67-IPA
-          path: M03Watch-v3.4.67.ipa
+          name: M03Watch-v3.4.68-IPA
+          path: M03Watch-v3.4.68.ipa
           retention-days: 30
 
