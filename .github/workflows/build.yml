@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.74"
-              CURRENT_PROJECT_VERSION: "114"
+              MARKETING_VERSION: "3.4.75"
+              CURRENT_PROJECT_VERSION: "115"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.74</string>
+            <string>3.4.75</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>114</string>
+            <string>115</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.74</string>
+            <string>3.4.75</string>
             <key>CFBundleVersion</key>
-            <string>114</string>
+            <string>115</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -3329,8 +3329,9 @@ jobs:
           Text(s.charging == true ? "充电中" : daysRemaining)
           }.font(.system(size: 12, weight: .semibold)).frame(height: h * 0.079)
           Color.clear.frame(height: h * 0.33).overlay {
-          bundledImage("skin_" + model.skinId).resizable().scaledToFit()
-          .frame(width: width * 1.19).offset(x: -width * 0.012, y: -2).shadow(radius: 6, y: 5)
+          WatchCarSpinView(model: model, width: width * 1.19,
+          height: width * 1.19 * WatchCarFrames.frameH / WatchCarFrames.frameW)
+          .offset(x: -width * 0.012, y: -2).shadow(radius: 6, y: 5)
           }
           Button {
           withAnimation(reduce ? nil : .easeInOut(duration: 0.18)) { tip.toggle() }
@@ -3395,286 +3396,114 @@ jobs:
           }
           }
           WATCH_STATUSPAGE_EOF
-          cat > WatchApp/Vehicle/WatchCar3D.swift <<'WATCH_WATCHCAR3D_EOF'
+          cat > WatchApp/Vehicle/WatchCarSpinView.swift <<'WATCH_WATCHCARSPINVIEW_EOF'
+          import CoreGraphics
+          import ImageIO
           import SwiftUI
-          struct WatchCar3D: View {
-          @ObservedObject private var model = CarModel.shared
-          @State private var yaw: Double = -0.62
-          @State private var pitch: Double = 0.20
-          @State private var baseYaw: Double = -0.62
-          @State private var basePitch: Double = 0.20
-          private var paint: (Double, Double, Double) {
-          let c = SkinStore.accent
-          let maxV = max(c.0, max(c.1, c.2))
-          if maxV < 0.25 { return (0.72, 0.74, 0.78) }
-          return c
+          enum WatchCarFrames {
+          static let count = 48
+          static let cols = 8
+          static let rows = 6
+          static let frameW: CGFloat = 460
+          static let frameH: CGFloat = 196
+          private static var cachedKey = ""
+          private static var cachedSheet: CGImage?
+          static func sheet(_ id: String) -> CGImage? {
+          let key = CarSkins.normalizedId(id)
+          if key == cachedKey, let s = cachedSheet { return s }
+          guard let url = Bundle.main.url(forResource: "watch_car_" + key, withExtension: "png"),
+          let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let img = CGImageSourceCreateImageAtIndex(src, 0, nil)
+          else { return nil }
+          cachedKey = key
+          cachedSheet = img
+          return img
           }
-          private var lightOn: Bool {
-          model.status?.sentryOn == true || model.status?.charging == true
+          static func frame(_ id: String, _ index: Int) -> CGImage? {
+          guard let s = sheet(id) else { return nil }
+          let i = ((index % count) + count) % count
+          let r = CGRect(
+          x: CGFloat(i % cols) * frameW, y: CGFloat(i / cols) * frameH,
+          width: frameW, height: frameH)
+          return s.cropping(to: r)
+          }
+          }
+          struct WatchCarSprite: View, Animatable {
+          var frame: Double
+          let skinId: String
+          var animatableData: Double {
+          get { frame }
+          set { frame = newValue }
           }
           var body: some View {
           Canvas { ctx, size in
-          let c = CGPoint(x: size.width / 2, y: size.height * 0.72)
-          var shadow = Path()
-          shadow.addEllipse(
-          in: CGRect(
-          x: c.x - size.width * 0.34,
-          y: c.y - size.height * 0.05,
-          width: size.width * 0.68,
-          height: size.height * 0.10))
-          ctx.fill(shadow, with: .color(.black.opacity(0.42)))
-          ctx.fill(shadow, with: .color(Theme.accent.opacity(0.10)))
-          for f in WatchCarMesh.faces(
-          yaw: yaw, pitch: pitch, size: size,
-          paint: paint, lightsOn: lightOn
-          ) {
-          var path = Path()
-          if let first = f.points.first {
-          path.move(to: first)
-          for p in f.points.dropFirst() { path.addLine(to: p) }
-          path.closeSubpath()
-          }
-          ctx.fill(path, with: .color(f.color))
-          ctx.stroke(path, with: .color(f.edge), lineWidth: 0.45)
+          guard let cg = WatchCarFrames.frame(skinId, Int(frame.rounded())) else { return }
+          ctx.draw(Image(decorative: cg, scale: 2), in: CGRect(origin: .zero, size: size))
           }
           }
+          }
+          struct WatchCarSpinView: View {
+          @ObservedObject var model = CarModel.shared
+          @Environment(\.accessibilityReduceMotion) private var reduce
+          var width: CGFloat
+          var height: CGFloat
+          @State private var frame: Double = -5
+          @State private var dragging = false
+          @State private var dragStart: Double = -5
+          @State private var velocity: Double = 0
+          @State private var sample: (t: TimeInterval, f: Double)?
+          @State private var entered = false
+          @FocusState private var crownFocused: Bool
+          var body: some View {
+          WatchCarSprite(frame: frame, skinId: model.skinId)
+          .frame(width: width, height: height)
           .contentShape(Rectangle())
-          .gesture(
-          DragGesture(minimumDistance: 4)
-          .onChanged { v in
-          yaw = baseYaw + Double(v.translation.width) * 0.014
-          pitch = min(0.46, max(0.02, basePitch - Double(v.translation.height) * 0.006))
+          .highPriorityGesture(rotate)
+          .focusable(true)
+          .focused($crownFocused)
+          .digitalCrownRotation($frame)
+          .onAppear {
+          crownFocused = true
+          if !entered {
+          entered = true
+          if reduce { frame = 0 } else { withAnimation(.easeOut(duration: 1.1)) { frame = 0 } }
+          }
+          }
+          .accessibilityElement()
+          .accessibilityLabel("M03 3D 车模")
+          .accessibilityValue("左右拖动可 360 度旋转")
+          }
+          private var rotate: some Gesture {
+          DragGesture(minimumDistance: 2)
+          .onChanged { value in
+          if !dragging {
+          dragging = true
+          dragStart = frame
+          velocity = 0
+          sample = nil
+          }
+          let perFrame = Double(width) / 32.0
+          let next = dragStart + Double(value.translation.width) / perFrame
+          let t = value.time.timeIntervalSinceReferenceDate
+          if let s = sample, t > s.t {
+          let instant = (next - s.f) / (t - s.t)
+          velocity = velocity * 0.55 + instant * 0.45
+          }
+          sample = (t, next)
+          frame = next
           }
           .onEnded { _ in
-          baseYaw = yaw
-          basePitch = pitch
-          }
-          )
-          .onAppear {
-          withAnimation(.easeOut(duration: 0.9)) {
-          yaw = -0.42
-          baseYaw = -0.42
-          }
-          }
-          .animation(.easeOut(duration: 0.25), value: model.skinId)
-          }
-          }
-          private struct V3 {
-          let x, y, z: Double
-          }
-          private struct Face {
-          let points: [CGPoint]
-          let depth: Double
-          let color: Color
-          let edge: Color
-          }
-          private enum Kind {
-          case paint, glass, trim, head, tail, wheel, rim, spoke
-          }
-          private struct Face3D {
-          let points: [V3]
-          let kind: Kind
-          }
-          private enum WatchCarMesh {
-          static let stations: [(x: Double, yL: Double, yU: Double, zL: Double, zU: Double)] = [
-          (1.85, 0.34, 0.58, 0.68, 0.64),
-          (1.60, 0.27, 0.67, 0.77, 0.74),
-          (0.76, 0.25, 0.78, 0.80, 0.78),
-          (0.08, 0.25, 1.16, 0.80, 0.66),
-          (-0.84, 0.25, 1.14, 0.80, 0.66),
-          (-1.56, 0.27, 0.82, 0.78, 0.74),
-          (-1.82, 0.34, 0.72, 0.69, 0.66),
-          ]
-          static func rawFaces() -> [Face3D] {
-          var out: [Face3D] = []
-          let belt = 0.78
-          func quad(_ a: V3, _ b: V3, _ c: V3, _ d: V3, _ kind: Kind) {
-          out.append(Face3D(points: [a, b, c, d], kind: kind))
-          }
-          for s in [-1.0, 1.0] {
-          for i in 0..<(stations.count - 1) {
-          let p = stations[i]
-          let q = stations[i + 1]
-          let a = V3(x: p.x, y: p.yL, z: p.zL * s)
-          let d = V3(x: q.x, y: q.yL, z: q.zL * s)
-          if p.yU > belt + 0.02 || q.yU > belt + 0.02 {
-          let b = V3(x: p.x, y: belt, z: p.zL * s)
-          let c = V3(x: q.x, y: belt, z: q.zL * s)
-          quad(a, b, c, d, .paint)
-          let ua = V3(x: p.x, y: max(belt, p.yU), z: p.zU * s)
-          let ud = V3(x: q.x, y: max(belt, q.yU), z: q.zU * s)
-          quad(b, ua, ud, c, .glass)
-          } else {
-          let b = V3(x: p.x, y: p.yU, z: p.zU * s)
-          let c = V3(x: q.x, y: q.yU, z: q.zU * s)
-          quad(a, b, c, d, .paint)
-          }
-          }
-          for px in [0.10, -0.84] {
-          let z = 0.675 * s
-          quad(
-          V3(x: px + 0.035, y: belt, z: z),
-          V3(x: px + 0.035, y: 1.15, z: z),
-          V3(x: px - 0.035, y: 1.15, z: z),
-          V3(x: px - 0.035, y: belt, z: z), .paint)
-          }
-          }
-          for i in 0..<(stations.count - 1) {
-          let p = stations[i]
-          let q = stations[i + 1]
-          quad(
-          V3(x: p.x, y: p.yU, z: -p.zU),
-          V3(x: p.x, y: p.yU, z: p.zU),
-          V3(x: q.x, y: q.yU, z: q.zU),
-          V3(x: q.x, y: q.yU, z: -q.zU),
-          (i == 2 || i == 4) ? .glass : .paint)
-          }
-          let f = stations[0]
-          let r = stations[stations.count - 1]
-          quad(
-          V3(x: f.x, y: f.yL, z: -f.zL), V3(x: f.x, y: f.yU, z: -f.zU),
-          V3(x: f.x, y: f.yU, z: f.zU), V3(x: f.x, y: f.yL, z: f.zL), .paint)
-          quad(
-          V3(x: r.x, y: r.yL, z: -r.zL), V3(x: r.x, y: r.yU, z: -r.zU),
-          V3(x: r.x, y: r.yU, z: r.zU), V3(x: r.x, y: r.yL, z: r.zL), .paint)
-          quad(
-          V3(x: f.x, y: f.yL, z: -f.zL), V3(x: f.x, y: f.yL, z: f.zL),
-          V3(x: r.x, y: r.yL, z: r.zL), V3(x: r.x, y: r.yL, z: -r.zL), .trim)
-          for s in [-1.0, 1.0] {
-          let z0 = 0.20 * s
-          let z1 = 0.60 * s
-          quad(
-          V3(x: 1.862, y: 0.50, z: z0), V3(x: 1.862, y: 0.56, z: z0),
-          V3(x: 1.862, y: 0.55, z: z1), V3(x: 1.862, y: 0.49, z: z1), .head)
-          quad(
-          V3(x: -1.832, y: 0.59, z: z0), V3(x: -1.832, y: 0.66, z: z0),
-          V3(x: -1.832, y: 0.66, z: z1), V3(x: -1.832, y: 0.59, z: z1), .tail)
-          }
-          for wx in [-1.18, 1.18] {
-          for s in [-1.0, 1.0] {
-          let z = 0.90 * s
-          out.append(disc(x: wx, y: 0.31, z: z, r: 0.305, kind: .wheel))
-          out.append(disc(x: wx, y: 0.31, z: z + 0.012 * s, r: 0.195, kind: .rim))
-          for k in 0..<5 {
-          let a = Double(k) * 2 * .pi / 5 + 0.2
-          let ca = cos(a)
-          let sa = sin(a)
-          let px = -sa * 0.022
-          let py = ca * 0.022
-          quad(
-          V3(x: wx + px, y: 0.31 + py, z: z + 0.02 * s),
-          V3(x: wx + 0.185 * ca + px, y: 0.31 + 0.185 * sa + py, z: z + 0.02 * s),
-          V3(x: wx + 0.185 * ca - px, y: 0.31 + 0.185 * sa - py, z: z + 0.02 * s),
-          V3(x: wx - px, y: 0.31 - py, z: z + 0.02 * s), .spoke)
+          dragging = false
+          let v = velocity
+          velocity = 0
+          sample = nil
+          guard !reduce, abs(v) > 1.5 else { return }
+          let duration = 0.8
+          withAnimation(.easeOut(duration: duration)) { frame += v * duration * 0.35 }
           }
           }
           }
-          return out
-          }
-          private static func disc(x: Double, y: Double, z: Double, r: Double, kind: Kind) -> Face3D {
-          let n = 16
-          var pts: [V3] = []
-          for i in 0..<n {
-          let a = Double(i) * 2 * .pi / Double(n)
-          pts.append(V3(x: x + r * cos(a), y: y + r * sin(a), z: z))
-          }
-          return Face3D(points: pts, kind: kind)
-          }
-          static func faces(
-          yaw: Double, pitch: Double, size: CGSize,
-          paint: (Double, Double, Double), lightsOn: Bool
-          ) -> [Face] {
-          let cy = cos(yaw)
-          let sy = sin(yaw)
-          let cp = cos(pitch)
-          let sp = sin(pitch)
-          func rot(_ p: V3) -> V3 {
-          let x1 = p.x * cy + p.z * sy
-          let z1 = -p.x * sy + p.z * cy
-          let y2 = p.y * cp - z1 * sp
-          let z2 = p.y * sp + z1 * cp
-          return V3(x: x1, y: y2, z: z2)
-          }
-          func proj(_ p: V3) -> CGPoint {
-          let persp = 5.6 / (5.6 + p.z)
-          let sx = size.width * 0.225 * persp
-          let sy = size.height * 0.225 * persp
-          return CGPoint(
-          x: size.width / 2 + p.x * sx,
-          y: size.height * 0.60 - (p.y - 0.55) * sy)
-          }
-          let lightDir = norm(V3(x: 0.42, y: 0.78, z: -0.46))
-          var result: [Face] = []
-          for f in rawFaces() {
-          let r = f.points.map(rot)
-          let rawDepth = r.reduce(0) { $0 + $1.z } / Double(r.count)
-          let isWheel = f.kind == .wheel || f.kind == .rim || f.kind == .spoke
-          let bias = isWheel ? (rawDepth < 0 ? -0.55 : 0.18) : 0
-          let depth = rawDepth + bias
-          let n = norm(cross(sub(r[1], r[0]), sub(r[2], r[0])))
-          let diff = abs(dot(n, lightDir))
-          let shade = 0.46 + 0.64 * diff
-          let spec = pow(diff, 14) * 0.22
-          let base: (Double, Double, Double)
-          var emissive = 0.0
-          switch f.kind {
-          case .paint:
-          base = (
-          min(1, paint.0 * shade + spec),
-          min(1, paint.1 * shade + spec),
-          min(1, paint.2 * shade + spec)
-          )
-          case .glass:
-          base = (
-          0.09 + 0.14 * diff + spec * 0.8,
-          0.13 + 0.18 * diff + spec * 0.8,
-          0.19 + 0.24 * diff + spec
-          )
-          case .trim:
-          base = (0.07, 0.08, 0.09)
-          case .head:
-          base = (0.90, 0.96, 1.00)
-          emissive = lightsOn ? 0.35 : 0.0
-          case .tail:
-          emissive = lightsOn ? 0.25 : 0.0
-          base = (0.95, 0.16 + emissive, 0.19)
-          case .wheel:
-          base = (0.09 + 0.05 * diff, 0.10 + 0.05 * diff, 0.11 + 0.05 * diff)
-          case .rim:
-          base = (0.66 + 0.24 * diff, 0.69 + 0.24 * diff, 0.73 + 0.24 * diff)
-          case .spoke:
-          base = (0.34 + 0.12 * diff, 0.36 + 0.12 * diff, 0.39 + 0.12 * diff)
-          }
-          let col = Color(
-          red: min(1, base.0 + emissive * 0.2),
-          green: min(1, base.1 + emissive * 0.2),
-          blue: min(1, base.2 + emissive * 0.2))
-          let edge =
-          f.kind == .paint
-          ? Color.white.opacity(0.12)
-          : Color.black.opacity(0.18)
-          result.append(Face(points: r.map(proj), depth: depth, color: col, edge: edge))
-          }
-          return result.sorted { $0.depth > $1.depth }
-          }
-          private static func sub(_ a: V3, _ b: V3) -> V3 {
-          V3(x: a.x - b.x, y: a.y - b.y, z: a.z - b.z)
-          }
-          private static func cross(_ a: V3, _ b: V3) -> V3 {
-          V3(
-          x: a.y * b.z - a.z * b.y,
-          y: a.z * b.x - a.x * b.z,
-          z: a.x * b.y - a.y * b.x)
-          }
-          private static func dot(_ a: V3, _ b: V3) -> Double {
-          a.x * b.x + a.y * b.y + a.z * b.z
-          }
-          private static func norm(_ a: V3) -> V3 {
-          let l = sqrt(dot(a, a))
-          return l > 0.0001 ? V3(x: a.x / l, y: a.y / l, z: a.z / l) : V3(x: 0, y: 1, z: 0)
-          }
-          }
-          WATCH_WATCHCAR3D_EOF
+          WATCH_WATCHCARSPINVIEW_EOF
           cat > WatchApp/Vehicle/WatchSafety.swift <<'WATCH_WATCHSAFETY_EOF'
           import Foundation
           import SwiftUI
@@ -11471,6 +11300,12 @@ jobs:
           cp assets/skins/skin_*.png iPhoneApp/Resources/
           if [ -f car.png ]; then cp car.png WatchApp/Resources/car.png; cp car.png iPhoneApp/Resources/car.png; fi
           echo "=== 皮肤车图已生成：$(ls WatchApp/Resources/skin_*.png | wc -l | tr -d ' ') 套（双端） ==="
+          # 手表端 3D 可动车模：官方 3D 模型预渲染 360° 序列帧图集（8 套车漆 × 48 帧）
+          if [ -d assets/watch3d ]; then
+            cp assets/watch3d/watch_car_*.png WatchApp/Resources/ 2>/dev/null || true
+            echo "=== 手表 3D 车模图集已就位：$(ls WatchApp/Resources/watch_car_*.png 2>/dev/null | wc -l | tr -d ' ') 套 ==="
+            if [ "$(ls WatchApp/Resources/watch_car_*.png 2>/dev/null | wc -l | tr -d ' ')" -lt 8 ]; then echo "::error::缺少 watch_car_*.png 图集，请把 assets.zip 上传到仓库根目录"; fi
+          fi
           # 官方快捷车控抠图图标：sips 规范化去不可见块后复制到 iPhone 资源根
           if [ -d assets/icons ]; then
             for f in assets/icons/*.png; do
@@ -11560,13 +11395,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.74.ipa Payload
-          ls -lh M03Watch-v3.4.74.ipa
+          zip -q -r M03Watch-v3.4.75.ipa Payload
+          ls -lh M03Watch-v3.4.75.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.74-IPA
-          path: M03Watch-v3.4.74.ipa
+          name: M03Watch-v3.4.75-IPA
+          path: M03Watch-v3.4.75.ipa
           retention-days: 30
 
