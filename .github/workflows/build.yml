@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.70"
-              CURRENT_PROJECT_VERSION: "110"
+              MARKETING_VERSION: "3.4.71"
+              CURRENT_PROJECT_VERSION: "111"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.70</string>
+            <string>3.4.71</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>110</string>
+            <string>111</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.70</string>
+            <string>3.4.71</string>
             <key>CFBundleVersion</key>
-            <string>110</string>
+            <string>111</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4109,6 +4109,15 @@ jobs:
           """
           config.userContentController.addUserScript(
           WKUserScript(source: keepViewJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+          let clearBGJS = """
+          (function(){
+          var s=document.createElement('style');
+          s.textContent='html,body{background:transparent!important}';
+          (document.head||document.documentElement).appendChild(s);
+          })();
+          """
+          config.userContentController.addUserScript(
+          WKUserScript(source: clearBGJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
           if let url = Bundle.main.url(forResource: "car3d-official", withExtension: "html") {
           web.loadFileURL(url, allowingReadAccessTo: url)
           }
@@ -5419,7 +5428,11 @@ jobs:
           private let cacheKey = "m03_active_reminders"
           private let historyKey = "m03_reminder_history"
           private let snoozeKey = "m03_reminder_snooze_until"
+          private let dismissedKey = "m03_dismissed_reminders"
+          private let conditionKey = "m03_reminder_conditions"
           private var notified: Set<String> = []
+          private var dismissed: Set<String> = []
+          private var lastConditions: Set<String> = []
           @Published var snoozedUntil: Date? {
           didSet {
           if let d = snoozedUntil {
@@ -5570,8 +5583,11 @@ jobs:
           "预计 \(totalMinutes / 60) 小时 \(totalMinutes % 60) 分后跌到 100KM 保护线，请及时充电。",
           fc.days <= 5 ? "warn" : "info")
           }
+          let condIds = Set(next.map { $0.id })
+          dismissed.subtract(lastConditions.subtracting(condIds))
+          lastConditions = condIds
           let old = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
-          let resolved = next.map { n in
+          let resolved = next.filter { !dismissed.contains($0.id) }.map { n in
           PhoneReminder(id: n.id, icon: n.icon, title: n.title, detail: n.detail,
           tone: n.tone, createdAt: old[n.id]?.createdAt ?? n.createdAt)
           }
@@ -5589,11 +5605,14 @@ jobs:
           notified = notified.intersection(ids)
           }
           func dismiss(_ id: String) {
+          dismissed.insert(id)
           active.removeAll { $0.id == id }
           notified.remove(id)
           save()
           }
           func clearAll() {
+          dismissed.formUnion(lastConditions)
+          dismissed.formUnion(active.map { $0.id })
           active.removeAll()
           notified.removeAll()
           save()
@@ -5625,8 +5644,16 @@ jobs:
           if let data = try? JSONEncoder().encode(active) {
           UserDefaults.standard.set(data, forKey: cacheKey)
           }
+          UserDefaults.standard.set(Array(dismissed), forKey: dismissedKey)
+          UserDefaults.standard.set(Array(lastConditions), forKey: conditionKey)
           }
           private func load() {
+          if let d = UserDefaults.standard.array(forKey: dismissedKey) as? [String] {
+          dismissed = Set(d)
+          }
+          if let c = UserDefaults.standard.array(forKey: conditionKey) as? [String] {
+          lastConditions = Set(c)
+          }
           guard let data = UserDefaults.standard.data(forKey: cacheKey),
           let list = try? JSONDecoder().decode([PhoneReminder].self, from: data) else { return }
           active = list
@@ -10578,6 +10605,7 @@ jobs:
           )
           .frame(width: w, height: w * 0.475)
           .offset(x: w * 0.0365, y: -w * 0.045)
+          .opacity(home3DReady ? 1 : 0)
           }
           if !home3DReady {
           Image(uiImage: PhoneCarAssets.image(for: skin.skinId) ?? UIImage())
@@ -10828,16 +10856,16 @@ jobs:
           }
           }
           private func oval(_ symbol: String, _ text: String, _ detail: String) -> some View {
-          VStack(spacing: 5) {
-          Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(PhoneAccent.color(accentId))
+          VStack(spacing: 2) {
+          Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(PhoneAccent.color(accentId))
           Text(text)
-          .font(.system(size: 13, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .font(.system(size: 12, weight: .medium)).foregroundStyle(PhoneTheme.ink)
           .lineLimit(1).minimumScaleFactor(0.8)
           Text(detail)
           .font(.caption2).foregroundStyle(Color(red: 0.59, green: 0.64, blue: 0.7))
           .lineLimit(1).minimumScaleFactor(0.65)
           }
-          .frame(maxWidth: .infinity, minHeight: 84).padding(.vertical, 12)
+          .frame(maxWidth: .infinity, minHeight: 60).padding(.vertical, 7)
           .background(.white, in: Capsule())
           .overlay(Capsule().stroke(PhoneTheme.border))
           .shadow(color: .black.opacity(0.045), radius: 8, y: 4)
@@ -11445,13 +11473,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.70.ipa Payload
-          ls -lh M03Watch-v3.4.70.ipa
+          zip -q -r M03Watch-v3.4.71.ipa Payload
+          ls -lh M03Watch-v3.4.71.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.70-IPA
-          path: M03Watch-v3.4.70.ipa
+          name: M03Watch-v3.4.71-IPA
+          path: M03Watch-v3.4.71.ipa
           retention-days: 30
 
