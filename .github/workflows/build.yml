@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.69"
-              CURRENT_PROJECT_VERSION: "109"
+              MARKETING_VERSION: "3.4.70"
+              CURRENT_PROJECT_VERSION: "110"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.69</string>
+            <string>3.4.70</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>109</string>
+            <string>110</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.69</string>
+            <string>3.4.70</string>
             <key>CFBundleVersion</key>
-            <string>109</string>
+            <string>110</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4310,10 +4310,10 @@ jobs:
           let iw = Int(h.iframeWidth.rounded()), ih = Int(h.iframeHeight.rounded())
           let left = Int(((h.width - h.iframeWidth) / 2).rounded()), top = Int(h.iframeTop.rounded())
           css = "html,body{margin:0;padding:0;width:\(w)px;height:\(vh)px;background:transparent;overflow:hidden}"
-          + "iframe{position:absolute;left:\(left)px;top:\(top)px;width:\(iw)px;height:\(ih)px;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
+          + "iframe{position:absolute;left:\(left)px;top:\(top)px;width:\(iw)px;height:\(ih)px;border:0;opacity:0;transition:opacity .25s;background:transparent}"
           } else {
           css = "html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden}"
-          + "iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:.01;transition:opacity .25s;background:transparent}"
+          + "iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transition:opacity .25s;background:transparent}"
           }
           let shell = """
           <!doctype html><html><head><meta charset="utf-8">
@@ -4595,7 +4595,7 @@ jobs:
           .position(x: geo.size.width / 2, y: geo.size.height * 0.47)
           }
           .ignoresSafeArea()
-          .opacity(ready ? 1 : 0.01)
+          .opacity(ready ? 1 : 0)
           .task(id: ready) {
           slow = false
           guard !ready else { return }
@@ -10412,6 +10412,7 @@ jobs:
           @Environment(\.dynamicTypeSize) private var typeSize
           @State private var tip = false
           @State private var showroom = false
+          @State private var showReminders = false
           @State private var showAppearanceSheet = false
           @State private var showChargeSheet = false
           @State private var pending: DriveAction?
@@ -10463,6 +10464,7 @@ jobs:
           }
           .background(PhoneTheme.bg)
           .toolbar(.hidden, for: .navigationBar)
+          .navigationDestination(isPresented: $showReminders) { PhoneRemindersView() }
           .fullScreenCover(isPresented: $showroom) { PhoneCar3DView() }
           .sheet(isPresented: $showAppearanceSheet) { PhoneAppearanceSheetView() }
           .sheet(isPresented: $showChargeSheet) { PhoneChargeSheetView() }
@@ -10849,29 +10851,29 @@ jobs:
           }
           }
           private func messageCardRow(_ r: PhoneReminder) -> some View {
-          NavigationLink {
-          PhoneRemindersView()
+          Button {
+          showReminders = true
           } label: {
-          HStack(alignment: .top, spacing: 11) {
+          HStack(alignment: .top, spacing: 10) {
           Image(systemName: r.icon)
-          .font(.system(size: 18))
+          .font(.system(size: 16))
           .foregroundStyle(r.tone == "warn" ? .orange : PhoneAccent.color(accentId))
-          .frame(width: 32, height: 32)
+          .frame(width: 28, height: 28)
           .background(Color(red: 0.949, green: 0.961, blue: 0.976), in: Circle())
-          VStack(alignment: .leading, spacing: 2) {
+          VStack(alignment: .leading, spacing: 1) {
           Text(r.title)
-          .font(.system(size: 13, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .font(.system(size: 12, weight: .medium)).foregroundStyle(PhoneTheme.ink)
           .lineLimit(1).minimumScaleFactor(0.8)
           Text(r.detail)
-          .font(.system(size: 11.5)).foregroundStyle(Color(red: 0.41, green: 0.46, blue: 0.54))
+          .font(.system(size: 11)).foregroundStyle(Color(red: 0.41, green: 0.46, blue: 0.54))
           .lineLimit(2).minimumScaleFactor(0.75)
           }
           Spacer(minLength: 0)
           Image(systemName: "chevron.right")
-          .font(.system(size: 13)).foregroundStyle(Color(red: 0.59, green: 0.64, blue: 0.7))
-          .padding(.top, 11)
+          .font(.system(size: 12)).foregroundStyle(Color(red: 0.59, green: 0.64, blue: 0.7))
+          .padding(.top, 7)
           }
-          .padding(13)
+          .padding(10)
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(.white, in: RoundedRectangle(cornerRadius: 23))
           .overlay(RoundedRectangle(cornerRadius: 23).stroke(Color(red: 0.91, green: 0.92, blue: 0.945)))
@@ -11443,13 +11445,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.69.ipa Payload
-          ls -lh M03Watch-v3.4.69.ipa
+          zip -q -r M03Watch-v3.4.70.ipa Payload
+          ls -lh M03Watch-v3.4.70.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.69-IPA
-          path: M03Watch-v3.4.69.ipa
+          name: M03Watch-v3.4.70-IPA
+          path: M03Watch-v3.4.70.ipa
           retention-days: 30
 
