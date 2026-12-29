@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.66"
-              CURRENT_PROJECT_VERSION: "106"
+              MARKETING_VERSION: "3.4.67"
+              CURRENT_PROJECT_VERSION: "107"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.66</string>
+            <string>3.4.67</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>106</string>
+            <string>107</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.66</string>
+            <string>3.4.67</string>
             <key>CFBundleVersion</key>
-            <string>106</string>
+            <string>107</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -6453,7 +6453,7 @@ jobs:
           } header: {
           Text("直连车控（可选）")
           } footer: {
-          Text("开启后车控由手机直连车辆，失败自动回落服务端通道；鉴权包仅支持在「鉴权包导入」页面粘贴内容导入，凭据仅保存在本机钥匙串。")
+          Text("开启后车控由手机直连车辆，失败自动回落服务端通道；鉴权包可在「鉴权包导入」页面选择文件或粘贴内容导入，凭据仅保存在本机钥匙串。")
           }
           .alert("确认清除直连授权？", isPresented: $directClearConfirm) {
           Button("取消", role: .cancel) {}
@@ -6814,6 +6814,9 @@ jobs:
           @State private var message = ""
           @State private var resultOK = false
           @State private var showManual = false
+          @State private var showPicker = false
+          @State private var pickedName = ""
+          @FocusState private var editorFocused: Bool
           @ObservedObject private var direct = DirectCarControl.shared
           var body: some View {
           Form {
@@ -6825,29 +6828,73 @@ jobs:
           Text(message).font(.footnote).foregroundColor(.primary)
           }
           }
+          Button {
+          showPicker = true
+          } label: {
+          HStack {
+          Label("选择鉴权包文件", systemImage: "doc.badge.plus")
+          Spacer()
+          if !pickedName.isEmpty {
+          Text(pickedName).font(.caption).foregroundColor(.secondary)
+          }
+          }
+          }.buttonStyle(.plain)
           }
           header: {
           Text("鉴权包（单文件一键导入）")
           } footer: {
-          Text("粘贴鉴权包 .json 完整内容后点导入，即可导入全部授权配置、密钥池、连接凭据与证书私钥；凭据仅保存在本机钥匙串，不提供下载与外部文件选择。")
+          Text("选择 .json 鉴权包文件或粘贴完整内容后点导入，即可导入全部授权配置、密钥池、连接凭据与证书私钥；凭据仅保存在本机钥匙串，不提供下载。")
           }
           Section {
           DisclosureGroup("手动粘贴鉴权包内容", isExpanded: $showManual) {
+          ScrollView {
           TextEditor(text: $raw)
+          .focusable()
+          .focused($editorFocused)
           .frame(minHeight: 180)
           .font(.system(size: 11, design: .monospaced))
           .autocorrectionDisabled()
           Button("导入上方粘贴内容") {
+          editorFocused = false
           let r = direct.importRawDetailed(raw)
           resultOK = r.ok
           message = r.message
+          if r.ok { raw = "" }
           }
+          .padding(.top, 10)
+          }
+          .scrollDismissesKeyboard(.immediately)
           }
           } footer: {
-          Text("鉴权包为单个 JSON 文件，直接粘贴完整内容即可导入，无需下载或选择文件。")
+          Text("粘贴完整 JSON 内容后点导入，导入时自动收起键盘；也可选择文件直接导入。")
           }
           }
           .navigationTitle("鉴权包导入")
+          .fileImporter(
+          isPresented: $showPicker,
+          allowedContentTypes: [.json],
+          allowsReadingAccess: true,
+          onCompletion: handlePickedFile
+          )
+          }
+          private func handlePickedFile(_ result: Result<URL, Error>) {
+          switch result {
+          case .success(let url):
+          pickedName = url.lastPathComponent
+          guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+          resultOK = false
+          message = "文件读取失败，请改用手动粘贴内容导入。"
+          return
+          }
+          editorFocused = false
+          let r = direct.importRawDetailed(text)
+          resultOK = r.ok
+          message = r.message
+          if r.ok { raw = "" }
+          case .failure:
+          resultOK = false
+          message = "未选择文件，可改用手动粘贴内容导入。"
+          }
           }
           }
           IOS_PHONESETTINGSVIEW_EOF
@@ -10332,6 +10379,8 @@ jobs:
           @State private var showChargeSheet = false
           @State private var pending: DriveAction?
           @State private var rejected: String?
+          @State private var cardGone = false
+          @State private var cardX: CGFloat = 0
           private var status: PhoneStatus? { model.status }
           private var motion: Animation? { reduce ? nil : .spring(duration: 0.34, bounce: 0.12) }
           private var items: [DriveAction] {
@@ -10363,6 +10412,7 @@ jobs:
           hero(width: geo.size.width, inset: geo.safeAreaInsets.top)
           VStack(spacing: 18) {
           controls
+          messageCard
           forecastCard
           shortcuts
           }
@@ -10701,28 +10751,96 @@ jobs:
           }.buttonStyle(.plain)
           }
           private var shortcuts: some View {
-          VStack(spacing: 0) {
+          LazyVGrid(
+          columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2),
+          spacing: 12
+          ) {
           Button {
           showChargeSheet = true
           } label: {
-          entry("bolt", "充电管理", status?.chargeLimit.map { "上限 \($0)%" } ?? "")
+          oval("bolt", "充电管理", status?.chargeLimit.map { "上限 \($0)%" } ?? "")
           }
           Button {
           showroom = true
           } label: {
-          entry("cube", "3D 展厅", CarSkins.find(skin.skinId).name)
+          oval("cube", "3D 展厅", CarSkins.find(skin.skinId).name)
           }
           NavigationLink {
           PhoneDetailView()
           } label: {
-          entry("info.circle", "车辆详情", status?.odoKm.map { "\($0) km" } ?? "")
+          oval("info.circle", "车辆详情", status?.odoKm.map { "\($0) km" } ?? "")
           }
           NavigationLink {
           ActionLogView()
           } label: {
-          entry("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条")
+          oval("clock.arrow.circlepath", "操作记录", "\(ActionLogStore.logs.count) 条")
           }
           }.buttonStyle(.plain)
+          }
+          private func oval(_ symbol: String, _ text: String, _ detail: String) -> some View {
+          VStack(spacing: 5) {
+          Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(PhoneAccent.color(accentId))
+          Text(text)
+          .font(.system(size: 13, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .lineLimit(1).minimumScaleFactor(0.8)
+          Text(detail)
+          .font(.caption2).foregroundStyle(.secondary)
+          .lineLimit(1).minimumScaleFactor(0.65)
+          }
+          .frame(maxWidth: .infinity, minHeight: 84).padding(.vertical, 12)
+          .background(.white, in: Capsule())
+          .overlay(Capsule().stroke(PhoneTheme.border))
+          .shadow(color: .black.opacity(0.045), radius: 8, y: 4)
+          .contentShape(Capsule())
+          }
+          private var messageCard: some View {
+          Group {
+          if !cardGone {
+          NavigationLink {
+          messages
+          } label: {
+          VStack(alignment: .leading, spacing: 7) {
+          HStack(spacing: 8) {
+          Image(
+          systemName: alerts.events.isEmpty && reminders.active.isEmpty
+          ? "bell" : "bell.badge.fill"
+          ).font(.system(size: 15)).foregroundStyle(PhoneAccent.color(accentId))
+          Text("消息通知").font(.subheadline.bold()).foregroundStyle(PhoneTheme.ink)
+          }
+          Text("\(reminders.active.count) 条智能提醒 · \(alerts.events.count) 条安全预警")
+          .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+          HStack {
+          Spacer(minLength: 0)
+          Text("左滑可关闭").font(.caption2).foregroundStyle(.secondary)
+          }
+          }
+          .padding(17).frame(maxWidth: .infinity, alignment: .leading)
+          .background(.white, in: RoundedRectangle(cornerRadius: 22))
+          .overlay(RoundedRectangle(cornerRadius: 22).stroke(PhoneTheme.border))
+          .shadow(color: .black.opacity(0.045), radius: 9, y: 5)
+          }.buttonStyle(.plain)
+          .offset(x: cardX)
+          .opacity(1 + cardX / 240)
+          .accessibilityLabel("消息通知卡片，可左滑关闭")
+          .gesture(
+          DragGesture(minimumDistance: 1)
+          .onChanged { value in
+          cardX = min(0, value.translation.width)
+          }
+          .onEnded { value in
+          withAnimation(motion) {
+          if value.translation.width < -90 {
+          cardGone = true
+          } else {
+          cardX = 0
+          }
+          }
+          }
+          )
+          .transition(.move(edge: .trailing).combined(with: .opacity))
+          }
+          }
+          .animation(motion, value: cardGone)
           }
           private func entry(_ symbol: String, _ text: String, _ detail: String) -> some View {
           HStack {
@@ -11275,13 +11393,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.66.ipa Payload
-          ls -lh M03Watch-v3.4.66.ipa
+          zip -q -r M03Watch-v3.4.67.ipa Payload
+          ls -lh M03Watch-v3.4.67.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.66-IPA
-          path: M03Watch-v3.4.66.ipa
+          name: M03Watch-v3.4.67-IPA
+          path: M03Watch-v3.4.67.ipa
           retention-days: 30
 
