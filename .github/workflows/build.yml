@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.63"
-              CURRENT_PROJECT_VERSION: "103"
+              MARKETING_VERSION: "3.4.64"
+              CURRENT_PROJECT_VERSION: "104"
           targets:
             M03Watch:
               type: application
@@ -189,11 +189,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.63</string>
+            <string>3.4.64</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>103</string>
+            <string>104</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +220,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.63</string>
+            <string>3.4.64</string>
             <key>CFBundleVersion</key>
-            <string>103</string>
+            <string>104</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -1027,7 +1027,10 @@ jobs:
           ? "车辆未确认\(label)，请唤醒车机后重试；可在设置中做车控自检"
           : msg
           self.showFeedback(label: label, ok: ok, msg: finalMsg, key: key)
-          Task { await CarModel.shared.refresh() }
+          Task { @MainActor in
+          if ok { CarModel.shared.applyControlResult(key) }
+          await CarModel.shared.refresh()
+          }
           }
           }.resume()
           #endif
@@ -2835,6 +2838,8 @@ jobs:
           private var lastStatsUpload: Date = .distantPast
           private var lastSnapshotSample: Double = 0
           private var consecutiveFailures = 0
+          private var heldSentry: Bool?
+          private var sentryHoldUntil: Date = .distantPast
           var needsSetup: Bool { baseURL.isEmpty && status == nil }
           func reloadSettings() {
           baseURL = SettingsStore.baseURL
@@ -2843,14 +2848,32 @@ jobs:
           carTitle = SettingsStore.carTitle
           skinId = SkinStore.skinId
           }
+          func applyControlResult(_ cmd: String) {
+          let sentry: Bool? = cmd == "sentryOn" ? true : (cmd == "sentryOff" ? false : nil)
+          guard let sentry = sentry else { return }
+          heldSentry = sentry
+          sentryHoldUntil = Date().addingTimeInterval(40)
+          if var st = status {
+          st.sentryOn = sentry
+          status = st
+          }
+          }
+          private func resolveSentry(_ st: inout CarStatus) {
+          if Date() < sentryHoldUntil, let hs = heldSentry {
+          st.sentryOn = hs
+          } else {
+          heldSentry = nil
+          }
+          }
           func applySnapshot(json: String) {
           guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data),
-          let parsed = CarStatus.parse(obj), parsed.ok
+          var parsed = CarStatus.parse(obj), parsed.ok
           else { return }
           if let cur = status, let curAt = cur.updatedAt, let newAt = parsed.updatedAt, newAt < curAt {
           return
           }
+          resolveSentry(&parsed)
           status = parsed
           lastSuccess = Date()
           consecutiveFailures = 0
@@ -2876,9 +2899,10 @@ jobs:
           do {
           let (data, _) = try await URLSession.shared.data(for: req)
           let obj = try JSONSerialization.jsonObject(with: data)
-          guard let parsed = CarStatus.parse(obj) else {
+          guard var parsed = CarStatus.parse(obj) else {
           throw URLError(.badServerResponse)
           }
+          resolveSentry(&parsed)
           status = parsed
           if parsed.ok, let soc = parsed.soc, let odo = parsed.odoKm {
           StatsStore.record(
@@ -3029,10 +3053,10 @@ jobs:
           s.lastChargeText = usedH > 0 ? "\(usedH) 小时 \(usedM) 分" : "\(usedM) 分钟"
           }
           let sentry = dict(raw["sentry"]) ?? JSON()
-          if let e = StatusValue.integer(sentry["soldierEnable"]) {
-          s.sentryOn = (e == 1)
-          } else if let v = StatusValue.integer(sentry["sentryStatus"]) {
+          if let v = StatusValue.integer(sentry["sentryStatus"]) {
           s.sentryOn = (v == 1)
+          } else if let e = StatusValue.integer(sentry["soldierEnable"]) {
+          s.sentryOn = (e == 1)
           }
           s.sentrySensitivity = StatusValue.integer(sentry["soldierSensSt"])
           s.osVersion = dict(raw["ota"])?["osVersion"] as? String
@@ -10149,6 +10173,8 @@ jobs:
           private var stateHoldUntil: Date = .distantPast
           private var heldDoor: Bool?
           private var heldWindow: Bool?
+          private var sentryHoldUntil: Date = .distantPast
+          private var heldSentry: Bool?
           var baseURL: String {
           PhoneLink.shared.savedURL
           }
@@ -10167,7 +10193,8 @@ jobs:
           func applyControlResult(_ cmd: String) {
           let door: Bool? = cmd == "lock" ? true : (cmd == "unlock" ? false : nil)
           let window: Bool? = cmd == "windowClose" ? true : (cmd == "windowOpen" ? false : nil)
-          if door == nil && window == nil { return }
+          let sentry: Bool? = cmd == "sentryOn" ? true : (cmd == "sentryOff" ? false : nil)
+          if door == nil && window == nil && sentry == nil { return }
           var d = UserDefaults.standard.dictionary(forKey: "m03_control_state") ?? [:]
           if let door = door {
           d["doorLocked"] = door
@@ -10177,11 +10204,17 @@ jobs:
           d["windowsClosed"] = window
           heldWindow = window
           }
+          if let sentry = sentry {
+          d["sentryOn"] = sentry
+          heldSentry = sentry
+          sentryHoldUntil = Date().addingTimeInterval(40)
+          }
           stateHoldUntil = Date().addingTimeInterval(10)
           UserDefaults.standard.set(d, forKey: "m03_control_state")
           if var st = status {
           if let door = door { st.doorLocked = door }
           if let window = window { st.windowsClosed = window }
+          if let sentry = sentry { st.sentryOn = sentry }
           status = st
           saveCache(st)
           }
@@ -10232,6 +10265,11 @@ jobs:
           } else {
           self.heldDoor = nil
           self.heldWindow = nil
+          }
+          if Date() < self.sentryHoldUntil, let hs = self.heldSentry {
+          st.sentryOn = hs
+          } else {
+          self.heldSentry = nil
           }
           self.status = st
           self.updatedAt = st.updatedAt
@@ -11360,10 +11398,12 @@ jobs:
           (StatusValue.integer(charge["chargeLeftHours"]) ?? 0) * 60
           + (StatusValue.integer(charge["chargeLeftMinutes"]) ?? 0)
           let sentry = (raw["sentry"] as? [String: Any]) ?? [:]
-          if let v = StatusValue.integer(sentry["soldierEnable"]) {
+          if let v = StatusValue.integer(sentry["sentryStatus"]) {
           s.sentryOn = (v == 1)
-          } else if let v = StatusValue.integer(sentry["sentryStatus"]) {
+          } else if let v = StatusValue.integer(sentry["soldierEnable"]) {
           s.sentryOn = (v == 1)
+          } else if let v = controlCache["sentryOn"] as? Bool {
+          s.sentryOn = v
           }
           let tire = (raw["tire"] as? [String: Any]) ?? (summary["tire"] as? [String: Any]) ?? [:]
           let tk = ["itpmsFl", "itpmsFr", "itpmsRl", "itpmsRr"]
@@ -11768,13 +11808,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.63.ipa Payload
-          ls -lh M03Watch-v3.4.63.ipa
+          zip -q -r M03Watch-v3.4.64.ipa Payload
+          ls -lh M03Watch-v3.4.64.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.63-IPA
-          path: M03Watch-v3.4.63.ipa
+          name: M03Watch-v3.4.64-IPA
+          path: M03Watch-v3.4.64.ipa
           retention-days: 30
 
