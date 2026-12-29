@@ -10855,7 +10855,7 @@ jobs:
           .font(.system(size: 20))
           .foregroundStyle(r.tone == "warn" ? .orange : PhoneAccent.color(accentId))
           .frame(width: 36, height: 36)
-          .background(.init(red: 0.949, green: 0.961, blue: 0.976), in: Circle())
+          .background(Color(red: 0.949, green: 0.961, blue: 0.976), in: Circle())
           VStack(alignment: .leading, spacing: 3) {
           Text(r.title)
           .font(.system(size: 14, weight: .medium)).foregroundStyle(PhoneTheme.ink)
