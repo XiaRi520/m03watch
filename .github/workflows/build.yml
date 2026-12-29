@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.68"
-              CURRENT_PROJECT_VERSION: "108"
+              MARKETING_VERSION: "3.4.69"
+              CURRENT_PROJECT_VERSION: "109"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.68</string>
+            <string>3.4.69</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>108</string>
+            <string>109</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.68</string>
+            <string>3.4.69</string>
             <key>CFBundleVersion</key>
-            <string>108</string>
+            <string>109</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4089,6 +4089,7 @@ jobs:
           web.navigationDelegate = context.coordinator
           web.isOpaque = false
           web.backgroundColor = .clear
+          web.underPageBackgroundColor = .clear
           web.scrollView.backgroundColor = .clear
           web.scrollView.isScrollEnabled = false
           web.scrollView.bounces = false
@@ -4249,6 +4250,7 @@ jobs:
           let web = WKWebView(frame: .zero, configuration: config)
           web.isOpaque = false
           web.backgroundColor = .clear
+          web.underPageBackgroundColor = .clear
           web.scrollView.backgroundColor = .clear
           web.scrollView.isScrollEnabled = false
           web.scrollView.bounces = false
@@ -10850,33 +10852,33 @@ jobs:
           NavigationLink {
           PhoneRemindersView()
           } label: {
-          HStack(alignment: .top, spacing: 12) {
+          HStack(alignment: .top, spacing: 11) {
           Image(systemName: r.icon)
-          .font(.system(size: 20))
+          .font(.system(size: 18))
           .foregroundStyle(r.tone == "warn" ? .orange : PhoneAccent.color(accentId))
-          .frame(width: 36, height: 36)
+          .frame(width: 32, height: 32)
           .background(Color(red: 0.949, green: 0.961, blue: 0.976), in: Circle())
-          VStack(alignment: .leading, spacing: 3) {
+          VStack(alignment: .leading, spacing: 2) {
           Text(r.title)
-          .font(.system(size: 14, weight: .medium)).foregroundStyle(PhoneTheme.ink)
+          .font(.system(size: 13, weight: .medium)).foregroundStyle(PhoneTheme.ink)
           .lineLimit(1).minimumScaleFactor(0.8)
           Text(r.detail)
-          .font(.system(size: 12)).foregroundStyle(Color(red: 0.41, green: 0.46, blue: 0.54))
+          .font(.system(size: 11.5)).foregroundStyle(Color(red: 0.41, green: 0.46, blue: 0.54))
           .lineLimit(2).minimumScaleFactor(0.75)
           }
           Spacer(minLength: 0)
           Image(systemName: "chevron.right")
           .font(.system(size: 13)).foregroundStyle(Color(red: 0.59, green: 0.64, blue: 0.7))
-          .padding(.top, 14)
+          .padding(.top, 11)
           }
-          .padding(17)
+          .padding(13)
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(.white, in: RoundedRectangle(cornerRadius: 23))
           .overlay(RoundedRectangle(cornerRadius: 23).stroke(Color(red: 0.91, green: 0.92, blue: 0.945)))
           .shadow(color: Color(red: 0.09, green: 0.17, blue: 0.32).opacity(0.05), radius: 5, y: 5)
           }.buttonStyle(.plain)
           .accessibilityLabel("智能提醒，可左滑关闭当前提醒")
-          .gesture(
+          .simultaneousGesture(
           DragGesture(minimumDistance: 1)
           .onEnded { value in
           withAnimation(motion) {
@@ -10885,7 +10887,7 @@ jobs:
           }
           }
           }
-          )
+          , including: .all)
           }
           private var currentReminder: PhoneReminder? {
           reminders.active.max(by: { $0.createdAt < $1.createdAt })
@@ -11441,13 +11443,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.68.ipa Payload
-          ls -lh M03Watch-v3.4.68.ipa
+          zip -q -r M03Watch-v3.4.69.ipa Payload
+          ls -lh M03Watch-v3.4.69.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.68-IPA
-          path: M03Watch-v3.4.68.ipa
+          name: M03Watch-v3.4.69-IPA
+          path: M03Watch-v3.4.69.ipa
           retention-days: 30
 
