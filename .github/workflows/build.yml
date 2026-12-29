@@ -9977,7 +9977,7 @@ jobs:
           }
           }
           }
-          }.resume()
+          }
           }
           private func syncStatsFromServer() {
           let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
