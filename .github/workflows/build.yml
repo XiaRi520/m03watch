@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.64"
-              CURRENT_PROJECT_VERSION: "104"
+              MARKETING_VERSION: "3.4.65"
+              CURRENT_PROJECT_VERSION: "105"
           targets:
             M03Watch:
               type: application
@@ -107,81 +107,20 @@ jobs:
           PROJECT_EOF
           mkdir -p iPhoneApp/Assets.xcassets/AppIcon.appiconset WatchApp/Assets.xcassets/AppIcon.appiconset
           mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p Shared
-          mkdir -p WatchApp
-          mkdir -p WatchApp
           mkdir -p WatchApp
           mkdir -p WatchApp/Connectivity
           mkdir -p WatchApp/Preview
-          mkdir -p WatchApp/Preview
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
-          mkdir -p WatchApp/Settings
           mkdir -p WatchApp/Settings
           mkdir -p WatchApp/Stats
-          mkdir -p WatchApp/Stats
-          mkdir -p WatchApp/Stats
           mkdir -p WatchApp/UI
-          mkdir -p WatchApp/UI
-          mkdir -p WatchApp/UI
-          mkdir -p WatchApp/UI
-          mkdir -p WatchApp/UI
-          mkdir -p WatchApp/UI
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
-          mkdir -p WatchApp/Vehicle
           mkdir -p WatchApp/Vehicle
           mkdir -p iPhoneApp
-          mkdir -p iPhoneApp/Appearance
-          mkdir -p iPhoneApp/Appearance
-          mkdir -p iPhoneApp/Appearance
-          mkdir -p iPhoneApp/Appearance
-          mkdir -p iPhoneApp/Appearance
-          mkdir -p iPhoneApp/Appearance
           mkdir -p iPhoneApp/Appearance
           mkdir -p iPhoneApp/Connectivity
           mkdir -p iPhoneApp/Preview
           mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Settings
-          mkdir -p iPhoneApp/Stats
-          mkdir -p iPhoneApp/Stats
-          mkdir -p iPhoneApp/Stats
-          mkdir -p iPhoneApp/Stats
-          mkdir -p iPhoneApp/Stats
-          mkdir -p iPhoneApp/Stats
           mkdir -p iPhoneApp/Stats
           mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p iPhoneApp/Vehicle
-          mkdir -p Shared
 
           cat > M03Watch-Info.plist <<'IOS_PLIST_EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -189,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.64</string>
+            <string>3.4.65</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>104</string>
+            <string>105</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -220,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.64</string>
+            <string>3.4.65</string>
             <key>CFBundleVersion</key>
-            <string>104</string>
+            <string>105</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -324,194 +263,188 @@ jobs:
           static func liveryText(for id: String) -> String { "" }
           }
           WATCH_CARSKINS_EOF
-          cat > Shared/PreviewHistory.swift <<'WATCH_PREVIEWHISTORY_EOF'
-          #if DRIVE_PREVIEW
+          cat > Shared/PhoneAuth.swift <<'WATCH_PHONEAUTH_EOF'
+          import CryptoKit
           import Foundation
-          struct PreviewHistory {
-          let t: TimeInterval
-          let soc, odo, range, speed: Int
-          let charging, sentry: Bool
-          static func week(now: Date = Date()) -> [Self] {
-          let calendar = Calendar.current
-          let midnight = calendar.startOfDay(for: now)
-          let trips = [
-          (36, 8, 2), (52, 12, 1), (24, 5, 2), (65, 15, 2), (47, 11, 2), (86, 19, 1), (42, 10, 2),
+          import Security
+          final class PhoneAuth: ObservableObject {
+          static let shared = PhoneAuth()
+          struct Account: Codable {
+          var phone: String
+          var salt: String
+          var passwordHash: String?
+          var createdAt: Date
+          }
+          @Published private(set) var isLoggedIn = false
+          @Published private(set) var currentPhone = ""
+          private let service = "com.m03watch.phoneauth"
+          private let accountKey = "m03_auth_account"
+          private let loginKey = "m03_auth_login"
+          private let codeKey = "m03_auth_sms_code"
+          private let codeExpiryKey = "m03_auth_sms_expiry"
+          private let codePhoneKey = "m03_auth_sms_phone"
+          private let codeTTL: TimeInterval = 300
+          private init() { restore() }
+          private func keychainSet(_ data: Data, for key: String) -> Bool {
+          let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: key,
           ]
-          var odo = 12508
-          var soc = 63
-          var samples = [Self]()
-          for (i, trip) in trips.enumerated() {
-          let (km, driveDrop, parkDrop) = trip
-          let start = calendar.date(byAdding: .day, value: i - 6, to: midnight) ?? midnight
-          let end = i == 6 ? now : start.addingTimeInterval(18 * 3600)
-          let hour = min(3600, end.timeIntervalSince(start) / 8)
-          func sample(
-          _ hoursAgo: Double, speed: Int = 0, charging: Bool = false, sentry: Bool = false
-          ) {
-          let range = Int((Double(soc) * 380 / 75).rounded())
-          samples.append(
-          Self(
-          t: end.timeIntervalSince1970 - hoursAgo * hour, soc: soc, odo: odo, range: range,
-          speed: speed, charging: charging, sentry: sentry))
+          SecItemDelete(q as CFDictionary)
+          let add = q.merging([
+          kSecValueData as String: data,
+          kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+          ]) { _, new in new }
+          return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
           }
-          sample(8)
-          odo += km
-          soc -= driveDrop
-          sample(6, speed: km / 2)
-          if i == 2 || i == 5 {
-          sample(5, charging: true)
-          soc += i == 2 ? 62 : 42
-          sample(4)
+          private func keychainGet(_ key: String) -> Data? {
+          let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: key,
+          kSecReturnData as String: true,
+          kSecMatchLimit as String: kSecMatchLimitOne,
+          ]
+          var item: CFTypeRef?
+          guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+          return item as? Data
           }
-          let idleDrop = (i == 0 || i == 4) ? 1 : 0
-          soc -= idleDrop
-          sample(3)
-          sample(2, sentry: true)
-          sample(1, sentry: true)
-          soc -= parkDrop - idleDrop
-          sample(0, sentry: true)
+          private func keychainDelete(_ key: String) {
+          let q: [String: Any] = [
+          kSecClass as String: kSecClassGenericPassword,
+          kSecAttrService as String: service,
+          kSecAttrAccount as String: key,
+          ]
+          SecItemDelete(q as CFDictionary)
           }
-          return samples
+          private func hash(_ password: String, salt: String) -> String {
+          let digest = SHA256.hash(data: Data((salt + password).utf8))
+          return digest.map { String(format: "%02x", $0) }.joined()
+          }
+          private func normalized(_ phone: String) -> String {
+          phone.trimmingCharacters(in: .whitespacesAndNewlines)
+          .filter { $0.isNumber }
+          }
+          private func validPhone(_ phone: String) -> Bool {
+          (6...15).contains(phone.count)
+          }
+          private func loadAccount() -> Account? {
+          guard let data = keychainGet(accountKey) else { return nil }
+          return try? JSONDecoder().decode(Account.self, from: data)
+          }
+          private func saveAccount(_ account: Account) -> Bool {
+          guard let data = try? JSONEncoder().encode(account) else { return false }
+          return keychainSet(data, for: accountKey)
+          }
+          private func setLoggedIn(_ phone: String) {
+          UserDefaults.standard.set(true, forKey: loginKey)
+          UserDefaults.standard.set(phone, forKey: "m03_auth_phone")
+          DispatchQueue.main.async {
+          self.isLoggedIn = true
+          self.currentPhone = phone
           }
           }
-          #endif
+          func restore() {
+          let ok = UserDefaults.standard.bool(forKey: loginKey)
+          let phone = UserDefaults.standard.string(forKey: "m03_auth_phone") ?? ""
+          isLoggedIn = ok && !phone.isEmpty
+          currentPhone = isLoggedIn ? phone : ""
+          }
+          func register(phone rawPhone: String, password: String) -> (ok: Bool, message: String) {
+          let phone = normalized(rawPhone)
+          guard validPhone(phone) else { return (false, "请输入正确的手机号") }
+          guard password.count >= 6 else { return (false, "密码至少 6 位") }
+          if let old = loadAccount(), old.phone == phone {
+          return (false, "该手机号已设置密码，请直接登录")
+          }
+          let salt = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+          let account = Account(phone: phone, salt: salt, passwordHash: hash(password, salt: salt),
+          createdAt: Date())
+          guard saveAccount(account) else { return (false, "凭据保存失败，请重试") }
+          return (true, "已设置密码，请登录")
+          }
+          func verifyLogin(phone rawPhone: String, password: String) -> (ok: Bool, message: String) {
+          let phone = normalized(rawPhone)
+          guard validPhone(phone) else { return (false, "请输入正确的手机号") }
+          guard !password.isEmpty else { return (false, "请输入密码") }
+          guard let account = loadAccount(), account.phone == phone else {
+          return (false, "手机号未注册，请先设置密码或使用验证码登录")
+          }
+          guard let expected = account.passwordHash else {
+          return (false, "该手机号尚未设置密码，请用验证码登录")
+          }
+          guard hash(password, salt: account.salt) == expected else {
+          return (false, "手机号或密码不正确")
+          }
+          setLoggedIn(phone)
+          return (true, "登录成功")
+          }
+          func requestCode(phone rawPhone: String) -> (ok: Bool, message: String, code: String?) {
+          let phone = normalized(rawPhone)
+          guard validPhone(phone) else { return (false, "请输入正确的手机号", nil) }
+          let code = String(Int.random(in: 100000...999999))
+          let ud = UserDefaults.standard
+          ud.set(code, forKey: codeKey)
+          ud.set(Date().addingTimeInterval(codeTTL), forKey: codeExpiryKey)
+          ud.set(phone, forKey: codePhoneKey)
+          return (true, "验证码已生成，5 分钟内有效", code)
+          }
+          func verifyCodeLogin(phone rawPhone: String, code: String) -> (ok: Bool, message: String) {
+          let phone = normalized(rawPhone)
+          let input = code.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard validPhone(phone) else { return (false, "请输入正确的手机号") }
+          guard input.count == 6 else { return (false, "请输入 6 位验证码") }
+          let ud = UserDefaults.standard
+          guard let expected = ud.string(forKey: codeKey),
+          let expiry = ud.object(forKey: codeExpiryKey) as? Date,
+          let codePhone = ud.string(forKey: codePhoneKey),
+          codePhone == phone
+          else { return (false, "请先获取验证码") }
+          guard Date() < expiry else { return (false, "验证码已过期，请重新获取") }
+          guard input == expected else { return (false, "验证码不正确") }
+          ud.removeObject(forKey: codeKey)
+          ud.removeObject(forKey: codeExpiryKey)
+          ud.removeObject(forKey: codePhoneKey)
+          if let acc = loadAccount(), acc.phone != phone {
+          _ = saveAccount(Account(phone: phone, salt: "", passwordHash: nil, createdAt: Date()))
+          } else if loadAccount() == nil {
+          _ = saveAccount(Account(phone: phone, salt: "", passwordHash: nil, createdAt: Date()))
+          }
+          setLoggedIn(phone)
+          return (true, "登录成功")
+          }
+          func clearAuth() {
+          UserDefaults.standard.removeObject(forKey: loginKey)
+          UserDefaults.standard.removeObject(forKey: "m03_auth_phone")
+          UserDefaults.standard.removeObject(forKey: codeKey)
+          UserDefaults.standard.removeObject(forKey: codeExpiryKey)
+          UserDefaults.standard.removeObject(forKey: codePhoneKey)
+          keychainDelete(accountKey)
+          DispatchQueue.main.async {
+          self.isLoggedIn = false
+          self.currentPhone = ""
+          }
+          }
+          func logout() {
+          UserDefaults.standard.removeObject(forKey: loginKey)
+          UserDefaults.standard.removeObject(forKey: "m03_auth_phone")
+          DispatchQueue.main.async {
+          self.isLoggedIn = false
+          self.currentPhone = ""
+          }
+          }
+          }
+          WATCH_PHONEAUTH_EOF
+          cat > Shared/PreviewHistory.swift <<'WATCH_PREVIEWHISTORY_EOF'
+
           WATCH_PREVIEWHISTORY_EOF
           cat > Shared/PreviewPlans.swift <<'WATCH_PREVIEWPLANS_EOF'
-          #if DRIVE_PREVIEW
-          import SwiftUI
-          struct PreviewPlans: DynamicProperty {
-          @AppStorage("demo.forecast.days") var days = 3
-          @AppStorage("demo.forecast.minutes") var minutes = 540
-          @AppStorage("demo.sentry.enabled") var enabled = true
-          @AppStorage("demo.sentry.fixed") var fixed = false
-          @AppStorage("demo.sentry.interval") var interval = 4
-          @AppStorage("demo.sentry.continuous") var continuous = true
-          @AppStorage("demo.sentry.duration") var duration = 30
-          @AppStorage("demo.sentry.start") var start = 22
-          @AppStorage("demo.sentry.end") var end = 8
-          @AppStorage("demo.sentry.autoOff") var autoOff = true
-          static func clock(_ minutes: Int) -> String {
-          String(format: "%02d:%02d", minutes / 60, minutes % 60)
-          }
-          var dateLabel: String { "第\(days)天 \(Self.clock(minutes))" }
-          var estimate: Int {
-          max(0, Int((380 - 40 * (Double(days) + Double(minutes - 581) / 1440)).rounded()))
-          }
-          var summary: String {
-          guard enabled else { return "未启用" }
-          if fixed { return "\(Self.clock(start*60))–\(Self.clock(end*60))" }
-          return "每 \(interval)h · " + (continuous ? "持续" : "\(duration)min")
-          }
-          var timeSelection: Binding<Date> {
-          Binding(
-          get: {
-          let calendar = Calendar.current
-          return calendar.date(
-          from: DateComponents(
-          year: 2024, month: 1, day: 15, hour: minutes / 60, minute: minutes % 60)) ?? Date()
-          },
-          set: { newValue in
-          let components = Calendar.current.dateComponents([.hour, .minute], from: newValue)
-          minutes = (components.hour ?? 9) * 60 + (components.minute ?? 0)
-          })
-          }
-          }
-          struct PreviewReminderSection: View {
-          private var plans = PreviewPlans()
-          var body: some View {
-          Section {
-          Stepper("第 \(plans.days) 天", value: plans.$days, in: 1...14)
-          DatePicker("提醒时刻", selection: plans.timeSelection, displayedComponents: .hourAndMinute)
-          LabeledContent("预计剩余 \(plans.estimate) km", value: plans.estimate <= 100 ? "建议充电" : "无需着急")
-          .font(.subheadline.weight(.medium)).foregroundStyle(.tint).monospacedDigit()
-          } header: {
-          Label("智能续航提醒", systemImage: "bell")
-          } footer: {
-          Text("按日均消耗 40 km 估算，剩余不超过 100 km 时建议充电。仅在演示中显示。")
-          }
-          }
-          }
-          struct PreviewSentrySection: View {
-          let active: Bool?
-          private var plans = PreviewPlans()
-          var body: some View {
-          Section {
-          Toggle("哨兵计划", isOn: plans.$enabled)
-          if plans.enabled {
-          Picker("方式", selection: plans.$fixed) {
-          Text("每隔几小时").tag(false)
-          Text("固定时段").tag(true)
-          }
           #if os(iOS)
-          .pickerStyle(.segmented)
-          #endif
-          if plans.fixed {
-          hour("开启时间", plans.$start, excluding: plans.end)
-          hour(plans.end < plans.start ? "次日结束" : "结束时间", plans.$end, excluding: plans.start)
-          Toggle("时段外自动关闭", isOn: plans.$autoOff)
-          } else {
-          Stepper("每 \(plans.interval) 小时检查", value: plans.$interval, in: 1...72)
-          Picker("持续时间", selection: plans.$continuous) {
-          Text("一直持续").tag(true)
-          Text("指定分钟").tag(false)
-          }
-          if !plans.continuous {
-          Stepper("\(plans.duration) 分钟", value: plans.$duration, in: 5...240, step: 5)
-          }
-          }
-          }
-          } footer: {
-          Text("当前哨兵\(active.map{$0 ? "守护中":"已关闭"} ?? "状态未知")。计划只保存在本机，不会控制车辆。")
-          }
-          }
-          private func hour(_ title: String, _ binding: Binding<Int>, excluding other: Int) -> some View {
-          Picker(title, selection: binding) {
-          ForEach((0...23).filter { $0 != other }, id: \.self) { value in
-          Text(PreviewPlans.clock(value * 60)).tag(value)
-          }
-          }
-          }
-          }
           #endif
           WATCH_PREVIEWPLANS_EOF
           cat > Shared/PreviewVehicle.swift <<'WATCH_PREVIEWVEHICLE_EOF'
-          #if DRIVE_PREVIEW
-          import Foundation
-          extension PreviewStatus {
-          static func parkedDemo(at date: Date = Date()) -> Self {
-          var s = Self()
-          s.ok = true
-          s.updatedAt = date
-          s.soc = 75
-          s.rangeKm = 380
-          s.odoKm = 12860
-          s.speedKmh = 0
-          s.gear = 1
-          s.insideTemp = 23
-          s.outsideTemp = 18
-          s.doorLocked = true
-          s.windowsClosed = true
-          s.doorsClosed = true
-          s.sentryOn = true
-          s.chargeScheduled = true
-          s.chargeStart = "22:00"
-          s.charging = false
-          s.chargeLimit = 80
-          s.gunConnected = false
-          s.tires = [256, 258, 261, 260]
-          return s
-          }
-          mutating func applyDemoCommand(_ key: String, value: Int?) {
-          switch key {
-          case "lock", "unlock": doorLocked = key == "lock"
-          case "windowOpen", "windowClose": windowsClosed = key == "windowClose"
-          case "sentryOn", "sentryOff": sentryOn = key == "sentryOn"
-          case "setChargeLimit": chargeLimit = value
-          default: break
-          }
-          }
-          }
-          #endif
+
           WATCH_PREVIEWVEHICLE_EOF
           cat > Shared/SkinStore.swift <<'WATCH_SKINSTORE_EOF'
           import Foundation
@@ -732,11 +665,7 @@ jobs:
           @main
           struct M03WatchApp: App {
           init() {
-          #if DRIVE_PREVIEW
-          WristDemo.install()
-          #else
           WatchLink.shared.activate()
-          #endif
           }
           var body: some Scene {
           WindowGroup {
@@ -765,11 +694,9 @@ jobs:
           .animation(.easeInOut(duration: 0.25), value: tab)
           }
           .background(Theme.bg)
-          #if !DRIVE_PREVIEW
           .task(id: scenePhase) {
           if scenePhase == .active { await CarModel.shared.runLoop() }
           }
-          #endif
           .overlay {
           if let fb = link.feedback {
           FeedbackToast(feedback: fb) { link.dismissFeedback() }
@@ -809,14 +736,6 @@ jobs:
           }
           final class WatchLink: NSObject, WCSessionDelegate, ObservableObject {
           static let shared = WatchLink()
-          #if DRIVE_PREVIEW
-          struct PreviewAction: Identifiable {
-          let id = UUID()
-          let time = Date()
-          let label: String
-          }
-          @Published private(set) var demoLog = [PreviewAction]()
-          #endif
           @Published var controlFeedback: String = ""
           @Published var feedback: Feedback?
           private static let controlSession: URLSession = {
@@ -937,17 +856,6 @@ jobs:
           }
           return
           }
-          #if DRIVE_PREVIEW
-          guard inFlight.isEmpty else { return }
-          inFlight.insert(key)
-          Task { @MainActor in
-          try? await Task.sleep(for: .milliseconds(650))
-          WristDemo.apply(key, value)
-          self.demoLog.insert(PreviewAction(label: label), at: 0)
-          self.inFlight.remove(key)
-          self.showFeedback(label: label, ok: true, msg: "模拟完成 · " + label, key: key)
-          }
-          #else
           let allowRetry =
           retry
           && !["flash", "honk", "trunk", "trunkClose", "windowOpen", "windowClose"].contains(key)
@@ -1033,7 +941,6 @@ jobs:
           }
           }
           }.resume()
-          #endif
           }
           private func showFeedback(
           label: String, ok: Bool, msg: String, key: String, autoDismiss: Bool? = nil
@@ -1071,198 +978,17 @@ jobs:
           }
           WATCH_WATCHLINK_EOF
           cat > WatchApp/Preview/PreviewSupport.swift <<'WATCH_PREVIEWSUPPORT_EOF'
-          #if DRIVE_PREVIEW
-          import Foundation
-          typealias PreviewStatus = CarStatus
-          let kDefaultBaseURL = ""
-          enum ComplicationData {
-          static func update(soc: Int?, range: Int?) {}
-          }
-          @MainActor enum WristDemo {
-          static func install() {
-          let s = CarStatus.parkedDemo()
-          CarModel.shared.status = s
-          StatsStore.samples = PreviewHistory.week().map {
-          DriveSample(
-          t: $0.t, soc: $0.soc, odo: $0.odo, range: $0.range, charging: $0.charging,
-          sentry: $0.sentry)
-          }
-          }
-          static func apply(_ key: String, _ value: Int?) {
-          guard var s = CarModel.shared.status else { return }
-          s.applyDemoCommand(key, value: value)
-          switch key {
-          case "acOn", "trunk", "chargePort": CarModel.shared.demoOpen.insert(key)
-          case "acOff": CarModel.shared.demoOpen.remove("acOn")
-          case "trunkClose": CarModel.shared.demoOpen.remove("trunk")
-          case "chargePortClose": CarModel.shared.demoOpen.remove("chargePort")
-          default: break
-          }
-          CarModel.shared.status = s
-          }
-          }
-          #endif
+
           WATCH_PREVIEWSUPPORT_EOF
           cat > WatchApp/Preview/WristPreferences.swift <<'WATCH_WRISTPREFERENCES_EOF'
           import SwiftUI
-          #if DRIVE_PREVIEW
-          struct WristPreferences: View {
-          @Binding var tab: Int
-          @ObservedObject var model = CarModel.shared
-          @ObservedObject var link = WatchLink.shared
-          private var plans = PreviewPlans()
-          private var issues: [String] {
-          var result = [String]()
-          if model.status?.windowsClosed == false { result.append("车窗通风中") }
-          if model.status?.doorLocked == false { result.append("车辆未上锁") }
-          if model.demoOpen.contains("trunk") { result.append("后备箱未关闭") }
-          return result
-          }
-          var body: some View {
-          NavigationStack {
-          ScrollView {
-          VStack(spacing: 4) {
-          HStack(spacing: 4) {
-          Button {
-          tab = 1
-          } label: {
-          shortcut("车控", "lock")
-          }
-          NavigationLink {
-          ChargePage()
-          } label: {
-          shortcut("充电", "bolt")
-          }
-          Button {
-          tab = 2
-          } label: {
-          shortcut("统计", "chart.bar")
-          }
-          }.buttonStyle(.plain)
-          NavigationLink {
-          List { PreviewReminderSection() }.navigationTitle("续航提醒")
-          } label: {
-          line("bell", "续航提醒", plans.dateLabel)
-          }
-          NavigationLink {
-          List { PreviewSentrySection(active: model.status?.sentryOn) }.navigationTitle("哨兵计划")
-          } label: {
-          line("shield", "哨兵计划", plans.summary)
-          }
-          NavigationLink {
-          ChargePage()
-          } label: {
-          line(
-          "bolt", "上限与预约",
-          (model.status?.chargeLimit.map { "\($0)%" } ?? "—") + " · "
-          + (model.status?.chargeStart ?? "—"))
-          }
-          NavigationLink {
-          List {
-          Text(model.status?.sentryOn == true ? "哨兵守护中" : "哨兵已关闭")
-          if issues.isEmpty { Text("暂无预警") }
-          ForEach(issues, id: \.self) { Text($0) }
-          }.navigationTitle("安全预警")
-          } label: {
-          line(
-          "exclamationmark.circle", "安全预警", issues.isEmpty ? "暂无预警" : "\(issues.count) 项待查",
-          warning: !issues.isEmpty)
-          }
-          NavigationLink {
-          List {
-          Text("离线演示 · 未连接车况服务器，未上传数据。")
-          Toggle(
-          "模拟行驶",
-          isOn: Binding(
-          get: { (model.status?.speedKmh ?? 0) > 0 },
-          set: { drive in
-          guard var sample = model.status else { return }
-          sample.speedKmh = drive ? 48 : 0
-          sample.gear = drive ? 4 : 1
-          model.status = sample
-          }))
-          Text("返回车况页可查看挡位、胎压与车速。").font(.caption2)
-          LabeledContent("本机车况", value: model.status == nil ? "无数据" : "样例已载入")
-          }.navigationTitle("连接与自检")
-          } label: {
-          line("antenna.radiowaves.left.and.right", "连接与自检", "模拟数据")
-          }
-          NavigationLink {
-          DetailPage()
-          } label: {
-          line("car", "车型", "MONA M03")
-          }
-          NavigationLink {
-          WatchSkinSettingsPage()
-          } label: {
-          line("paintpalette", "车身颜色", CarSkins.find(model.skinId).name)
-          }
-          NavigationLink {
-          List {
-          if link.demoLog.isEmpty { Text("还没有模拟操作") }
-          ForEach(link.demoLog) { item in
-          VStack(alignment: .leading) {
-          Text(item.label)
-          Text(item.time, style: .time).font(.caption2).foregroundStyle(.secondary)
-          }
-          }
-          }.navigationTitle("操作记录")
-          } label: {
-          line("clock", "操作记录", "\(link.demoLog.count) 条")
-          }
-          NavigationLink {
-          List {
-          Text("M03 Watch · " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
-          Text("本机模拟，不发送车辆指令或通知。")
-          LabeledContent("数据上传", value: "未连接")
-          }.navigationTitle("关于")
-          } label: {
-          line("info.circle", "关于", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-          }
-          Button("返回车况") { tab = 0 }.font(.footnote).frame(minHeight: 38)
-          }.buttonStyle(.plain).padding(.horizontal, 5)
-          }.navigationTitle("设置")
-          }
-          }
-          private func shortcut(_ title: String, _ symbol: String) -> some View {
-          HStack(spacing: 2) {
-          Image(systemName: symbol)
-          Text(title)
-          }
-          .font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75).frame(
-          maxWidth: .infinity, minHeight: 38
-          )
-          .foregroundStyle(Theme.mint).background(
-          Theme.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-          }
-          private func line(_ icon: String, _ title: String, _ value: String, warning: Bool = false)
-          -> some View
-          {
-          HStack(spacing: 4) {
-          Image(systemName: icon).frame(width: 14).foregroundStyle(.secondary)
-          Text(title)
-          Spacer(minLength: 1)
-          Text(value).foregroundStyle(warning ? Theme.amber : Theme.mint).monospacedDigit()
-          Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.secondary)
-          }.font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75).padding(
-          .horizontal, 5
-          )
-          .frame(minHeight: 36).background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-          .contentShape(Rectangle())
-          }
-          }
-          #endif
           WATCH_WRISTPREFERENCES_EOF
           cat > WatchApp/Settings/SettingsPage.swift <<'WATCH_SETTINGSPAGE_EOF'
           import SwiftUI
           struct SettingsPage: View {
           @Binding var tab: Int
           var body: some View {
-          #if DRIVE_PREVIEW
-          WristPreferences(tab: $tab)
-          #else
           WatchSettingsPage(tab: $tab)
-          #endif
           }
           }
           WATCH_SETTINGSPAGE_EOF
@@ -2823,9 +2549,6 @@ jobs:
           @MainActor
           final class CarModel: ObservableObject {
           static let shared = CarModel()
-          #if DRIVE_PREVIEW
-          @Published var demoOpen = Set<String>()
-          #endif
           @Published var status: CarStatus?
           @Published var lastSuccess: Date?
           @Published var errorText: String?
@@ -3350,15 +3073,9 @@ jobs:
           private var sentryOn: Bool { model.status?.sentryOn ?? false }
           private var primary: [(ControlAction, String, Bool)] {
           let vent = model.status?.windowsClosed == false
-          #if DRIVE_PREVIEW
-          let ac = model.demoOpen.contains("acOn")
-          let trunk = model.demoOpen.contains("trunk")
-          let port = model.demoOpen.contains("chargePort")
-          #else
           let ac = false
           let trunk = false
           let port = false
-          #endif
           return [
           (locked ? .unlock : .lock, locked ? "解锁" : "锁车", locked),
           (ac ? .acOff : .acOn, "空调", ac),
@@ -3551,14 +3268,10 @@ jobs:
           private var s: CarStatus { model.status ?? CarStatus() }
           private var driving: Bool { (s.speedKmh ?? 0) > 0 }
           private func estimate() -> String {
-          #if DRIVE_PREVIEW
-          return "7 天"
-          #else
           guard let range = s.rangeKm else { return "—" }
           let stats = DriveStats.compute(capacity: model.capacity)
           guard stats.dailyRangeDropKmPerDay > 0, stats.sampleCount > 1 else { return "—" }
           return "\(Int(max(0,Double(range-100))/stats.dailyRangeDropKmPerDay)) 天"
-          #endif
           }
           var body: some View {
           GeometryReader { g in
@@ -3599,11 +3312,7 @@ jobs:
           } else {
           VStack(spacing: 0) {
           HStack {
-          #if DRIVE_PREVIEW
-          Text("M03 · 演示")
-          #else
           Text("M03")
-          #endif
           Spacer()
           }.font(.system(size: 11, weight: .semibold)).padding(.horizontal, 24).frame(
           height: h * 0.13, alignment: .bottom)
@@ -4270,26 +3979,26 @@ jobs:
           @main
           struct M03WatchApp: App {
           @Environment(\.scenePhase) private var phase
+          @ObservedObject private var auth = PhoneAuth.shared
           init() {
-          #if DRIVE_PREVIEW
-          DemoScene.install()
-          #else
           PhoneLink.shared.activate()
-          #endif
           }
           var body: some Scene {
           WindowGroup {
+          if auth.isLoggedIn {
           PhoneRootView()
           .preferredColorScheme(.light)
           .task(id: phase) {
-          #if !DRIVE_PREVIEW
           guard phase == .active else {
           PhoneCarModel.shared.stopLoop()
           return
           }
           PhoneCarModel.shared.startLoop()
           Task { await PhoneControl.shared.autoDetectToken() }
-          #endif
+          }
+          } else {
+          LoginView()
+          .preferredColorScheme(.light)
           }
           }
           }
@@ -5277,9 +4986,7 @@ jobs:
           syncToWatch(url: url)
           }
           func syncToWatch() {
-          #if !DRIVE_PREVIEW
           syncToWatch(url: savedURL)
-          #endif
           }
           func pushStatus(_ data: Data) {
           guard let text = String(data: data, encoding: .utf8), !text.isEmpty else { return }
@@ -5364,150 +5071,7 @@ jobs:
           }
           IOS_PHONELINK_EOF
           cat > iPhoneApp/Preview/PreviewSupport.swift <<'IOS_PREVIEWSUPPORT_EOF'
-          #if DRIVE_PREVIEW
-          import SwiftUI
-          typealias PreviewStatus = PhoneStatus
-          let kDefaultBaseURL = ""
-          struct ChargeForecast {
-          var days = 7
-          var tomorrow9Range = 342
-          var isUrgent = false
-          }
-          enum PhoneChargeForecast {
-          static func estimate(
-          status: PhoneStatus?, stats: PhoneDriveStats, capacity: Double, nominalRange: Double
-          ) -> ChargeForecast? {
-          status == nil ? nil : ChargeForecast()
-          }
-          }
-          func phoneFullDateTime(_ d: Date) -> String { d.formatted(date: .numeric, time: .standard) }
-          struct DemoLog: Identifiable {
-          let id = UUID()
-          let label: String
-          let ok = true
-          let detail = "离线模拟"
-          let t = Date()
-          }
-          enum ActionLogStore {
-          static var logs = [DemoLog]()
-          static func clear() { logs = [] }
-          }
-          struct DemoNotice: Identifiable {
-          let id = UUID()
-          let title: String
-          }
-          final class PhoneReminderStore: ObservableObject {
-          static let shared = PhoneReminderStore()
-          @Published var active = [DemoNotice]()
-          var history: [DemoNotice] { active }
-          let notificationsEnabled = false, notificationHint = "演示不请求通知权限"
-          func requestNotifications() {}
-          func openSystemSettings() {}
-          func evaluate(_ s: PhoneStatus, forecast: ChargeForecast?) {
-          var notes = [DemoNotice]()
-          if s.windowsClosed == false { notes.append(.init(title: "车窗处于通风状态")) }
-          if s.doorLocked == false { notes.append(.init(title: "车辆未上锁")) }
-          if s.trunkOpen == true { notes.append(.init(title: "后备箱未关闭")) }
-          active = notes
-          }
-          }
-          final class PhoneSentryMonitor: ObservableObject {
-          static let shared = PhoneSentryMonitor()
-          let events = [DemoNotice]()
-          func evaluate(_ s: PhoneStatus) {}
-          }
-          struct PhoneRemindersView: View {
-          @ObservedObject var reminders = PhoneReminderStore.shared
-          var body: some View {
-          List {
-          PreviewReminderSection()
-          Section("续航概况") {
-          LabeledContent("当前续航", value: "380 km")
-          LabeledContent("预计 7 天后", value: "100 km")
-          NavigationLink("充电管理") { PhoneChargeView() }
-          }
-          Section("模拟提醒") {
-          if reminders.active.isEmpty { Text("暂无待办") }
-          ForEach(reminders.active) { Text($0.title) }
-          }
-          }.navigationTitle("续航与提醒")
-          }
-          }
-          struct PhoneSafetyAlertsView: View {
-          @ObservedObject var car = PhoneCarModel.shared
-          var body: some View {
-          ContentUnavailableView(
-          car.status?.sentryOn == true ? "哨兵守护中" : "哨兵已关闭", systemImage: "shield",
-          description: Text("离线演示 · 暂无事件")
-          ).navigationTitle("安全预警")
-          }
-          }
-          struct PhoneChargeOrder: Identifiable {
-          let id = UUID()
-          let amount, kWh: Double
-          let date: Date
-          }
-          enum PhoneChargeOrderStore {
-          static let examples = [
-          PhoneChargeOrder(amount: 25.6, kWh: 32, date: Date().addingTimeInterval(-4 * 86400)),
-          PhoneChargeOrder(amount: 17.6, kWh: 22, date: Date().addingTimeInterval(-86400)),
-          ]
-          static func filteredOrders(in period: PhoneStatsPeriod) -> [PhoneChargeOrder] {
-          examples.filter { $0.date >= period.startDate }
-          }
-          static func totalAmount(in p: PhoneStatsPeriod) -> Double {
-          filteredOrders(in: p).reduce(0) { $0 + $1.amount }
-          }
-          static func totalKWh(in p: PhoneStatsPeriod) -> Double {
-          filteredOrders(in: p).reduce(0) { $0 + $1.kWh }
-          }
-          static func avgPricePerKWh(capacity: Double, period: PhoneStatsPeriod) -> Double? {
-          totalKWh(in: period) > 0 ? totalAmount(in: period) / totalKWh(in: period) : nil
-          }
-          static func costPer100km(recordedKm: Int, capacity: Double, period: PhoneStatsPeriod) -> Double?
-          { recordedKm > 0 ? totalAmount(in: period) * 100 / Double(recordedKm) : nil }
-          }
-          struct PhoneChargeOrdersView: View {
-          var body: some View {
-          List(PhoneChargeOrderStore.filteredOrders(in: .saved)) { o in
-          LabeledContent(
-          o.date.formatted(date: .abbreviated, time: .omitted),
-          value: String(format: "%.0f kWh · ¥%.2f", o.kWh, o.amount))
-          }.navigationTitle("模拟充电记录")
-          }
-          }
-          @MainActor enum DemoScene {
-          static func install() {
-          var s = PhoneStatus.parkedDemo()
-          s.trunkOpen = false
-          let model = PhoneCarModel.shared
-          model.demoPort = false
-          model.status = s
-          model.driveForecast = ChargeForecast()
-          model.updatedAt = Date()
-          PhoneReminderStore.shared.evaluate(s, forecast: model.driveForecast)
-          PhoneStatsStore.samples = PreviewHistory.week().map {
-          PhoneDriveSample(
-          t: $0.t, soc: $0.soc, odo: $0.odo, range: $0.range, speed: $0.speed,
-          charging: $0.charging, sentry: $0.sentry)
-          }
-          }
-          static func apply(_ key: String, _ label: String, _ value: Int?) {
-          let m = PhoneCarModel.shared
-          guard var s = m.status else { return }
-          s.applyDemoCommand(key, value: value)
-          switch key {
-          case "trunk", "trunkClose": s.trunkOpen = key == "trunk"
-          case "chargePort", "chargePortClose": m.demoPort = key == "chargePort"
-          case "acOn", "acOff": s.acWorkMode = key == "acOn" ? 1 : 0
-          default: break
-          }
-          m.status = s
-          PhoneReminderStore.shared.evaluate(s, forecast: m.driveForecast)
-          ActionLogStore.logs.insert(.init(label: label), at: 0)
-          }
-          }
-          #endif
+
           IOS_PREVIEWSUPPORT_EOF
           cat > iPhoneApp/Settings/ActionLog.swift <<'IOS_ACTIONLOG_EOF'
           import Foundation
@@ -5675,6 +5239,161 @@ jobs:
           }
           }
           IOS_CHARGESETTINGSDETAILVIEW_EOF
+          cat > iPhoneApp/Settings/LoginView.swift <<'IOS_LOGINVIEW_EOF'
+          import SwiftUI
+          import UIKit
+          struct LoginView: View {
+          @ObservedObject private var auth = PhoneAuth.shared
+          @State private var mode = 0
+          @State private var phone = ""
+          @State private var password = ""
+          @State private var confirm = ""
+          @State private var code = ""
+          @State private var registering = false
+          @State private var localCode: String?
+          @State private var hint: String?
+          @State private var errorText: String?
+          @FocusState private var focused: Field?
+          private enum Field: Hashable { case phone, password, confirm, code }
+          var body: some View {
+          ScrollView {
+          VStack(spacing: 0) {
+          Text("MONA M03")
+          .font(.system(size: 28, weight: .semibold)).tracking(1)
+          .foregroundStyle(PhoneTheme.ink)
+          .padding(.top, 52)
+          Text(registering ? "设置本机账号密码" : "登录以继续")
+          .font(.system(size: 14)).foregroundStyle(.secondary)
+          .padding(.top, 8)
+          if !registering {
+          Picker("", selection: $mode) {
+          Text("手机号密码").tag(0)
+          Text("验证码登录").tag(1)
+          }
+          .pickerStyle(.segmented)
+          .padding(.top, 28)
+          }
+          VStack(spacing: 14) {
+          field("手机号", text: $phone, keyboard: .numberPad, focus: .phone)
+          if registering || mode == 0 {
+          field("密码（至少 6 位）", text: $password, secure: true, focus: .password)
+          if registering {
+          field("确认密码", text: $confirm, secure: true, focus: .confirm)
+          }
+          } else {
+          HStack(spacing: 10) {
+          field("6 位验证码", text: $code, keyboard: .numberPad, focus: .code)
+          Button {
+          let r = auth.requestCode(phone: phone)
+          if r.ok { localCode = r.code; code = ""; errorText = nil; hint = r.message }
+          else { errorText = r.message; hint = nil }
+          } label: {
+          Text("获取验证码")
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundStyle(PhoneTheme.ink)
+          .frame(height: 50).padding(.horizontal, 14)
+          .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 14))
+          .overlay(RoundedRectangle(cornerRadius: 14).stroke(PhoneTheme.border))
+          }.buttonStyle(.plain)
+          }
+          if let c = localCode {
+          Text("本机验证码：\(c)（5 分钟内有效）")
+          .font(.footnote).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          }
+          }.padding(.top, 20)
+          if let e = errorText {
+          Text(e).font(.footnote).foregroundStyle(Color(red: 0.72, green: 0.15, blue: 0.13))
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+          } else if let h = hint {
+          Text(h).font(.footnote).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+          }
+          Button {
+          submit()
+          } label: {
+          Text(registering ? "完成设置" : "登录")
+          .font(.system(size: 16, weight: .semibold))
+          .foregroundStyle(.white)
+          .frame(maxWidth: .infinity, minHeight: 52)
+          .background(PhoneTheme.ink, in: RoundedRectangle(cornerRadius: 26))
+          }
+          .buttonStyle(.plain).padding(.top, 26)
+          HStack(spacing: 6) {
+          Button(registering ? "返回登录" : "首次使用？设置密码") {
+          registering.toggle()
+          errorText = nil
+          hint = nil
+          focused = nil
+          }.font(.system(size: 14, weight: .medium))
+          if !registering {
+          Text("·").foregroundStyle(.secondary)
+          Button("退出账号") {
+          auth.logout()
+          }.font(.system(size: 14)).foregroundStyle(.secondary)
+          .opacity(auth.isLoggedIn ? 1 : 0)
+          .disabled(!auth.isLoggedIn)
+          }
+          }.padding(.top, 20)
+          }
+          .padding(.horizontal, 28)
+          .padding(.bottom, 40)
+          .frame(minHeight: UIScreen.main.bounds.height)
+          }
+          .background(PhoneTheme.bg)
+          .scrollDismissesKeyboard(.interactively)
+          .onAppear { auth.restore() }
+          }
+          private func field(
+          _ title: String, text: Binding<String>, secure: Bool = false,
+          keyboard: UIKeyboardType = .default, focus: Field
+          ) -> some View {
+          VStack(alignment: .leading, spacing: 6) {
+          Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+          Group {
+          if secure {
+          SecureField(title, text: text)
+          } else {
+          TextField(title, text: text)
+          }
+          }
+          .keyboardType(keyboard)
+          .textContentType(secure ? .password : .telephoneNumber)
+          .autocorrectionDisabled()
+          .focused($focused, equals: focus)
+          .font(.system(size: 16))
+          .foregroundStyle(PhoneTheme.ink)
+          .frame(height: 50).padding(.horizontal, 14)
+          .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+          .overlay(RoundedRectangle(cornerRadius: 14).stroke(PhoneTheme.border))
+          .shadow(color: .black.opacity(0.03), radius: 6, y: 2)
+          }
+          }
+          private func submit() {
+          errorText = nil
+          hint = nil
+          if registering {
+          guard password == confirm else { errorText = "两次输入的密码不一致"; return }
+          let r = auth.register(phone: phone, password: password)
+          if r.ok {
+          registering = false
+          mode = 0
+          hint = r.message
+          password = ""
+          confirm = ""
+          } else {
+          errorText = r.message
+          }
+          return
+          }
+          let r = mode == 0
+          ? auth.verifyLogin(phone: phone, password: password)
+          : auth.verifyCodeLogin(phone: phone, code: code)
+          if !r.ok { errorText = r.message }
+          }
+          }
+          IOS_LOGINVIEW_EOF
           cat > iPhoneApp/Settings/PhoneReminderStore.swift <<'IOS_PHONEREMINDERSTORE_EOF'
           import Foundation
           import SwiftUI
@@ -6282,11 +6001,7 @@ jobs:
           return limit + " · " + schedule
           }
           var body: some View {
-          #if DRIVE_PREVIEW
-          legacyBody
-          #else
           NavigationStack { productionScroll }
-          #endif
           }
           private var lifeColorInk: Color { Color(red: 0.125, green: 0.141, blue: 0.129) }
           private var lifeMuted: Color { Color(red: 0.416, green: 0.439, blue: 0.42) }
@@ -6677,109 +6392,6 @@ jobs:
           .frame(minHeight: 52).contentShape(Rectangle())
           }.buttonStyle(.plain)
           }
-          #if DRIVE_PREVIEW
-          private var legacyBody: some View {
-          NavigationStack {
-          Form {
-          #if DRIVE_PREVIEW
-          PreviewReminderSection()
-          PreviewSentrySection(active: carModel.status?.sentryOn)
-          #else
-          remindersSection
-          sentrySection
-          #endif
-          Section {
-          NavigationLink {
-          PhoneChargeView()
-          } label: {
-          LabeledContent("充电上限与预约", value: chargeSummary)
-          }
-          NavigationLink {
-          PhoneSafetyAlertsView()
-          } label: {
-          LabeledContent(
-          "安全预警",
-          value: sentryEvents.events.isEmpty ? "暂无预警" : "\(sentryEvents.events.count) 条")
-          }
-          NavigationLink {
-          ActionLogView()
-          } label: {
-          Label("操作记录", systemImage: "clock")
-          }
-          }
-          Section {
-          NavigationLink {
-          PhoneSkinGalleryView()
-          } label: {
-          LabeledContent("车身与场景", value: CarSkins.find(selectedPaint).name)
-          }
-          NavigationLink {
-          PhoneCar3DView()
-          } label: {
-          Label("3D 展厅", systemImage: "cube")
-          }
-          Toggle("锁定车模视角", isOn: $carLock.locked)
-          }
-          #if !DRIVE_PREVIEW
-          notificationSection
-          #endif
-          statsPeriodSection
-          #if DRIVE_PREVIEW
-          Section("离线演示") {
-          LabeledContent("车型", value: "MONA M03")
-          LabeledContent("车况来源", value: "本机模拟 · 未上传")
-          LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-          Button("重置演示车况") { DemoScene.install() }
-          }
-          #else
-          Section {
-          NavigationLink("连接与车型") {
-          Form {
-          modelSection
-          addressSection
-          tokenSection
-          }.navigationTitle("连接与车型")
-          }
-          NavigationLink("关于与帮助") { PhoneAboutView() }
-          }
-          #endif
-          }
-          .navigationTitle("车辆设置")
-          #if !DRIVE_PREVIEW
-          .onAppear {
-          if urlText.isEmpty { urlText = link.savedURL }
-          controlToken = UserDefaults.standard.string(forKey: "control_token") ?? "m03watch"
-          carModelId = link.carModel.id
-          restoreSentryLocally()
-          Task { await loadSentrySchedule() }
-          Task { await testConnection() }
-          Task { await checkControlStatus() }
-          reminders.syncNotificationStatus()
-          sentryAutoSave = true
-          }
-          .onDisappear { cacheSentryLocally() }
-          .onChange(of: urlText) { _, newValue in
-          var t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          while t.hasSuffix("/") { t.removeLast() }
-          guard t.hasPrefix("http://") || t.hasPrefix("https://") else { return }
-          link.save(t)
-          link.sendToWatch(url: t)
-          PhoneCarModel.shared.startLoop()
-          }
-          .onChange(of: controlToken) { _, newValue in
-          let t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          let final = t.isEmpty ? "m03watch" : t
-          UserDefaults.standard.set(final, forKey: "control_token")
-          link.syncToWatch()
-          }
-          .onChange(of: carModelId) { _, newValue in
-          link.carModel = CarModels.find(newValue) ?? CarModels.default
-          link.syncToWatch()
-          }
-          #endif
-          }
-          }
-          #endif
           private var addressSection: some View {
           Section {
           TextField("已内置车况地址（如需更换可在此修改）", text: $urlText)
@@ -10161,9 +9773,6 @@ jobs:
           @Published var updatedAt: Date?
           @Published var errorText: String?
           @Published var loading = false
-          #if DRIVE_PREVIEW
-          @Published var demoPort = false
-          #endif
           @Published var driveForecast: ChargeForecast?
           private var timer: AnyCancellable?
           private var lastStatsUpload: Date = .distantPast
@@ -10231,9 +9840,6 @@ jobs:
           .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
           }
           func refresh() {
-          #if DRIVE_PREVIEW
-          updatedAt = Date()
-          #else
           let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !base.isEmpty, let url = URL(string: base + "/status") else {
           errorText = base.isEmpty ? "还没填车况地址" : "地址格式不对"
@@ -10304,7 +9910,6 @@ jobs:
           }
           }
           }.resume()
-          #endif
           }
           private func syncStatsFromServer() {
           let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -10544,19 +10149,6 @@ jobs:
           ["flash", "honk", "trunk", "trunkClose", "windowOpen", "windowClose"].contains(cmd)
           }
           func send(_ cmd: String, label: String, value: Int? = nil, retry: Bool = true) {
-          #if DRIVE_PREVIEW
-          guard !busy else { return }
-          busy = true
-          activeCmd = cmd
-          flash("正在模拟 · " + label, ok: true, stick: true)
-          Task {
-          try? await Task.sleep(for: .milliseconds(760))
-          DemoScene.apply(cmd, label, value)
-          busy = false
-          activeCmd = nil
-          flash("模拟完成 · " + label, ok: true)
-          }
-          #else
           let allowRetry = retry && !isTransient(cmd)
           if DirectCarControl.shared.enabled && DirectCarControl.shared.supports(cmd) {
           guard !Self.directInFlight else {
@@ -10664,7 +10256,6 @@ jobs:
           PhoneCarModel.shared.refresh()
           }
           }.resume()
-          #endif
           }
           private func flash(_ msg: String, ok: Bool, stick: Bool = false) {
           feedbackWork?.cancel()
@@ -10826,9 +10417,6 @@ jobs:
           }
           }
           struct PhoneHomeView: View {
-          #if DRIVE_PREVIEW
-          private var plans = PreviewPlans()
-          #endif
           @ObservedObject private var model = PhoneCarModel.shared
           @ObservedObject private var control = PhoneControl.shared
           @ObservedObject private var skin = SkinStorePhone.shared
@@ -10853,13 +10441,8 @@ jobs:
           let closed = status?.windowsClosed != false
           let sentry = status?.sentryOn == true
           let trunk = status?.trunkOpen == true
-          #if DRIVE_PREVIEW
-          let ac = status?.acWorkMode == 1
-          let port = model.demoPort
-          #else
           let ac = false
           let port = false
-          #endif
           return [
           .init(
           "door", status?.doorLocked == false ? "未上锁" : "门锁", locked ? "unlock" : "lock",
@@ -10971,9 +10554,6 @@ jobs:
           model.refresh()
           } label: {
           HStack(spacing: 6) {
-          #if DRIVE_PREVIEW
-          Text("模拟车况")
-          #else
           if model.errorText != nil {
           Text("离线缓存")
           } else if let at = model.updatedAt {
@@ -10981,7 +10561,6 @@ jobs:
           } else {
           Text("待同步")
           }
-          #endif
           Image(systemName: "arrow.clockwise").font(.caption)
           }.frame(minHeight: 40).contentShape(Rectangle())
           }.accessibilityLabel("刷新车况")
@@ -11167,13 +10746,8 @@ jobs:
           .background(Color(red: 0.929, green: 0.945, blue: 0.965), in: Circle())
           }.buttonStyle(.plain).accessibilityLabel("关闭")
           }.frame(height: 34)
-          #if DRIVE_PREVIEW
-          Text("模拟操作，仅更新演示车况。").font(.system(size: 14)).foregroundStyle(.secondary)
-          .padding(.top, 13).lineLimit(1).minimumScaleFactor(0.85)
-          #else
           Text("确认后将向车辆发送指令，请先确认周围安全。").font(.system(size: 14)).foregroundStyle(.secondary)
           .padding(.top, 13).lineLimit(1).minimumScaleFactor(0.85)
-          #endif
           HStack(spacing: 10) {
           Button("取消", role: .cancel) { pending = nil }.frame(maxWidth: .infinity, minHeight: 51)
           .background(Color(red: 0.933, green: 0.949, blue: 0.969), in: RoundedRectangle(cornerRadius: 28))
@@ -11203,13 +10777,8 @@ jobs:
           Text("\(fc.days)").font(.title.bold())
           Text("天").font(.subheadline)
           }
-          #if DRIVE_PREVIEW
-          Text("\(plans.dateLabel) 预计剩余 \(plans.estimate) km").foregroundStyle(.secondary).font(
-          .caption)
-          #else
           Text(fc.isUrgent ? "建议及时补能" : "明早 9 点预计剩余 \(fc.tomorrow9Range) km")
           .foregroundStyle(.secondary).font(.caption)
-          #endif
           } else {
           Text("等待更多行程数据").font(.footnote).foregroundStyle(.secondary)
           }
@@ -11808,13 +11377,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.64.ipa Payload
-          ls -lh M03Watch-v3.4.64.ipa
+          zip -q -r M03Watch-v3.4.65.ipa Payload
+          ls -lh M03Watch-v3.4.65.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.64-IPA
-          path: M03Watch-v3.4.64.ipa
+          name: M03Watch-v3.4.65-IPA
+          path: M03Watch-v3.4.65.ipa
           retention-days: 30
 
