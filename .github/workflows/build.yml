@@ -7018,6 +7018,13 @@ jobs:
           .toolbar {
           ToolbarItemGroup(placement: .keyboard) {
           Spacer()
+          Button("粘贴并导入") {
+          editorFocused = false
+          let r = direct.importRawDetailed(raw)
+          resultOK = r.ok
+          message = r.message
+          if r.ok { raw = "" }
+          }
           Button("完成") { editorFocused = false }
           }
           }
