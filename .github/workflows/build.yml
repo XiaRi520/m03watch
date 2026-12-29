@@ -10788,26 +10788,34 @@ jobs:
           columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2),
           spacing: 12
           ) {
-          shortcutCells
+          shortcutCharge
+          shortcutShowroom
+          shortcutDetail
+          shortcutActions
           }.buttonStyle(.plain)
           }
-          @ViewBuilder
-          private var shortcutCells: some View {
+          private var shortcutCharge: some View {
           Button {
           showChargeSheet = true
           } label: {
           oval("bolt", "充电管理", status?.chargeLimit.map { "上限 \($0)%" } ?? "")
           }
+          }
+          private var shortcutShowroom: some View {
           Button {
           showroom = true
           } label: {
           oval("cube", "3D 展厅", CarSkins.find(skin.skinId).name)
           }
+          }
+          private var shortcutDetail: some View {
           NavigationLink {
           PhoneDetailView()
           } label: {
           oval("info.circle", "车辆详情", status?.odoKm.map { "\($0) km" } ?? "")
           }
+          }
+          private var shortcutActions: some View {
           NavigationLink {
           ActionLogView()
           } label: {
