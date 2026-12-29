@@ -10788,10 +10788,10 @@ jobs:
           columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2),
           spacing: 12
           ) {
-          shortcutCharge
-          shortcutShowroom
-          shortcutDetail
-          shortcutActions
+          AnyView(shortcutCharge)
+          AnyView(shortcutShowroom)
+          AnyView(shortcutDetail)
+          AnyView(shortcutActions)
           }.buttonStyle(.plain)
           }
           private var shortcutCharge: some View {
