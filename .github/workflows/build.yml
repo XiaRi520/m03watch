@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.65"
-              CURRENT_PROJECT_VERSION: "105"
+              MARKETING_VERSION: "3.4.66"
+              CURRENT_PROJECT_VERSION: "91"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.65</string>
+            <string>3.4.66</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>105</string>
+            <string>91</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.65</string>
+            <string>3.4.66</string>
             <key>CFBundleVersion</key>
-            <string>105</string>
+            <string>91</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -6429,9 +6429,6 @@ jobs:
           Toggle("启用直连车控", isOn: Binding(
           get: { direct.enabled },
           set: { on in
-          if on && !direct.credentialsReady {
-          Task { await direct.fetchCredentialsFromServer() }
-          }
           direct.setEnabled(on)
           }
           ))
@@ -6450,16 +6447,13 @@ jobs:
           .font(.caption).foregroundColor(.secondary)
           }
           }
-          Button("重新获取授权") {
-          Task { _ = await direct.fetchCredentialsFromServer() }
-          }
           if direct.credentialsReady {
           Button("清除直连授权", role: .destructive) { directClearConfirm = true }
           }
           } header: {
           Text("直连车控（可选）")
           } footer: {
-          Text("开启后车控由手机直连车辆，失败自动回落服务端通道；授权可自动获取，也可下载单个鉴权包文件一键导入。")
+          Text("开启后车控由手机直连车辆，失败自动回落服务端通道；鉴权包仅支持在「鉴权包导入」页面粘贴内容导入，凭据仅保存在本机钥匙串。")
           }
           .alert("确认清除直连授权？", isPresented: $directClearConfirm) {
           Button("取消", role: .cancel) {}
@@ -6815,47 +6809,16 @@ jobs:
           }
           }
           struct DirectCredentialsView: View {
-          @Environment(\.openURL) private var openURL
           @AppStorage(PhoneAccent.storageKey) private var accentId = "classic"
           @State private var raw = ""
           @State private var message = ""
           @State private var resultOK = false
-          @State private var showFile = false
-          @State private var pickerForPack = true
           @State private var showManual = false
           @ObservedObject private var direct = DirectCarControl.shared
           var body: some View {
           Form {
           Section {
-          Button {
-          if let u = DirectCarControl.packDownloadURL() { openURL(u) }
-          } label: {
-          HStack {
-          Label("1. 下载鉴权包", systemImage: "arrow.down.circle")
-          Spacer()
-          Text("Safari 下载").font(.caption).foregroundColor(.secondary)
-          }
-          }
-          Button {
-          pickerForPack = true
-          showFile = true
-          } label: {
-          HStack {
-          Label("2. 选择鉴权包导入", systemImage: "key.fill")
-          .foregroundColor(PhoneAccent.color(accentId))
-          Spacer()
-          if direct.credentialsReady {
-          Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-          }
-          }
-          }
-          } header: {
-          Text("鉴权包（单文件一键导入）")
-          } footer: {
-          Text("点第 1 步在浏览器下载鉴权包 .json 文件（含全部授权配置、密钥池、连接凭据与证书私钥）；下载完成后回到本页点第 2 步选中该文件即可直接导入。凭据仅保存在本机钥匙串。")
-          }
           if !message.isEmpty {
-          Section {
           HStack(alignment: .top, spacing: 8) {
           Image(systemName: resultOK ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
           .foregroundColor(resultOK ? .green : .orange)
@@ -6863,51 +6826,28 @@ jobs:
           }
           }
           }
+          header: {
+          Text("鉴权包（单文件一键导入）")
+          } footer: {
+          Text("粘贴鉴权包 .json 完整内容后点导入，即可导入全部授权配置、密钥池、连接凭据与证书私钥；凭据仅保存在本机钥匙串，不提供下载与外部文件选择。")
+          }
           Section {
-          DisclosureGroup("手动粘贴（备用）", isExpanded: $showManual) {
+          DisclosureGroup("手动粘贴鉴权包内容", isExpanded: $showManual) {
           TextEditor(text: $raw)
           .frame(minHeight: 180)
           .font(.system(size: 11, design: .monospaced))
           .autocorrectionDisabled()
-          Button("从文件追加内容") {
-          pickerForPack = false
-          showFile = true
-          }
-          Button("导入上方粘贴内容") {
+          Button("导入上方粘贴内容", role: .primary) {
           let r = direct.importRawDetailed(raw)
           resultOK = r.ok
           message = r.message
           }
           }
           } footer: {
-          Text("仅在无鉴权包文件时使用：可分段追加配置与密钥池文件，系统会自动合并后保存。")
+          Text("鉴权包为单个 JSON 文件，直接粘贴完整内容即可导入，无需下载或选择文件。")
           }
           }
           .navigationTitle("鉴权包导入")
-          .fileImporter(isPresented: $showFile, allowedContentTypes: fileTypes) { result in
-          if case .success(let url) = result {
-          let scoped = url.startAccessingSecurityScopedResource()
-          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-          if let s = try? String(contentsOf: url, encoding: .utf8) {
-          if pickerForPack {
-          let r = direct.importRawDetailed(s)
-          resultOK = r.ok
-          message = r.message
-          if r.ok { raw = "" }
-          } else {
-          raw += "\n" + s
-          message = "已追加文件内容，点「导入上方粘贴内容」保存"
-          resultOK = true
-          }
-          } else {
-          resultOK = false
-          message = "文件读取失败，请选择文本格式的鉴权包 .json 文件"
-          }
-          }
-          }
-          }
-          private var fileTypes: [UTType] {
-          [.json, .plainText, .data, UTType(filenameExtension: "pem"), UTType(filenameExtension: "key")].compactMap { $0 }
           }
           }
           IOS_PHONESETTINGSVIEW_EOF
@@ -9097,48 +9037,6 @@ jobs:
           enabled = false
           UserDefaults.standard.set(false, forKey: "m03_direct_enabled")
           statusText = "已清除授权信息"
-          }
-          static func packDownloadURL() -> URL? {
-          let root = PhoneLink.shared.savedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-          let tk = UserDefaults.standard.string(forKey: "control_token") ?? ""
-          let token = tk.isEmpty ? "m03watch" : tk
-          let safeToken = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
-          return URL(string: root + "/direct/package?token=" + safeToken)
-          }
-          @discardableResult
-          func fetchCredentialsFromServer() async -> Bool {
-          statusText = "正在自动获取直连授权…"
-          guard let url = Self.packDownloadURL() else {
-          statusText = "授权地址无效"
-          return false
-          }
-          var req = URLRequest(url: url)
-          req.timeoutInterval = 15
-          do {
-          let (data, resp) = try await URLSession.shared.data(for: req)
-          guard (resp as? HTTPURLResponse)?.statusCode == 200,
-          let obj = XPSigner.parseJSON(data) else {
-          let msg = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["msg"] as? String
-          statusText = (msg ?? "拉取失败") + "(服务端需升级到 K19)"
-          return false
-          }
-          let cred = (obj["credentials"] as? [String: Any]) ?? obj
-          let payload = (try? JSONSerialization.data(withJSONObject: cred, options: [.sortedKeys]))
-          .flatMap { String(data: $0, encoding: .utf8) } ?? ""
-          let (ok, msg) = importRawDetailed(payload)
-          guard ok else {
-          statusText = "授权拉取：" + msg
-          return false
-          }
-          statusText = "已自动获取直连授权"
-          if enabled {
-          await ensureSession(forceMint: false)
-          }
-          return true
-          } catch {
-          statusText = "授权拉取失败：\(error.localizedDescription)"
-          return false
-          }
           }
           private func sessionRequest(host: String, path: String, body: Data = Data("{}".utf8),
           nonceSuffix: String, cfg: DirectCredentials) async throws -> [String: Any] {
@@ -11377,13 +11275,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.65.ipa Payload
-          ls -lh M03Watch-v3.4.65.ipa
+          zip -q -r M03Watch-v3.4.66.ipa Payload
+          ls -lh M03Watch-v3.4.66.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.65-IPA
-          path: M03Watch-v3.4.65.ipa
+          name: M03Watch-v3.4.66-IPA
+          path: M03Watch-v3.4.66.ipa
           retention-days: 30
 
