@@ -858,6 +858,7 @@ jobs:
           static let shared = WatchLink()
           @Published var controlFeedback: String = ""
           @Published var feedback: Feedback?
+          @Published var heroThemeRaw = HeroTheme.studio.rawValue
           private static let controlSession: URLSession = {
           let cfg = URLSessionConfiguration.ephemeral
           cfg.timeoutIntervalForRequest = 22
@@ -906,6 +907,11 @@ jobs:
           CarModel.shared.skinVersion += 1
           }
           }
+          if let ht = ctx["hero_theme"] as? String, !ht.isEmpty {
+          let resolved = HeroTheme.resolve(ht)
+          UserDefaults.standard.set(resolved.rawValue, forKey: HeroTheme.storageKey)
+          Task { @MainActor in self.heroThemeRaw = resolved.rawValue }
+          }
           if let sj = ctx["status_json"] as? String, !sj.isEmpty {
           Task { @MainActor in CarModel.shared.applySnapshot(json: sj) }
           }
@@ -914,6 +920,18 @@ jobs:
           let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
           {
           StatsStore.mergeServerSamples(rows)
+          }
+          }
+          func applyTheme(_ theme: HeroTheme) {
+          UserDefaults.standard.set(theme.rawValue, forKey: HeroTheme.storageKey)
+          Task { @MainActor in heroThemeRaw = theme.rawValue }
+          guard WCSession.isSupported() else { return }
+          let session = WCSession.default
+          guard session.activationState == .activated else { return }
+          if session.isReachable {
+          session.sendMessage(["hero_theme": theme.rawValue]) { _ in }
+          } else {
+          session.transferUserInfo(["hero_theme": theme.rawValue])
           }
           }
           private static let tokenKey = "control_token"
@@ -1254,6 +1272,40 @@ jobs:
           }
           }
           WATCH_WATCHCHARGESETTINGSPAGE_EOF
+          cat > WatchApp/Settings/WatchHeroThemeSettingsPage.swift <<'WATCH_WATCHHEROTHEMESETTINGSPAGE_EOF'
+          import SwiftUI
+          struct WatchHeroThemeSettingsPage: View {
+          @ObservedObject var link = WatchLink.shared
+          private var current: HeroTheme {
+          HeroTheme.resolve(UserDefaults.standard.string(forKey: HeroTheme.storageKey) ?? HeroTheme.studio.rawValue)
+          }
+          var body: some View {
+          ScrollView {
+          VStack(spacing: 5) {
+          ForEach(HeroTheme.allCases) { theme in
+          Button {
+          link.applyTheme(theme)
+          } label: {
+          HStack {
+          Text(theme.label).font(.system(size: 12, weight: .semibold))
+          .foregroundColor(.white)
+          Spacer(minLength: 0)
+          if current == theme {
+          Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+          .foregroundColor(Theme.mint)
+          }
+          }
+          .padding(.horizontal, 10).frame(height: 32)
+          .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
+          }.buttonStyle(.plain)
+          }
+          }
+          .padding(.vertical, 3)
+          }
+          .navigationTitle("车模背景")
+          }
+          }
+          WATCH_WATCHHEROTHEMESETTINGSPAGE_EOF
           cat > WatchApp/Settings/WatchModelSettingsPage.swift <<'WATCH_WATCHMODELSETTINGSPAGE_EOF'
           import SwiftUI
           struct WatchModelSettingsPage: View {
@@ -1779,6 +1831,13 @@ jobs:
           icon: "paintbrush.fill", title: "车机皮肤", color: Theme.accent,
           value: CarSkins.find(model.skinId).name)
           }.buttonStyle(.plain)
+          NavigationLink {
+          WatchHeroThemeSettingsPage()
+          } label: {
+          SettingRow(
+          icon: "photo.stack.fill", title: "车模背景", color: Theme.accent,
+          value: heroThemeText)
+          }.buttonStyle(.plain)
           SettingRow(
           icon: "icloud.fill", title: "数据上传", color: Theme.accent,
           value: "已开启", chevron: false)
@@ -1798,6 +1857,11 @@ jobs:
           if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "未设置" }
           return model.errorText == nil ? "正常" : "异常"
           }
+          private var heroThemeText: String {
+          HeroTheme.resolve(
+          UserDefaults.standard.string(forKey: HeroTheme.storageKey) ?? HeroTheme.studio.rawValue
+          ).label
+          }
           private var serverStateColor: Color {
           if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Theme.dim }
           return model.errorText == nil ? Theme.mint : Theme.danger
@@ -1807,6 +1871,7 @@ jobs:
           RowView(title: "连接", value: serverStateText, color: serverStateColor)
           RowView(title: "车型", value: model.carTitle)
           RowView(title: "皮肤", value: CarSkins.find(model.skinId).name, color: Theme.accent)
+          RowView(title: "背景", value: heroThemeText, color: Theme.accent)
           RowView(
           title: "哨兵", value: model.status?.sentryText ?? "--",
           color: model.status?.sentryOn == true ? Theme.mint : .white)
@@ -3385,11 +3450,10 @@ jobs:
           @State private var tip = false
           @State private var daysRemaining: String = "—"
           @Environment(\.accessibilityReduceMotion) private var reduce
+          @AppStorage(HeroTheme.storageKey) private var themeRaw = HeroTheme.studio.rawValue
           private var s: CarStatus { model.status ?? CarStatus() }
           private var driving: Bool { (s.speedKmh ?? 0) > 0 }
-          private var currentTheme: HeroTheme {
-          HeroTheme.resolve(UserDefaults.standard.string(forKey: HeroTheme.storageKey) ?? HeroTheme.studio.rawValue)
-          }
+          private var currentTheme: HeroTheme { HeroTheme.resolve(themeRaw) }
           private func estimate() -> String {
           guard let range = s.rangeKm else { return "—" }
           let stats = DriveStats.compute(capacity: model.capacity)
@@ -4505,6 +4569,7 @@ jobs:
           let selected = currentTheme == t
           Button {
           withAnimation(.easeInOut(duration: 0.2)) { themeRaw = t.rawValue }
+          PhoneLink.shared.syncToWatch()
           } label: {
           Text(t.label)
           .font(.system(size: 13, weight: selected ? .semibold : .regular))
@@ -4914,6 +4979,9 @@ jobs:
           "nominal_range_km": Double(model.nominalRange),
           "car_model_title": model.watchTitle,
           "car_skin_id": skin.id,
+          "hero_theme": HeroTheme.resolve(
+          UserDefaults.standard.string(forKey: HeroTheme.storageKey) ?? HeroTheme.studio.rawValue
+          ).rawValue,
           ]
           ctx["car_skin_accent_r"] = skin.accent.0
           ctx["car_skin_accent_g"] = skin.accent.1
@@ -4961,6 +5029,9 @@ jobs:
           _ session: WCSession, didReceiveMessage message: [String: Any],
           replyHandler: @escaping ([String: Any]) -> Void
           ) {
+          if let ht = message["hero_theme"] as? String, !ht.isEmpty {
+          UserDefaults.standard.set(HeroTheme.resolve(ht).rawValue, forKey: HeroTheme.storageKey)
+          }
           if message["need_config"] != nil {
           forceSyncToWatch()
           var reply = buildContext()
@@ -4971,6 +5042,9 @@ jobs:
           }
           }
           func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+          if let ht = userInfo["hero_theme"] as? String, !ht.isEmpty {
+          UserDefaults.standard.set(HeroTheme.resolve(ht).rawValue, forKey: HeroTheme.storageKey)
+          }
           if userInfo["need_config"] != nil {
           forceSyncToWatch()
           }
@@ -11332,6 +11406,7 @@ jobs:
             cp assets/web3d/car3d.html assets/web3d/car3d.js assets/web3d/car3d-data.js assets/web3d/m03_car.glb iPhoneApp/Resources/ 2>/dev/null || true
             cp assets/web3d/car3d-official.html iPhoneApp/Resources/ 2>/dev/null || true
             cp assets/web3d/fjord.jpg iPhoneApp/Resources/ 2>/dev/null || true
+            cp assets/web3d/fjord.jpg WatchApp/Resources/ 2>/dev/null || true
             echo "=== 3D 车模资源已就位：官方车模 HTML $(ls -lh iPhoneApp/Resources/car3d-official.html 2>/dev/null | awk '{print $5}') ==="
             if [ ! -s iPhoneApp/Resources/car3d-official.html ]; then echo "::error::缺少 car3d-official.html，请把 assets.zip 上传到仓库根目录"; fi
           fi
