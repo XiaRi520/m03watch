@@ -1,0 +1,72 @@
+name: Build SideStore-Watch with -20970 fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Fairway SideStore-Watch source (2026.12.16)
+        run: |
+          set -e
+          curl -L -f -o "$RUNNER_TEMP/src.zip" \
+            "https://github.com/9andmoai/Fairway/releases/download/sidestore-watch-2026.12.16/SideStore-Watch-2026.12.16-source.zip"
+          ls -lh "$RUNNER_TEMP/src.zip"
+          unzip -q "$RUNNER_TEMP/src.zip" -d src
+          ls src
+
+      - name: Apply -20970 fix (GrandSlam app identity headers)
+        run: python3 .github/scripts/patch_20970.py src/SideStore
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native-target
+          key: watch-native-v1-${{ hashFiles('.github/scripts/patch_20970.py') }}
+          restore-keys: watch-native-v1-
+
+      - name: Build native iPhone bridge and XCFramework
+        working-directory: src/SideStore/NativeIDeviceSource
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native-target
+          IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+        run: |
+          set -o pipefail
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
+          cargo build -p idevice-ffi --release --target aarch64-apple-ios --features companion_proxy,pair,obfuscate
+          cp ffi/idevice.h swift/include/idevice.h
+          xcodebuild -create-xcframework \
+            -library "$CARGO_TARGET_DIR/aarch64-apple-ios/release/libidevice_ffi.a" \
+            -headers swift/include \
+            -output ../NativeIDevice.xcframework
+
+      - name: Build unsigned SideStore (Watch edition + fix)
+        working-directory: src/SideStore
+        run: |
+          set -o pipefail
+          brew install ldid
+          make build 2>&1 | tee ../sidestore-watch-build.log
+          make fakesign ipa 2>&1 | tee -a ../sidestore-watch-build.log
+          ls -lh SideStore.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideStore-Watch-20970fix
+          path: |
+            src/SideStore/SideStore.ipa
+            src/sidestore-watch-build.log
+          if-no-files-found: error
+          retention-days: 14
