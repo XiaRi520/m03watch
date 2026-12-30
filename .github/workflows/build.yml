@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.75"
-              CURRENT_PROJECT_VERSION: "115"
+              MARKETING_VERSION: "3.4.76"
+              CURRENT_PROJECT_VERSION: "116"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.75</string>
+            <string>3.4.76</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>115</string>
+            <string>116</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.75</string>
+            <string>3.4.76</string>
             <key>CFBundleVersion</key>
-            <string>115</string>
+            <string>116</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -547,6 +547,126 @@ jobs:
           }
           }
           WATCH_TRIPMETRICS_EOF
+          cat > Shared/VehicleBackdrop.swift <<'WATCH_VEHICLEBACKDROP_EOF'
+          import SwiftUI
+          enum HeroTheme: String, CaseIterable, Identifiable {
+          static let storageKey = "m03_hero_theme"
+          case studio = "studio"
+          case aurora = "aurora"
+          case dusk = "dusk"
+          case night = "night"
+          case lake = "lake"
+          var id: String { rawValue }
+          var label: String {
+          switch self {
+          case .studio: return "影棚"
+          case .aurora: return "极光"
+          case .dusk: return "暮色"
+          case .night: return "午夜"
+          case .lake: return "湖畔"
+          }
+          }
+          static func resolve(_ raw: String) -> HeroTheme {
+          if let t = HeroTheme(rawValue: raw) { return t }
+          switch raw {
+          case "影棚暖灰": return .studio
+          case "极光夜色": return .aurora
+          case "暮色流光": return .dusk
+          case "湖畔蓝调": return .lake
+          case "星空夜景": return .night
+          default: return .studio
+          }
+          }
+          }
+          struct VehicleBackdrop: View {
+          let theme: HeroTheme
+          var showroom = false
+          var isWatch = false
+          var body: some View {
+          if theme == .studio {
+          if showroom {
+          ZStack {
+          LinearGradient(
+          colors: [Color(white: 0.08), Color(white: 0.23), Color(white: 0.07)], startPoint: .top,
+          endPoint: .bottom)
+          EllipticalGradient(
+          colors: [Color(red: 0.70, green: 0.69, blue: 0.68), Color(red: 0.41, green: 0.41, blue: 0.40), .clear],
+          center: UnitPoint(x: 0.26, y: 0.54), startRadiusFraction: 0, endRadiusFraction: 0.32
+          )
+          .scaleEffect(x: 3.2, y: 1, anchor: UnitPoint(x: 0.26, y: 0.54))
+          }.clipped()
+          } else if isWatch {
+          ZStack {
+          LinearGradient(
+          colors: [Color(white: 0.05), Color(white: 0.18), Color(white: 0.04)],
+          startPoint: .topLeading, endPoint: .bottom)
+          EllipticalGradient(
+          colors: [Color(red: 0.65, green: 0.64, blue: 0.625), Color(white: 0.37), .clear],
+          center: UnitPoint(x: 0.33, y: 0.61), startRadiusFraction: 0, endRadiusFraction: 0.28
+          )
+          .scaleEffect(x: 2.8, y: 1, anchor: UnitPoint(x: 0.33, y: 0.61))
+          }.clipped()
+          } else {
+          ZStack {
+          LinearGradient(
+          stops: [
+          .init(color: Color(red: 0.957, green: 0.957, blue: 0.949), location: 0.02),
+          .init(color: Color(red: 0.89, green: 0.886, blue: 0.875), location: 0.33),
+          .init(color: Color(red: 0.753, green: 0.749, blue: 0.733), location: 0.60),
+          .init(color: Color(red: 0.898, green: 0.894, blue: 0.878), location: 0.79),
+          .init(color: Color(red: 0.871, green: 0.871, blue: 0.859), location: 1.0),
+          ],
+          startPoint: UnitPoint(x: 0.4, y: 0), endPoint: UnitPoint(x: 0.6, y: 1))
+          LinearGradient(
+          stops: [
+          .init(color: .clear, location: 0.28),
+          .init(color: .white.opacity(0.28), location: 0.43),
+          .init(color: .white.opacity(0.27), location: 0.47),
+          .init(color: .clear, location: 0.55),
+          ], startPoint: .topLeading, endPoint: .bottomTrailing)
+          EllipticalGradient(
+          colors: [.white.opacity(0.60), .clear], center: UnitPoint(x: 0.28, y: 0.75),
+          startRadiusFraction: 0, endRadiusFraction: 0.25
+          )
+          .scaleEffect(x: 2.8, y: 1, anchor: UnitPoint(x: 0.28, y: 0.75))
+          }.clipped()
+          }
+          } else {
+          GeometryReader { geo in
+          fjordLayer()
+          .aspectRatio(contentMode: .fill)
+          .frame(width: geo.size.width, height: geo.size.height)
+          .clipped()
+          }
+          }
+          }
+          @ViewBuilder
+          private func fjordLayer() -> some View {
+          switch theme {
+          case .aurora:
+          bundledImage("fjord.jpg", fallback: "photo").resizable().hueRotation(.degrees(-32)).saturation(
+          1.28)
+          case .dusk:
+          bundledImage("fjord.jpg", fallback: "photo").resizable().hueRotation(.degrees(31)).saturation(
+          0.95)
+          case .night:
+          bundledImage("fjord.jpg", fallback: "photo").resizable().saturation(0.65).colorMultiply(
+          Color(white: 0.62))
+          default:
+          bundledImage("fjord.jpg", fallback: "photo").resizable()
+          }
+          }
+          }
+          struct OfficialTilePressStyle: ButtonStyle {
+          @Environment(\.accessibilityReduceMotion) private var reduce
+          func makeBody(configuration: Configuration) -> some View {
+          configuration.label.scaleEffect(configuration.isPressed && !reduce ? 0.93 : 1)
+          .opacity(configuration.isPressed ? 0.76 : 1)
+          .animation(
+          reduce ? nil : .spring(duration: 0.26, bounce: 0.22), value: configuration.isPressed)
+          }
+          }
+          WATCH_VEHICLEBACKDROP_EOF
           cat > WatchApp/ComplicationController.swift <<'WATCH_COMPLICATIONCONTROLLER_EOF'
           import Foundation
           import ClockKit
@@ -3267,6 +3387,9 @@ jobs:
           @Environment(\.accessibilityReduceMotion) private var reduce
           private var s: CarStatus { model.status ?? CarStatus() }
           private var driving: Bool { (s.speedKmh ?? 0) > 0 }
+          private var currentTheme: HeroTheme {
+          HeroTheme.resolve(UserDefaults.standard.string(forKey: HeroTheme.storageKey) ?? HeroTheme.studio.rawValue)
+          }
           private func estimate() -> String {
           guard let range = s.rangeKm else { return "—" }
           let stats = DriveStats.compute(capacity: model.capacity)
@@ -3278,14 +3401,10 @@ jobs:
           let h = g.size.height
           let width = g.size.width
           ZStack {
+          VehicleBackdrop(theme: currentTheme, isWatch: true)
           LinearGradient(
-          colors: [Color(white: 0.05), Color(white: 0.18), Color(white: 0.04)],
-          startPoint: .topLeading, endPoint: .bottom)
-          EllipticalGradient(
-          colors: [Color(red: 0.65, green: 0.64, blue: 0.625), Color(white: 0.37), .clear],
-          center: UnitPoint(x: 0.33, y: 0.61), startRadiusFraction: 0, endRadiusFraction: 0.28
-          )
-          .scaleEffect(x: 2.8, y: 1, anchor: UnitPoint(x: 0.33, y: 0.61))
+          colors: [.black.opacity(0.34), .clear, .black.opacity(0.30)],
+          startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
           if model.needsSetup {
           Button("设置车辆") { tab = 3 }
           } else if driving {
@@ -4739,114 +4858,6 @@ jobs:
           }
           }
           IOS_PHONESKINGALLERYVIEW_EOF
-          cat > iPhoneApp/Appearance/VehicleBackdrop.swift <<'IOS_VEHICLEBACKDROP_EOF'
-          import SwiftUI
-          enum HeroTheme: String, CaseIterable, Identifiable {
-          static let storageKey = "m03_hero_theme"
-          case studio = "studio"
-          case aurora = "aurora"
-          case dusk = "dusk"
-          case night = "night"
-          case lake = "lake"
-          var id: String { rawValue }
-          var label: String {
-          switch self {
-          case .studio: return "影棚"
-          case .aurora: return "极光"
-          case .dusk: return "暮色"
-          case .night: return "午夜"
-          case .lake: return "湖畔"
-          }
-          }
-          static func resolve(_ raw: String) -> HeroTheme {
-          if let t = HeroTheme(rawValue: raw) { return t }
-          switch raw {
-          case "影棚暖灰": return .studio
-          case "极光夜色": return .aurora
-          case "暮色流光": return .dusk
-          case "湖畔蓝调": return .lake
-          case "星空夜景": return .night
-          default: return .studio
-          }
-          }
-          }
-          struct VehicleBackdrop: View {
-          let theme: HeroTheme
-          var showroom = false
-          var body: some View {
-          if theme == .studio {
-          if showroom {
-          ZStack {
-          LinearGradient(
-          colors: [Color(white: 0.08), Color(white: 0.23), Color(white: 0.07)], startPoint: .top,
-          endPoint: .bottom)
-          EllipticalGradient(
-          colors: [Color(red: 0.70, green: 0.69, blue: 0.68), Color(red: 0.41, green: 0.41, blue: 0.40), .clear],
-          center: UnitPoint(x: 0.26, y: 0.54), startRadiusFraction: 0, endRadiusFraction: 0.32
-          )
-          .scaleEffect(x: 3.2, y: 1, anchor: UnitPoint(x: 0.26, y: 0.54))
-          }.clipped()
-          } else {
-          ZStack {
-          LinearGradient(
-          stops: [
-          .init(color: Color(red: 0.957, green: 0.957, blue: 0.949), location: 0.02),
-          .init(color: Color(red: 0.89, green: 0.886, blue: 0.875), location: 0.33),
-          .init(color: Color(red: 0.753, green: 0.749, blue: 0.733), location: 0.60),
-          .init(color: Color(red: 0.898, green: 0.894, blue: 0.878), location: 0.79),
-          .init(color: Color(red: 0.871, green: 0.871, blue: 0.859), location: 1.0),
-          ],
-          startPoint: UnitPoint(x: 0.4, y: 0), endPoint: UnitPoint(x: 0.6, y: 1))
-          LinearGradient(
-          stops: [
-          .init(color: .clear, location: 0.28),
-          .init(color: .white.opacity(0.28), location: 0.43),
-          .init(color: .white.opacity(0.27), location: 0.47),
-          .init(color: .clear, location: 0.55),
-          ], startPoint: .topLeading, endPoint: .bottomTrailing)
-          EllipticalGradient(
-          colors: [.white.opacity(0.60), .clear], center: UnitPoint(x: 0.28, y: 0.75),
-          startRadiusFraction: 0, endRadiusFraction: 0.25
-          )
-          .scaleEffect(x: 2.8, y: 1, anchor: UnitPoint(x: 0.28, y: 0.75))
-          }.clipped()
-          }
-          } else {
-          GeometryReader { geo in
-          fjordLayer()
-          .aspectRatio(contentMode: .fill)
-          .frame(width: geo.size.width, height: geo.size.height)
-          .clipped()
-          }
-          }
-          }
-          @ViewBuilder
-          private func fjordLayer() -> some View {
-          switch theme {
-          case .aurora:
-          bundledImage("fjord.jpg", fallback: "photo").resizable().hueRotation(.degrees(-32)).saturation(
-          1.28)
-          case .dusk:
-          bundledImage("fjord.jpg", fallback: "photo").resizable().hueRotation(.degrees(31)).saturation(
-          0.95)
-          case .night:
-          bundledImage("fjord.jpg", fallback: "photo").resizable().saturation(0.65).colorMultiply(
-          Color(white: 0.62))
-          default:
-          bundledImage("fjord.jpg", fallback: "photo").resizable()
-          }
-          }
-          }
-          struct OfficialTilePressStyle: ButtonStyle {
-          @Environment(\.accessibilityReduceMotion) private var reduce
-          func makeBody(configuration: Configuration) -> some View {
-          configuration.label.scaleEffect(configuration.isPressed && !reduce ? 0.93 : 1)
-          .opacity(configuration.isPressed ? 0.76 : 1)
-          .animation(
-          reduce ? nil : .spring(duration: 0.26, bounce: 0.22), value: configuration.isPressed)
-          }
-          }
-          IOS_VEHICLEBACKDROP_EOF
           cat > iPhoneApp/Connectivity/PhoneLink.swift <<'IOS_PHONELINK_EOF'
           import Foundation
           import WatchConnectivity
@@ -11395,13 +11406,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.75.ipa Payload
-          ls -lh M03Watch-v3.4.75.ipa
+          zip -q -r M03Watch-v3.4.76.ipa Payload
+          ls -lh M03Watch-v3.4.76.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.75-IPA
-          path: M03Watch-v3.4.75.ipa
+          name: M03Watch-v3.4.76-IPA
+          path: M03Watch-v3.4.76.ipa
           retention-days: 30
 
