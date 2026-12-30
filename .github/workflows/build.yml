@@ -49,8 +49,8 @@ jobs:
               CODE_SIGN_STYLE: Manual
               DEVELOPMENT_TEAM: ""
               GENERATE_INFOPLIST_FILE: YES
-              MARKETING_VERSION: "3.4.76"
-              CURRENT_PROJECT_VERSION: "116"
+              MARKETING_VERSION: "3.4.77"
+              CURRENT_PROJECT_VERSION: "117"
           targets:
             M03Watch:
               type: application
@@ -128,11 +128,11 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.76</string>
+            <string>3.4.77</string>
             <key>UIUserInterfaceStyle</key>
             <string>Light</string>
             <key>CFBundleVersion</key>
-            <string>116</string>
+            <string>117</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -159,9 +159,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleShortVersionString</key>
-            <string>3.4.76</string>
+            <string>3.4.77</string>
             <key>CFBundleVersion</key>
-            <string>116</string>
+            <string>117</string>
             <key>NSAppTransportSecurity</key>
             <dict>
               <key>NSAllowsArbitraryLoads</key>
@@ -4574,15 +4574,14 @@ jobs:
           Text(t.label)
           .font(.system(size: 13, weight: selected ? .semibold : .regular))
           .foregroundColor(
-          selected ? ink : Color(red: 0.325, green: 0.384, blue: 0.471)
+          selected ? .white : Color(red: 0.325, green: 0.384, blue: 0.471)
           )
           .frame(maxWidth: .infinity)
           .padding(.vertical, 9)
           .background {
           if selected {
-          Capsule().fill(Color.white).shadow(
-          color: Color(red: 0.078, green: 0.169, blue: 0.271).opacity(0.078), radius: 2.5,
-          y: 2)
+          Capsule().fill(PhoneAccent.color(accentId)).shadow(
+          color: Color.black.opacity(0.12), radius: 2.5, y: 2)
           }
           }
           }
@@ -6867,7 +6866,7 @@ jobs:
           @State private var pickedName = ""
           @FocusState private var editorFocused: Bool
           @ObservedObject private var direct = DirectCarControl.shared
-          @ObservedObject private var picker = PhoneFilePicker.shared
+          @State private var showFilePicker = false
           var body: some View {
           Form {
           Section {
@@ -6879,7 +6878,7 @@ jobs:
           }
           }
           Button {
-          picker.isPresented = true
+          showFilePicker = true
           } label: {
           HStack {
           Label("选择鉴权包文件", systemImage: "doc.badge.plus")
@@ -6898,6 +6897,12 @@ jobs:
           Section {
           DisclosureGroup("手动粘贴鉴权包内容", isExpanded: $showManual) {
           VStack(spacing: 10) {
+          TextEditor(text: $raw)
+          .focusable()
+          .focused($editorFocused)
+          .frame(minHeight: 180)
+          .font(.system(size: 11, design: .monospaced))
+          .autocorrectionDisabled()
           Button {
           editorFocused = false
           let r = direct.importRawDetailed(raw)
@@ -6905,30 +6910,35 @@ jobs:
           message = r.message
           if r.ok { raw = "" }
           } label: {
-          Label("导入上方粘贴内容", systemImage: "square.and.arrow.down")
+          Label("导入粘贴内容", systemImage: "square.and.arrow.down")
           .frame(maxWidth: .infinity)
           }
           .buttonStyle(.borderedProminent)
           .tint(PhoneAccent.color(accentId))
-          TextEditor(text: $raw)
-          .focusable()
-          .focused($editorFocused)
-          .frame(minHeight: 180)
-          .font(.system(size: 11, design: .monospaced))
-          .autocorrectionDisabled()
           }
           .padding(.vertical, 4)
           }
           } footer: {
-          Text("粘贴完整 JSON 内容后点上方「导入」按钮；键盘上点「完成」可收起输入法。也可选择文件直接导入。")
+          Text("粘贴完整 JSON 内容后点下方「导入」按钮；键盘上点「完成」可收起输入法。也可选择文件直接导入。")
           }
           }
           .navigationTitle("鉴权包导入")
           .toolbar(.visible, for: .navigationBar)
           .scrollDismissesKeyboard(.immediately)
-          .onChange(of: picker.pickCount) { _, _ in
-          if let url = picker.pickedURL { handlePickedFile(url) }
+          .fileImporter(
+          isPresented: $showFilePicker,
+          allowedContentTypes: [.item],
+          allowsMultipleSelection: false,
+          onCompletion: { result in
+          switch result {
+          case .success(let urls):
+          if let url = urls.first { handlePickedFile(url) }
+          case .failure:
+          break
           }
+          showFilePicker = false
+          }
+          )
           .toolbar {
           ToolbarItemGroup(placement: .keyboard) {
           Spacer()
@@ -11481,13 +11491,13 @@ jobs:
           fi
           ls -la Payload/M03Watch.app/Watch/ 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/M03Watch.app/Info.plist || true
-          zip -q -r M03Watch-v3.4.76.ipa Payload
-          ls -lh M03Watch-v3.4.76.ipa
+          zip -q -r M03Watch-v3.4.77.ipa Payload
+          ls -lh M03Watch-v3.4.77.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: M03Watch-v3.4.76-IPA
-          path: M03Watch-v3.4.76.ipa
+          name: M03Watch-v3.4.77-IPA
+          path: M03Watch-v3.4.77.ipa
           retention-days: 30
 
