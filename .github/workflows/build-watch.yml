@@ -59,6 +59,11 @@ jobs:
           set -o pipefail
           brew install ldid
           make build 2>&1 | tee ../sidestore-watch-build.log
+          # Upstream ships SideBackup.ipa via Git LFS, which is absent from the source zip.
+          # `make build` just produced it from the SideBackup target; place it in the app
+          # bundle so `fakesign-sidebackup` can fake-sign it before packaging.
+          ls -lh build/SideBackup.ipa
+          cp -f build/SideBackup.ipa SideStore.xcarchive/Products/Applications/SideStore.app/SideBackup.ipa
           make fakesign ipa 2>&1 | tee -a ../sidestore-watch-build.log
           ls -lh SideStore.ipa
 
