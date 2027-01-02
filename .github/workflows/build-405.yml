@@ -1,0 +1,71 @@
+name: Build M03Watch 3.8.25 IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - name: Download source snapshot
+        run: |
+          curl -fsSL --retry 3 --max-time 600 \
+            https://github.com/XiaRi520/m03watch/releases/download/v3.8.25-src/m03_405_src.zip \
+            -o src.zip
+          mkdir -p src
+          unzip -q src.zip -d src
+          ls -la src | head -30
+
+      - name: Setup xcodegen
+        run: |
+          xcodebuild -version
+          if command -v xcodegen >/dev/null 2>&1; then exit 0; fi
+          curl -fsSL --max-time 180 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -oq /tmp/xcodegen.zip -d /tmp/xcodegen_pkg
+          (cd /tmp/xcodegen_pkg/xcodegen && sudo bash install.sh /usr/local)
+          xcodegen --version
+
+      - name: Generate project and run unit tests
+        working-directory: src
+        run: |
+          xcodegen generate
+          bash Tools/test.sh
+
+      - name: Build unsigned app
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild -project M03Watch.xcodeproj -scheme M03Watch -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$GITHUB_WORKSPACE/xcodebuild.log"
+
+      - name: Package IPA
+        run: |
+          APP="src/build/DerivedData/Build/Products/Release-iphoneos/M03Watch.app"
+          test -d "$APP"
+          mkdir -p out/Payload
+          ditto "$APP" out/Payload/M03Watch.app
+          V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" out/Payload/M03Watch.app/Info.plist)
+          B=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" out/Payload/M03Watch.app/Info.plist)
+          echo "VERSION=$V BUILD=$B"
+          echo "--- embedded ---"
+          find out/Payload/M03Watch.app -maxdepth 5 \( -name "*.appex" -o -name "M03WatchWatch" \) -print
+          rm -f out/*.ipa
+          (cd out && COPYFILE_DISABLE=1 zip -q -r -y "M03Watch-v$V-unsigned.ipa" Payload)
+          ls -lh out/*.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: M03Watch-v3.8.25-IPA
+          path: out/*.ipa
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: xcodebuild.log
+          retention-days: 7
